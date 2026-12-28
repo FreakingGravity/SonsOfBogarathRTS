@@ -20,11 +20,15 @@ const ROOF := 30.0
 const POOL_RADIUS := 11.0
 ## Sea deeper than this share of the maximum rolls on the deep_ocean table.
 const DEEP_SEA := 0.5
+## Shares of the maximum height below which ground is a beach, and above which it is a peak.
+const BEACH := 0.03
+const PEAK := 0.6
 ## Height gained per map unit above which ground is a cliff.
 const CLIFF_SLOPE := 0.028
 const TERRACES := 8.0
 const SEA_TERRACES := 5.0
 const START_RADIUS := 56.0
+const NODE_SPACING := 18.0
 const START_SAFE_RADIUS := 64.0
 ## Nobody starts on peaks, snow or desert.
 const START_FERTILITY := 0.4
@@ -414,20 +418,36 @@ func _fill_lakes(h: PackedFloat32Array, level: PackedFloat32Array, g: int, k: in
 
 
 func _make_cliffs() -> void:
-	var n := _n
-	var height := _w.height
-	var water := _w.water
-	var limit := CLIFF_SLOPE * _u * _cfg.max_height_m * 2.0
-	var out := _parallel(func(y0: int, y1: int) -> Array:
+	for grid: PackedByteArray in [_w.cliff, _w.passable, _w.sea_passable]:
+		grid.resize(_n * _n)
+	find_cliffs(_w, Rect2i(0, 0, _n, _n))
+
+
+## How many cells around a ford are kept clear.
+static func ford_reach(size: int) -> int:
+	return maxi(1, int(3.0 * size / UNITS))
+
+
+## Marks cliffs, and which ground can be crossed, in one area of a world.
+static func find_cliffs(w: WGWorld, area: Rect2i) -> void:
+	var n := w.size
+	var height := w.height
+	var water := w.water
+	var limit := CLIFF_SLOPE * UNITS / n * w.config.max_height_m * 2.0
+	var x0 := area.position.x
+	var x1 := area.end.x
+	var out := WGBands.run(area.size.y, func(r0: int, r1: int) -> Array:
+		var y0 := area.position.y + r0
+		var y1 := area.position.y + r1
 		var cliff := PackedByteArray()
-		cliff.resize((y1 - y0) * n)
+		cliff.resize((y1 - y0) * (x1 - x0))
 		var open := cliff.duplicate()
 		var seabed := cliff.duplicate()
 		var o := 0
 		for y in range(y0, y1):
 			var up := -n if y > 0 else 0
 			var down := n if y < n - 1 else 0
-			for x in n:
+			for x in range(x0, x1):
 				var i := y * n + x
 				var kind := water[i]
 				if kind == WGWorld.Water.NONE or kind == WGWorld.Water.OCEAN:
@@ -443,22 +463,31 @@ func _make_cliffs() -> void:
 					open[o] = 1
 				o += 1
 		return [cliff, open, seabed])
-	_w.cliff = out[0]
-	_w.passable = out[1]
-	_w.sea_passable = out[2]
+	if area.size == Vector2i(n, n):
+		w.cliff = out[0]
+		w.passable = out[1]
+		w.sea_passable = out[2]
+	else:
+		var o := 0
+		for y in range(area.position.y, area.end.y):
+			for i in range(y * n + x0, y * n + x1):
+				w.cliff[i] = out[0][o]
+				w.passable[i] = out[1][o]
+				w.sea_passable[i] = out[2][o]
+				o += 1
 	# Clear the banks beside each ford, or carved gorges would seal the crossing.
-	var reach := maxi(1, int(3.0 / _u))
-	for i in n * n:
-		if water[i] != WGWorld.Water.FORD:
-			continue
-		var cx := i % n
-		var cy := i / n
-		for y in range(maxi(cy - reach, 0), mini(cy + reach + 1, n)):
-			for x in range(maxi(cx - reach, 0), mini(cx + reach + 1, n)):
-				var j := y * n + x
-				if _w.cliff[j] and water[j] == WGWorld.Water.NONE:
-					_w.cliff[j] = 0
-					_w.passable[j] = 1
+	var reach := ford_reach(n)
+	var near := area.grow(reach).intersection(Rect2i(0, 0, n, n))
+	for cy in range(near.position.y, near.end.y):
+		for cx in range(near.position.x, near.end.x):
+			if water[cy * n + cx] != WGWorld.Water.FORD:
+				continue
+			for y in range(maxi(cy - reach, area.position.y), mini(cy + reach + 1, area.end.y)):
+				for x in range(maxi(cx - reach, x0), mini(cx + reach + 1, x1)):
+					var j := y * n + x
+					if w.cliff[j] and water[j] == WGWorld.Water.NONE:
+						w.cliff[j] = 0
+						w.passable[j] = 1
 
 
 # --- Biomes --------------------------------------------------------------------------------
@@ -510,9 +539,9 @@ func _make_biomes() -> void:
 	var warp_x := _noise(26, 45.0, 3)
 	var warp_y := _noise(27, 45.0, 3)
 	var height := _w.height
-	var beach_top := _cfg.max_height_m * 0.03
+	var beach_top := _cfg.max_height_m * BEACH
 	var deep_line := -_cfg.max_sea_depth_m * DEEP_SEA
-	var peak_line := _cfg.max_height_m * 0.6
+	var peak_line := _cfg.max_height_m * PEAK
 	var out := _parallel(func(y0: int, y1: int) -> Array:
 		var region := PackedInt32Array()
 		region.resize((y1 - y0) * n)
@@ -1021,22 +1050,42 @@ func _place_resources() -> void:
 	var by_id := {}
 	for r in tables.resources:
 		by_id[r.id] = r
-	var spacing := 18.0
-	var across := int(UNITS / spacing)
+	var across := int(UNITS / NODE_SPACING)
 	for layer in range(-1, _w.underground.size()):
-		var open: PackedByteArray = _w.passable if layer < 0 else _w.underground[layer].open
-		var biome: PackedByteArray = _w.biome if layer < 0 else _w.underground[layer].biome
 		for gy in across:
 			for gx in across:
-				var roll := WGHash.combine(_seed, 50 + layer, gx, gy)
-				var p := _to_cell(Vector2(gx + 0.1 + 0.8 * WGHash.unit(roll, 1), gy + 0.1 + 0.8 * WGHash.unit(roll, 2)) * spacing)
-				var i := _w.index(p)
-				var seabed := layer < 0 and _w.sea_passable[i] == 1
-				if not seabed and (open[i] == 0 or (layer < 0 and _w.water[i] != WGWorld.Water.NONE)):
-					continue
-				var id := tables.roll_resource(tables.biomes[biome[i]], roll)
-				if id != "":
-					_w.resources.append(_node(by_id[id], p, layer, WGHash.unit(roll, 3)))
+				var node := _natural_node(by_id, layer, gx, gy)
+				if not node.is_empty():
+					_w.resources.append(node)
+
+
+func _node_roll(layer: int, gx: int, gy: int) -> int:
+	return WGHash.combine(_seed, 50 + layer, gx, gy)
+
+
+func _node_cell(roll: int, gx: int, gy: int) -> Vector2i:
+	return _to_cell(Vector2(gx + 0.1 + 0.8 * WGHash.unit(roll, 1), gy + 0.1 + 0.8 * WGHash.unit(roll, 2)) * NODE_SPACING)
+
+
+## What grows by itself at one spot of the resource grid. Empty for nothing.
+func _natural_node(by_id: Dictionary, layer: int, gx: int, gy: int) -> Dictionary:
+	var roll := _node_roll(layer, gx, gy)
+	var p := _node_cell(roll, gx, gy)
+	var i := _w.index(p)
+	if _ground_kind(_w, layer, i) == 0:
+		return {}
+	var biome: PackedByteArray = _w.biome if layer < 0 else _w.underground[layer].biome
+	var id := tables.roll_resource(tables.biomes[biome[i]], roll)
+	return _node(by_id[id], p, layer, WGHash.unit(roll, 3)) if id != "" else {}
+
+
+## 0 where nothing can be gathered, 1 on dry ground and in caves, 2 on the seafloor.
+func _ground_kind(w: WGWorld, layer: int, i: int) -> int:
+	if layer >= 0:
+		return w.underground[layer].open[i]
+	if w.sea_passable[i]:
+		return 2
+	return 1 if w.passable[i] and w.water[i] == WGWorld.Water.NONE else 0
 
 
 func _node(type: Dictionary, p: Vector2i, layer: int, roll: float) -> Dictionary:
@@ -1084,15 +1133,11 @@ func _match_homes(land: Array[Dictionary], sea: Array[Dictionary], sea_players: 
 	return out
 
 
-## Tiles in one home with plenty of open ground around them: { pos, home, land }.
-func _start_candidates(home: String) -> Array[Dictionary]:
-	var area_mask := _main_area(home)
+## Summed-area tables of usable ground and fertility over the travel grid, for one home.
+func _land_sums(home: String) -> Array[PackedFloat32Array]:
 	var bit := 2 if home == "sea" else 1
-	var fertility := PackedFloat32Array()
-	for b in tables.biomes:
-		fertility.append(float(b.get("fertility", 0.5)))
+	var fertility := _fertility()
 	var k := _n / NAV
-	# Summed-area tables of usable ground and fertility.
 	var s := NAV + 1
 	var land := PackedFloat32Array()
 	land.resize(s * s)
@@ -1104,6 +1149,37 @@ func _start_candidates(home: String) -> Array[Dictionary]:
 			var fert := use * fertility[_w.biome[(y * k + k / 2) * _n + x * k + k / 2]]
 			land[i] = use + land[i - 1] + land[i - s] - land[i - s - 1]
 			rich[i] = fert + rich[i - 1] + rich[i - s] - rich[i - s - 1]
+	return [land, rich]
+
+
+func _fertility() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for b in tables.biomes:
+		out.append(float(b.get("fertility", 0.5)))
+	return out
+
+
+## Share of usable ground around a tile, and how fertile it is.
+func _land_around(sums: Array[PackedFloat32Array], x: int, y: int) -> PackedFloat64Array:
+	var land := sums[0]
+	var rich := sums[1]
+	var r := int(START_RADIUS / UNITS * NAV)
+	var s := NAV + 1
+	var a := (y - r) * s + x - r
+	var b := (y - r) * s + x + r + 1
+	var c := (y + r + 1) * s + x - r
+	var d := (y + r + 1) * s + x + r + 1
+	var area := float((2 * r + 1) * (2 * r + 1))
+	return [(land[d] - land[b] - land[c] + land[a]) / area, (rich[d] - rich[b] - rich[c] + rich[a]) / area]
+
+
+## Tiles in one home with plenty of open ground around them: { pos, home, land }.
+func _start_candidates(home: String) -> Array[Dictionary]:
+	var area_mask := _main_area(home)
+	var bit := 2 if home == "sea" else 1
+	var fertility := _fertility()
+	var sums := _land_sums(home)
+	var k := _n / NAV
 	var r := int(START_RADIUS / UNITS * NAV)
 	var out: Array[Dictionary] = []
 	for y in range(r, NAV - r):
@@ -1113,17 +1189,10 @@ func _start_candidates(home: String) -> Array[Dictionary]:
 			if _nav_home[y * NAV + x] & bit == 0 or area_mask[at] == 0 or _w.water[at] == WGWorld.Water.FORD \
 					or fertility[_w.biome[at]] < START_FERTILITY:
 				continue
-			var a := (y - r) * s + x - r
-			var b := (y - r) * s + x + r + 1
-			var c := (y + r + 1) * s + x - r
-			var d := (y + r + 1) * s + x + r + 1
-			var area := float((2 * r + 1) * (2 * r + 1))
-			var usable := (land[d] - land[b] - land[c] + land[a]) / area
-			var fert := (rich[d] - rich[b] - rich[c] + rich[a]) / area
-			if usable >= 0.55:
+			var around := _land_around(sums, x, y)
+			if around[0] >= 0.55:
 				# Land counts for how much is usable and how fertile it is.
-				var worth := (usable + fert) * 0.5
-				out.append({"pos": cell, "home": home, "land": worth})
+				out.append({"pos": cell, "home": home, "land": (around[0] + around[1]) * 0.5})
 	out.sort_custom(func(a, b): return a.land > b.land \
 			or (a.land == b.land and _w.index(a.pos) < _w.index(b.pos)))
 	# The best half keeps every start decent without crowding them together.
@@ -1171,7 +1240,20 @@ func _score_layout(picked: Array[Dictionary], layout: int) -> Dictionary:
 	for i in picked.size():
 		starts.append({"player": i, "pos": picked[i].pos, "home": picked[i].home, "land": picked[i].land})
 		travel.append(_travel(picked[i].pos))
+	_give_starter_resources(starts, layout)
+	var entrances: Array[Dictionary] = []
+	if not _w.underground.is_empty() and _cfg.entrance_count > 0:
+		entrances = _place_entrances(starts, travel)
+	var f := _measure(starts, travel, entrances)
+	return {"starts": starts, "entrances": entrances, "resources": _w.resources, "fairness": f}
+
+
+## Writes the scores of every start into it and returns how even they are.
+func _measure(starts: Array[Dictionary], travel: Array[PackedInt32Array], entrances: Array[Dictionary]) -> Dictionary:
 	var rivals: Array[float] = []
+	var worth: Array[float] = []
+	var gate: Array[float] = []
+	var lands: Array[float] = []
 	for i in starts.size():
 		var nearest := INF
 		for j in starts.size():
@@ -1180,32 +1262,23 @@ func _score_layout(picked: Array[Dictionary], layout: int) -> Dictionary:
 				nearest = minf(nearest, d if d >= 0 else 0.0)
 		starts[i].rival_distance = nearest
 		rivals.append(nearest)
-	_give_starter_resources(starts, layout)
-	var worth: Array[float] = []
-	for s in starts:
-		s.resource_value = _resource_value(s)
-		worth.append(s.resource_value)
-	var entrances: Array[Dictionary] = []
-	var gate: Array[float] = []
-	if not _w.underground.is_empty() and _cfg.entrance_count > 0:
-		entrances = _place_entrances(starts, travel)
-		for i in starts.size():
-			var nearest := INF
+		starts[i].resource_value = _resource_value(starts[i])
+		worth.append(starts[i].resource_value)
+		lands.append(starts[i].land)
+		if not _w.underground.is_empty() and _cfg.entrance_count > 0:
+			nearest = INF
 			for e in entrances:
 				var d := travel[i][_nav_tile(e.pos)]
 				if d >= 0 and e.home == starts[i].home:
 					nearest = minf(nearest, d)
 			starts[i].entrance_distance = nearest if nearest < INF else 0.0
 			gate.append(starts[i].entrance_distance)
-	var lands: Array[float] = []
-	for s in starts:
-		lands.append(s.land)
 	var f := {"land": _evenness(lands), "resources": _evenness(worth), "rivals": _evenness(rivals),
 		"entrances": _evenness(gate) if not gate.is_empty() else 1.0}
 	f.total = f.land * 0.25 + f.resources * 0.25 + f.rivals * 0.3 + f.entrances * 0.2
 	# One badly unfair part cannot hide behind a good average.
 	f.total = minf(f.total, minf(minf(f.land, f.resources), minf(f.rivals, f.entrances)) + 0.25)
-	return {"starts": starts, "entrances": entrances, "resources": _w.resources, "fairness": f}
+	return f
 
 
 ## Worst value as a share of the best. 1 means all are equal.
@@ -1328,3 +1401,110 @@ func _add_entrance_pools() -> void:
 				wet[i] = 1
 	if wet.has(1):
 		_fill_caves(cave, wet, 3.0, 0)
+
+
+# --- Worlds changed by hand ----------------------------------------------------------------
+
+## A generator set up to check a finished world, with the tables that world was made from.
+static func for_world(w: WGWorld) -> WGGenerator:
+	var t := WGTables.new()
+	t.biomes.assign(w.biomes)
+	t.resources.assign(w.resource_types)
+	var g := WGGenerator.new(t)
+	g._cfg = w.config
+	g._w = w
+	g._n = w.size
+	g._u = UNITS / w.size
+	g._seed = w.final_seed
+	return g
+
+
+## Brings the resources, start scores and fairness of an edited world up to date with its ground.
+## Returns a list of problems for the person editing.
+func survey(w: WGWorld, base: WGWorld) -> PackedStringArray:
+	_update_nodes(w, base)
+	_w = w
+	_find_routes()
+	var warnings := PackedStringArray()
+	for l in w.underground.size():
+		var cave := w.underground[l]
+		if cave.open == base.underground[l].open and cave.flooded == base.underground[l].flooded:
+			continue
+		var dry: PackedByteArray = cave.open.duplicate()
+		for i in dry.size():
+			if cave.flooded[i]:
+				dry[i] = 0
+		var cut_off := 0
+		var sizes: PackedInt32Array = _label(dry, _n)[1]
+		var main := _largest(sizes)
+		for i in range(1, sizes.size()):
+			if i != main and sizes[i] > _n * _n / 8000:
+				cut_off += 1
+		if cut_off > 0:
+			warnings.append("Underground %d has %d part%s cut off" % [l + 1, cut_off, "" if cut_off == 1 else "s"])
+	var gates: Array[Dictionary] = []
+	for e in w.entrances:
+		var i := w.index(e.pos)
+		var cave := w.underground[0]
+		if _main_area(e.home)[i] and _nav_cost[_nav_tile(e.pos)] > 0 and cave.open[i] and cave.flooded[i] == int(e.home == "sea") \
+				and w.water[i] == (WGWorld.Water.OCEAN if e.home == "sea" else WGWorld.Water.NONE):
+			gates.append(e)
+	if gates.size() < w.entrances.size():
+		var lost := w.entrances.size() - gates.size()
+		warnings.append("%d entrance%s blocked" % [lost, " is" if lost == 1 else "s are"])
+	var stuck := w.shafts.filter(func(s): return w.underground[s.from].open[w.index(s.pos)] == 0 or w.underground[s.to].open[w.index(s.pos)] == 0)
+	if not stuck.is_empty():
+		warnings.append("%d shaft%s blocked" % [stuck.size(), " is" if stuck.size() == 1 else "s are"])
+	if w.starts.is_empty():
+		return warnings
+	var starts: Array[Dictionary] = []
+	var travel: Array[PackedInt32Array] = []
+	var sums := {"land": _land_sums("land"), "sea": _land_sums("sea")}
+	for s in w.starts:
+		var start: Dictionary = s.duplicate()
+		var around := _land_around(sums[s.home], s.pos.x / (_n / NAV), s.pos.y / (_n / NAV))
+		start.land = (around[0] + around[1]) * 0.5
+		starts.append(start)
+		travel.append(_travel(s.pos))
+		if _main_area(s.home)[w.index(s.pos)] == 0:
+			warnings.append("Nation %d cannot use its start" % (s.player + 1))
+	w.fairness = _measure(starts, travel, gates)
+	w.starts = starts
+	return warnings
+
+
+## Rolls the resources again wherever the ground or biome changed, and drops nodes that lost their
+## ground. Everything else stays exactly as generated.
+func _update_nodes(w: WGWorld, base: WGWorld) -> void:
+	var by_id := {}
+	for r in tables.resources:
+		by_id[r.id] = r
+	var gone := {}
+	var added: Array[Dictionary] = []
+	var across := int(UNITS / NODE_SPACING)
+	for layer in range(-1, w.underground.size()):
+		var now: PackedByteArray = w.biome if layer < 0 else w.underground[layer].biome
+		var then: PackedByteArray = base.biome if layer < 0 else base.underground[layer].biome
+		for gy in across:
+			for gx in across:
+				var p := _node_cell(_node_roll(layer, gx, gy), gx, gy)
+				var i := w.index(p)
+				if now[i] == then[i] and _ground_kind(w, layer, i) == _ground_kind(base, layer, i):
+					continue
+				_w = base
+				var old := _natural_node(by_id, layer, gx, gy)
+				if not old.is_empty():
+					gone[[layer, p, old.id]] = true
+				_w = w
+				var new := _natural_node(by_id, layer, gx, gy)
+				if not new.is_empty():
+					added.append(new)
+	var kept: Array[Dictionary] = []
+	for r in base.resources:
+		var i := base.index(r.pos)
+		var kind := _ground_kind(base, r.layer, i)
+		if gone.erase([r.layer, r.pos, r.id]) or (kind != 0 and _ground_kind(w, r.layer, i) != kind):
+			continue
+		kept.append(r)
+	kept.append_array(added)
+	w.resources = kept

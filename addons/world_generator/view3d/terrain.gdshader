@@ -25,6 +25,10 @@ uniform float height_scale = 2.0;
 uniform vec3 eye;
 uniform vec3 haze : source_color = vec3(0.72, 0.78, 0.76);
 uniform vec3 cave_haze : source_color = vec3(0.055, 0.06, 0.065);
+// Part of the map under a brush, whose slopes are read from the heights until they are baked again.
+uniform vec4 live_area = vec4(2.0);
+// The brush: its middle along the map and its radius, in metres.
+uniform vec3 ring = vec3(0.0);
 uniform vec3 ink : source_color = vec3(0.14, 0.11, 0.09);
 
 const float PATCH = 64.0;
@@ -63,6 +67,11 @@ void fragment() {
 	vec2 shape = pixel < 5.0 ? smooth_shape(shape_map, uv, cells) : texture(shape_map, uv).rg;
 	vec4 light = texture(light_map, uv);
 	vec2 slope = light.xy * height_scale;
+	if (uv.x > live_area.x && uv.y > live_area.y && uv.x < live_area.z && uv.y < live_area.w) {
+		vec2 cell = vec2(1.0 / cells, 0.0);
+		slope = vec2(texture(shape_map, uv + cell).r - texture(shape_map, uv - cell).r,
+				texture(shape_map, uv + cell.yx).r - texture(shape_map, uv - cell.yx).r) * height_scale * cells / (2.0 * world_size);
+	}
 	// Brush strokes also bend the surface a little, so near ground is not smooth plastic.
 	slope += ((mid - 0.5) * 0.35 * closer + (near - 0.5) * 0.45 * close);
 	float steep = length(slope);
@@ -144,6 +153,12 @@ void fragment() {
 		vec3 air = colour_in(underground ? cave_haze : haze, OUTPUT_IS_SRGB);
 		float reach = max(world_size * 0.55, eye.y * 3.2);
 		result = mix(result, air, (1.0 - exp(-pow(far / reach, 2.0))) * (sketch ? 0.42 : 0.5));
+	}
+	if (ring.z > 0.0) {
+		float band = abs(length(at.xz - ring.xy) - ring.z);
+		float width = max(pixel, ring.z * 0.008);
+		result = mix(result, vec3(0.02), 0.6 * (1.0 - smoothstep(width * 1.2, width * 1.9, band)));
+		result = mix(result, vec3(0.95, 0.85, 0.55), 1.0 - smoothstep(width * 0.5, width * 0.9, band));
 	}
 	ALBEDO = finish(result, FRAGCOORD.xy, sketch, OUTPUT_IS_SRGB);
 }

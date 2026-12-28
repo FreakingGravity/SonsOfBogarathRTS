@@ -24,6 +24,7 @@ var _meshes: Array[MultiMesh] = []
 ## Finished patches: a buffer of instances for each kind.
 var _patches := {}
 var _props: Array[Dictionary] = []
+var _keep_patches := false
 
 
 func _init() -> void:
@@ -45,6 +46,8 @@ func _init() -> void:
 
 func _set_world(w: WGWorld) -> void:
 	world = w
+	if _keep_patches:
+		return
 	clear()
 	_props.clear()
 	if w == null:
@@ -59,6 +62,18 @@ func _set_world(w: WGWorld) -> void:
 
 func clear() -> void:
 	_patches.clear()
+
+
+## Plants again wherever the world changed. The area is in cells.
+func replant(w: WGWorld, area: Rect2i) -> void:
+	_keep_patches = true
+	world = w
+	_keep_patches = false
+	var changed := Rect2(area).grow(2.0)
+	for key: Vector4i in _patches.keys():
+		var side := float(w.size) / (1 << (WGTerrain3D.LEVELS - 1 - key.x)) if key.w == 0 else NEAR_TILE / w.config.world_meters * w.size
+		if changed.intersects(Rect2(key.y * side, key.z * side, side, side)):
+			_patches.erase(key)
 
 
 ## Shows the plants of the patches in view. Returns true while some are still to come.

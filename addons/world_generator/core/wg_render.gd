@@ -8,8 +8,11 @@ const WATER_COLORS := {WGWorld.Water.LAKE: Color("#3f7fa6"), WGWorld.Water.RIVER
 	WGWorld.Water.FORD: Color("#c9b88a")}
 
 
-static func image(w: WGWorld, view: View, layer := 0) -> Image:
+## Draws the whole map, or only an area of it.
+static func image(w: WGWorld, view: View, layer := 0, area := Rect2i()) -> Image:
 	var n := w.size
+	if not area.has_area():
+		area = Rect2i(0, 0, n, n)
 	var top := w.config.max_height_m
 	var deep := w.config.max_sea_depth_m
 	var palette := PackedColorArray()
@@ -21,12 +24,13 @@ static func image(w: WGWorld, view: View, layer := 0) -> Image:
 	var parts := []
 	parts.resize(16)
 	var task := WorkerThreadPool.add_group_task(func(part: int) -> void:
-		var y0 := n * part / 16
-		var y1 := n * (part + 1) / 16
+		var y0 := area.size.y * part / 16
+		var y1 := area.size.y * (part + 1) / 16
 		var out := PackedByteArray()
-		out.resize((y1 - y0) * n * 3)
+		out.resize((y1 - y0) * area.size.x * 3)
 		var o := 0
-		for i in range(y0 * n, y1 * n):
+		for k in range(y0 * area.size.x, y1 * area.size.x):
+			var i := (area.position.y + k / area.size.x) * n + area.position.x + k % area.size.x
 			var c: Color
 			var h := ground[i]
 			# Light from the upper left.
@@ -78,4 +82,4 @@ static func image(w: WGWorld, view: View, layer := 0) -> Image:
 	var bytes: PackedByteArray = parts[0]
 	for p in range(1, 16):
 		bytes.append_array(parts[p])
-	return Image.create_from_data(n, n, false, Image.FORMAT_RGB8, bytes)
+	return Image.create_from_data(area.size.x, area.size.y, false, Image.FORMAT_RGB8, bytes)

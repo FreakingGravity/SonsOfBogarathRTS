@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0 - 2026-12-28
+
+- **Edit** in the 3D view: raise, lower, smooth and flatten the ground, paint biomes, and dig or fill
+  caves. Works on land, on the seafloor and in every cave layer, with undo and redo.
+- Edits are kept apart from the generated world. They come back when the same seed is generated
+  again, are saved with the world, and can be erased by brush or by layer.
+- Water, cliffs, routes, resources and fairness follow each edit, with warnings for blocked starts,
+  entrances, shafts and caves.
+- Edited worlds save as format 4. Older saves still open.
+
 ## 0.6.0 - 2026-12-28
 
 - The sea, rivers, lakes and flooded caves are real spaces: a bed with a see-through surface above it.

@@ -27,6 +27,8 @@ var art_pixels := ART_PIXELS:
 		_fit_pixels()
 ## True while the car is out. The camera follows it.
 var driving := false
+## While editing, the left mouse button belongs to the brush.
+var editing := false
 
 var _holder: SubViewportContainer
 var _viewport: SubViewport
@@ -396,7 +398,7 @@ func _on_input(event: InputEvent) -> void:
 			else:
 				_zoom_by(pow(0.84 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.84, turns), event.position)
 			overlay.accept_event()
-		elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click and not driving:
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click and not driving and not editing:
 			var p := _pick(event.position)
 			if p != Vector3.INF:
 				look_at_cell(terrain.to_cell(p), _distance_to * 0.35)
@@ -410,12 +412,20 @@ func _on_input(event: InputEvent) -> void:
 			_yaw_to -= event.relative.x * 0.006
 			_pitch_to = clampf(_pitch_to + event.relative.y * 0.005, 0.12, 1.5)
 			wake()
-		elif event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_MIDDLE):
+		elif event.button_mask & (MOUSE_BUTTON_MASK_MIDDLE | (0 if editing else MOUSE_BUTTON_MASK_LEFT)):
 			_drag(event.position - event.relative, event.position)
 			wake()
 		else:
 			var p := _pick(event.position)
 			hovered.emit(Vector2i(terrain.to_cell(p).floor()) if p != Vector3.INF else Vector2i(-1, -1))
+
+
+## The place on the ground under a screen position, in cells and looking through water. Vector2.INF if
+## it is off the map.
+func cell_under(at: Vector2) -> Vector2:
+	var s := at / _holder.stretch_shrink
+	var p := terrain.pick(camera.project_ray_origin(s), camera.project_ray_normal(s), true)
+	return terrain.to_cell(p) if p != Vector3.INF else Vector2.INF
 
 
 func _pick(at: Vector2) -> Vector3:

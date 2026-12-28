@@ -27,6 +27,10 @@ var show_water := true:
 		_moved = true
 var relief: WGRelief: set = _set_relief
 var patch_count := 0
+var _shape_map: ImageTexture
+var _light_map: ImageTexture
+var _color_map: ImageTexture
+var _swapping := false
 ## The patches in view, as (level, column, row).
 var patches: Array[Vector3i] = []
 ## The Sons of Bogarath look: pencil shading, warm light and stronger ink.
@@ -91,11 +95,15 @@ func _init() -> void:
 func _set_relief(r: WGRelief) -> void:
 	relief = r
 	visible = r != null
-	if r == null:
+	if r == null or _swapping:
 		return
-	_share("shape_map", ImageTexture.create_from_image(r.shape))
-	_material.set_shader_parameter("light_map", ImageTexture.create_from_image(r.light))
-	_material.set_shader_parameter("color_map", ImageTexture.create_from_image(r.color))
+	_shape_map = ImageTexture.create_from_image(r.shape)
+	_light_map = ImageTexture.create_from_image(r.light)
+	_color_map = ImageTexture.create_from_image(r.color)
+	_share("shape_map", _shape_map)
+	_material.set_shader_parameter("light_map", _light_map)
+	_material.set_shader_parameter("color_map", _color_map)
+	show_live_area(Rect2i())
 	_share("world_size", r.world_meters)
 	_share("cells", float(r.size))
 	_share("underground", r.layer >= 0)
@@ -103,6 +111,40 @@ func _set_relief(r: WGRelief) -> void:
 	_show_water_parts()
 	custom_aabb = AABB(Vector3(-s, -s, -s), Vector3(s, s, s) * 2.0)
 	_water.custom_aabb = custom_aabb
+	_moved = true
+
+
+## Swaps in a relief of the same layer and size whose pictures changed.
+func replace_relief(r: WGRelief, heights := true, lights := true, colors := true) -> void:
+	if relief == null or r.size != relief.size or r.layer != relief.layer:
+		relief = r
+		return
+	_swapping = true
+	relief = r
+	_swapping = false
+	if heights:
+		_shape_map.update(r.shape)
+	if lights:
+		_light_map.update(r.light)
+	if colors:
+		_color_map.update(r.color)
+	_moved = true
+
+
+## The cells whose baked light is out of date.
+func show_live_area(cells: Rect2i) -> void:
+	var n := float(relief.size)
+	_material.set_shader_parameter("live_area", Vector4(cells.position.x / n, cells.position.y / n, cells.end.x / n, cells.end.y / n)
+			if cells.has_area() else Vector4.ONE * 2.0)
+	_moved = true
+
+
+## Draws a ring on the ground. The radius is in cells, 0 hides it.
+func show_ring(cell: Vector2, radius: float) -> void:
+	var side := relief.world_meters if relief else 1.0
+	var n := relief.size if relief else 1
+	var p := (cell / n - Vector2(0.5, 0.5)) * side
+	_material.set_shader_parameter("ring", Vector3(p.x, p.y, radius * side / n))
 	_moved = true
 
 

@@ -4,7 +4,7 @@ extends RefCounted
 ## A finished world. Grids are row-major: index = y * size + x. Heights are metres, sea level is 0.
 ## Grids are plain arrays, so later tools can edit them at any time.
 
-const FORMAT := 3
+const FORMAT := 4
 const MAGIC := "BOGWORLD"
 enum Water { NONE, OCEAN, LAKE, RIVER, FORD }
 
@@ -39,6 +39,10 @@ var resources: Array[Dictionary] = []
 ## { land, resources, rivals, entrances, total }, each 0 to 1. 1 means every player is equal.
 var fairness: Dictionary = {}
 var timings: Dictionary = {}
+## Only for worlds changed by hand: the world as generated, and the changes. A game that will not
+## edit further can set both to null to free memory.
+var base: WGWorld
+var edits: WGEdits
 
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
 	"water_level", "cliff", "passable", "sea_passable", "biome", "biomes", "resource_types", "underground",
@@ -53,13 +57,43 @@ func cell_meters() -> float:
 	return config.world_meters / size
 
 
+## A copy that can be changed without affecting this one. Cheap, because grids are shared until then.
+func copy() -> WGWorld:
+	var w := WGWorld.new()
+	w.config = config
+	w.timings = timings
+	for key in _SAVED:
+		var v: Variant = get(key)
+		if v is Array:
+			w.get(key).assign(v)
+		elif typeof(v) in [TYPE_PACKED_BYTE_ARRAY, TYPE_PACKED_FLOAT32_ARRAY]:
+			w.set(key, v.duplicate())
+		else:
+			w.set(key, v)
+	for l in w.underground.size():
+		var cave := {}
+		for key in underground[l]:
+			cave[key] = underground[l][key].duplicate()
+		w.underground[l] = cave
+	return w
+
+
+func _to_dict() -> Dictionary:
+	var d := {}
+	for key in _SAVED:
+		d[key] = get(key)
+	return d
+
+
 func save(path: String) -> Error:
 	var f := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
 	if f == null:
 		return FileAccess.get_open_error()
 	var d := {"magic": MAGIC, "format": FORMAT, "config": config.to_dict()}
-	for key in _SAVED:
-		d[key] = get(key)
+	d.merge(_to_dict())
+	if base and edits:
+		d.base = base._to_dict()
+		d.edits = edits.to_dict()
 	f.store_var(d)
 	var err := f.get_error()
 	f.close()
@@ -74,8 +108,16 @@ static func load_file(path: String) -> WGWorld:
 	var d: Variant = f.get_var()
 	if not d is Dictionary or d.get("magic") != MAGIC or int(d.get("format", 0)) > FORMAT:
 		return null
+	var w := _from_dict(d, int(d.format), WGConfig.from_dict(d.config))
+	if d.has("edits"):
+		w.base = _from_dict(d.base, int(d.format), w.config)
+		w.edits = WGEdits.from_dict(d.edits)
+	return w
+
+
+static func _from_dict(d: Dictionary, format: int, c: WGConfig) -> WGWorld:
 	var w := WGWorld.new()
-	w.config = WGConfig.from_dict(d.config)
+	w.config = c
 	for key in _SAVED:
 		if not d.has(key):
 			continue
@@ -83,13 +125,13 @@ static func load_file(path: String) -> WGWorld:
 			w.get(key).assign(d[key])
 		else:
 			w.set(key, d[key])
-	if int(d.format) < 2:
+	if format < 2:
 		# Worlds from 0.1 have no seafloor to use, and everyone starts on land.
 		w.sea_passable.resize(w.size * w.size)
 		w.config.sea_player_count = 0
 		for place in w.starts + w.entrances:
 			place.home = "land"
-	if int(d.format) < 3:
+	if format < 3:
 		for cave in w.underground:
 			cave.flooded = PackedByteArray()
 			cave.flooded.resize(w.size * w.size)

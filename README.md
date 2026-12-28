@@ -17,6 +17,13 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 6. **Drive** puts a car where you are looking. WASD drives, Shift boosts, Space brakes, dragging looks
    around, the wheel moves the camera and Esc gets out.
 
+7. **Edit** turns the left mouse button into a brush. The keys [ and ] change its size, Ctrl+Z and
+   Ctrl+Y undo and redo, right-drag turns the view and middle-drag moves it. Ground below sea level
+   floods, lakes run out through trenches, and problems are listed under the fairness scores.
+
+Edits come back when you generate the same seed again, also with other sliders or detail, until Godot
+closes. **Save world** keeps them for good, together with the world as it was generated.
+
 Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
 `addons/world_generator` there and enable it in Project Settings > Plugins.
 
@@ -63,6 +70,19 @@ var world := WGGenerator.new().generate(config)  # Blocks for seconds. Call it f
 world.save("user://campaign.bgw")
 var again := WGWorld.load_file("user://campaign.bgw")
 ```
+
+To change terrain by hand or during a game:
+
+```gdscript
+var editor := WGEditor.new(world)
+editor.begin(-1, WGEditor.Tool.LOWER, cell)  # Layer -1 is the surface.
+editor.stamp(cell, 12.0, 40.0)  # Radius in cells, amount in metres. Repeat along a stroke.
+var result := editor.rebuild(editor.edits, -1, editor.finish())  # Can run on a Thread.
+editor.accept(result)  # editor.world is now the changed world.
+terrain.replace_relief(terrain.relief.updated(editor.world, result.areas[-1]))
+```
+
+`editor.survey()` then brings resources and fairness up to date. It takes longer, so do it at rest.
 
 To show a world in 3D in your own scene:
 

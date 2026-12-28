@@ -11,6 +11,7 @@ const INK := Color("#151715")
 const TEXT := Color("#d8dcd0")
 const MUTED := Color("#8f978a")
 const HELP_FLY := "Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: fly"
+const HELP_EDIT := "Drag: brush    Right-drag: turn    Middle-drag: move    Wheel: zoom    [ ]: brush size    Ctrl+Z, Ctrl+Y"
 const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake    Drag: look around    Esc: leave the car"
 
 var world: WGWorld
@@ -29,6 +30,13 @@ var _legend: Label
 var _help: Label
 var _pixels_row: HBoxContainer
 var _drive: Button
+var _edit: Button
+var _edit_tools: WGEditTools
+var _editor: WGEditor
+## Hand edits by seed, put back when that seed is generated again. Lasts until Godot closes.
+var _kept := {}
+var _warnings: PackedStringArray = []
+var _pictures := {}
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -79,16 +87,30 @@ func generate() -> void:
 	_config.size = _fields_size.get_selected_id()
 	_generator = WGGenerator.new(tables)
 	_generator.progress.connect(_on_progress, CONNECT_DEFERRED)
+	_keep_edits()
 	_set_busy(true)
 	_thread = Thread.new()
-	_thread.start(_work.bind(_config.duplicate(), _generator))
+	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed)))
 
 
-func _work(config: WGConfig, generator: WGGenerator) -> void:
+func _keep_edits() -> void:
+	if _editor == null:
+		return
+	if _editor.edits.is_empty():
+		_kept.erase(_editor.base.config.world_seed)
+	else:
+		_kept[_editor.base.config.world_seed] = _editor.edits
+
+
+func _work(config: WGConfig, generator: WGGenerator, edits: WGEdits) -> void:
 	var t := Time.get_ticks_msec()
 	var made := generator.generate(config)
-	var images := _draw_images(made) if made else {}
-	_finish.call_deferred(made, images, (Time.get_ticks_msec() - t) / 1000.0)
+	var editor: WGEditor
+	if made:
+		editor = WGEditor.new(made, edits)
+		editor.apply_all()
+	var images := _draw_images(editor.world) if editor else {}
+	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
 
 
 func _draw_images(w: WGWorld) -> Dictionary:
@@ -100,14 +122,17 @@ func _draw_images(w: WGWorld) -> Dictionary:
 	return images
 
 
-func _finish(made: WGWorld, images: Dictionary, seconds: float) -> void:
+func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
 	_thread.wait_to_finish()
 	_set_busy(false)
-	if made == null:
+	if editor == null:
 		_status.text = "Stopped."
 		return
-	show_world(made, images)
+	var made := editor.world
+	show_world(editor, images)
 	_status.text = "Built in %.1f s" % seconds
+	if not editor.edits.is_empty():
+		_status.text += ", with your edits put back"
 	if made.attempts > 1:
 		_status.text += " after %d rerolls" % (made.attempts - 1)
 	if made.starts.is_empty():
@@ -116,10 +141,16 @@ func _finish(made: WGWorld, images: Dictionary, seconds: float) -> void:
 		_status.text += "\nBelow the fairness target. This is the fairest map found."
 
 
-func show_world(w: WGWorld, images: Dictionary) -> void:
+func show_world(editor: WGEditor, images: Dictionary) -> void:
+	_keep_edits()
+	var w := editor.world
 	world = w
+	_editor = editor
 	_images.clear()
 	_reliefs.clear()
+	_warnings.clear()
+	_pictures = images
+	_edit_tools.open(editor)
 	for key in images:
 		_images[key] = ImageTexture.create_from_image(images[key])
 	_dot_colors.clear()
@@ -132,13 +163,34 @@ func show_world(w: WGWorld, images: Dictionary) -> void:
 	for layer in w.underground.size():
 		_view.add_item("Underground %d" % (layer + 1))
 	_view.select(mini(chosen, _view.item_count - 1))
+	_describe_world()
+	_save.disabled = false
+	_refresh_view()
+
+
+func _describe_world() -> void:
+	var w := world
 	var f := w.fairness
 	var at_sea := w.starts.filter(func(s): return s.home == "sea").size()
 	_info.text = "Fairness %d%%\n  Land %d%%   Resources %d%%\n  Rivals %d%%   Entrances %d%%\n%d land and %d underwater nations\n%d entrances, %d shafts\n%d resource nodes" % [
 		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100,
 		w.starts.size() - at_sea, at_sea, w.entrances.size(), w.shafts.size(), w.resources.size()]
-	_save.disabled = false
-	_refresh_view()
+	if not _warnings.is_empty():
+		_info.text += "\n\nCheck your edits:\n" + "\n".join(_warnings)
+
+
+## An edit was worked out. Redraws only what changed.
+func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> void:
+	world = w
+	for key: Vector2i in pictures:
+		var area: Rect2i = areas[key.y if key.x == WGRender.View.UNDERGROUND else -1]
+		_pictures[key].blit_rect(pictures[key], Rect2i(Vector2i.ZERO, area.size), area.position)
+		_images[key].update(_pictures[key])
+	if areas.has(_layer()):
+		_space.scenery.replant(w, areas[_layer()])
+	_describe_world()
+	_map.queue_redraw()
+	_space.wake()
 
 
 func _on_progress(step: String, fraction: float) -> void:
@@ -175,6 +227,8 @@ func _refresh_view() -> void:
 	_space.visible = _in_3d.button_pressed
 	_tools_3d.visible = _in_3d.button_pressed
 	_legend.visible = not _in_3d.button_pressed
+	_edit_tools.show_layer(_layer(), _in_3d.button_pressed and _edit.button_pressed and not _space.driving)
+	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
 		return
@@ -336,14 +390,41 @@ func _ask_file(mode: FileDialog.FileMode) -> void:
 
 func _on_file(path: String) -> void:
 	if _dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE:
+		while _edit_tools.busy():
+			_status.text = "Finishing your edits..."
+			await get_tree().process_frame
+		if not _editor.edits.is_empty():
+			world.base = _editor.base
+			world.edits = _editor.edits
 		var err := world.save(path)
+		world.base = null
+		world.edits = null
 		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
 		return
+	_keep_edits()
+	_status.text = "Opening..."
+	_set_busy(true)
+	_thread = Thread.new()
+	_thread.start(_read_file.bind(path))
+
+
+func _read_file(path: String) -> void:
 	var loaded := WGWorld.load_file(path)
-	if loaded == null:
+	var editor: WGEditor
+	if loaded:
+		editor = WGEditor.new(loaded.base if loaded.edits else loaded, loaded.edits)
+		editor.apply_all()
+	_on_opened.call_deferred(editor, _draw_images(editor.world) if editor else {}, path)
+
+
+func _on_opened(editor: WGEditor, images: Dictionary, path: String) -> void:
+	_thread.wait_to_finish()
+	_set_busy(false)
+	if editor == null:
 		_status.text = "That file is not a saved world."
 		return
-	show_world(loaded, _draw_images(loaded))
+	var loaded := editor.world
+	show_world(editor, images)
 	for key in _fields:
 		_fields[key].value = loaded.config.get(key)
 	_fields_size.select(_fields_size.get_item_index(loaded.size))
@@ -500,6 +581,12 @@ func _build_ui() -> void:
 	count.custom_minimum_size.x = 32
 	_pixels_row.add_child(count)
 	pixels.value_changed.connect(func(v: float): _space.art_pixels = int(v); count.text = str(int(v)))
+	_edit = Button.new()
+	_edit.text = "Edit"
+	_edit.toggle_mode = true
+	_edit.tooltip_text = "Shape the ground and paint biomes by hand"
+	_edit.toggled.connect(func(on: bool): _space.stop_driving(); _refresh_view(); _hover.text = HELP_EDIT if on else "")
+	_tools_3d.add_child(_edit)
 	_drive = Button.new()
 	_drive.text = "Drive"
 	_drive.toggle_mode = true
@@ -522,14 +609,20 @@ func _build_ui() -> void:
 	_map.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_map.draw.connect(_draw_map)
 	_map.gui_input.connect(_map_input)
+	_edit_tools = WGEditTools.new()
+	right.add_child(_edit_tools)
 	right.add_child(_map)
 	_space = WGView3D.new()
 	_space.size_flags_vertical = SIZE_EXPAND_FILL
 	_space.sketch = true
 	_space.draw_markers.connect(_draw_markers_3d)
-	_space.driving_changed.connect(func(on: bool): _drive.set_pressed_no_signal(on); _help.text = HELP_DRIVE if on else HELP_FLY)
+	_space.driving_changed.connect(_on_driving)
 	_space.hovered.connect(func(cell: Vector2i): if world and _relief_thread == null: _describe(cell))
 	right.add_child(_space)
+	_edit_tools.setup(_space)
+	_edit_tools.reliefs = _reliefs
+	_edit_tools.world_changed.connect(_on_world_changed)
+	_edit_tools.warned.connect(func(warnings: PackedStringArray): _warnings = warnings; _describe_world())
 	_map.visible = false
 	_hover = _label("", TEXT, false)
 	_hover.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -540,6 +633,13 @@ func _build_ui() -> void:
 	_dialog.add_filter("*.bgw", "Generated world")
 	_dialog.file_selected.connect(_on_file)
 	add_child(_dialog)
+
+
+func _on_driving(on: bool) -> void:
+	_drive.set_pressed_no_signal(on)
+	if on:
+		_edit.set_pressed_no_signal(false)
+	_refresh_view()
 
 
 func _on_drive(on: bool) -> void:

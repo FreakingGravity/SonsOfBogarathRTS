@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, water. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -402,6 +402,165 @@ func look() -> void:
 
 
 ## The patches must cover the map exactly once and meet without cracks.
+func edits() -> void:
+	var made := build({"world_seed": 3})
+	var before := digest(made)
+	var e := WGEditor.new(made)
+	var n := made.size
+	var all := Rect2i(0, 0, n, n)
+	for l in range(-1, made.underground.size()):
+		ok(digest(e.rebuild(e.edits, l, all).world) == before, "layer %d stays the same without edits" % l)
+	ok(digest(e.survey(e.world).world) == before, "scores stay the same without edits")
+	var reliefs := {}
+	for l in range(-1, made.underground.size()):
+		reliefs[l] = WGRelief.build(made, l)
+	var spots := {-1: [], 0: [], 1: []}
+	for i in 20000:
+		var c := Vector2i(WGHash.unit(1, i) * n, WGHash.unit(2, i) * n).clampi(30, n - 31)
+		for l: int in spots:
+			if spots[l].size() < 8 and (l < 0 or made.underground[l].open[made.index(c)]):
+				spots[l].append(Vector2(c))
+	for l: int in spots:
+		for tool: int in WGEditor.Tool.values():
+			if l < 0 and tool in [WGEditor.Tool.DIG, WGEditor.Tool.FILL]:
+				continue
+			e.begin(l, tool, spots[l][tool])
+			for i in 8:
+				e.stamp(spots[l][tool] + Vector2(i, i * 2), 18.0, 30.0 if tool < 2 else 0.5, "grassland" if l < 0 else "crystal_cavern")
+			var area := e.finish()
+			if not area.has_area():
+				continue
+			var result := e.rebuild(e.edits, l, area)
+			e.accept(result)
+			for k: int in result.areas:
+				reliefs[k] = reliefs[k].updated(e.world, result.areas[k])
+				var fresh := WGRelief.build(e.world, k)
+				ok(reliefs[k].shape.get_data() == fresh.shape.get_data() and reliefs[k].light.get_data() == fresh.light.get_data()
+						and reliefs[k].color.get_data() == fresh.color.get_data() and reliefs[k].bounds == fresh.bounds,
+						"3D view of layer %d after tool %d matches a full build" % [k, tool])
+	ok(digest(made) == before, "the generated world is never touched")
+	e.accept(e.survey(e.world))
+	check_world(e.world, "edited world", false, true)
+	var steps := digest(e.world)
+	ok(steps != before, "edits change the world")
+	# The same edits put on a fresh copy, and a save.
+	var again := WGEditor.new(build({"world_seed": 3}), e.edits)
+	again.apply_all()
+	ok(digest(again.world) == steps, "edits survive generating the world again")
+	e.world.base = e.base
+	e.world.edits = e.edits
+	ok(e.world.save("user://test_edited.bgw") == OK, "edited world saves")
+	var loaded := WGWorld.load_file("user://test_edited.bgw")
+	ok(digest(loaded) == steps and digest(loaded.base) == before, "edited world loads with its original")
+	again = WGEditor.new(loaded.base, loaded.edits)
+	again.apply_all()
+	ok(digest(again.world) == steps, "loaded edits can be changed further")
+	DirAccess.remove_absolute("user://test_edited.bgw")
+	# Other detail.
+	again = WGEditor.new(build({"world_seed": 3, "size": 1024}), e.edits)
+	again.apply_all()
+	check_world(again.world, "edits at more detail", false, true)
+	# Undo and redo.
+	var count := 0
+	while e.can_undo():
+		var step := e.undo()
+		e.accept(e.rebuild(e.edits, step.layer, step.area))
+		count += 1
+	e.accept(e.survey(e.world))
+	ok(count > 10 and digest(e.world) == before, "undo goes back to the generated world")
+	while e.can_redo():
+		var step := e.redo()
+		e.accept(e.rebuild(e.edits, step.layer, step.area))
+	e.accept(e.survey(e.world))
+	ok(digest(e.world) == steps, "redo brings every edit back")
+	# Water.
+	e = WGEditor.new(made)
+	var basins := e._basins_of(-1)
+	var lake: Dictionary = basins.lakes.reduce(func(a, b): return a if a.cells.size() > b.cells.size() else b)
+	var inside: int = lake.cells[lake.cells.size() / 2]
+	var at := Vector2(inside % n, inside / n)
+	_stroke(e, -1, WGEditor.Tool.RAISE, at, 12.0, 400.0)
+	ok(e.world.water[inside] == WGWorld.Water.NONE and e.world.height[inside] > lake.level, "an island in a lake is dry")
+	_stroke(e, -1, WGEditor.Tool.LOWER, at, 12.0, 400.0)
+	ok(e.world.water[inside] != WGWorld.Water.NONE, "digging the island away floods it again")
+	# A trench from the lake to the sea drains it.
+	e = WGEditor.new(made)
+	var sea := Vector2.INF
+	for i in n * n:
+		var p := Vector2(i % n, i / n)
+		if made.water[i] == WGWorld.Water.OCEAN and made.height[i] < -20.0 and (sea == Vector2.INF or p.distance_squared_to(at) < sea.distance_squared_to(at)):
+			sea = p
+	e.begin(-1, WGEditor.Tool.LOWER, at)
+	for i in 200:
+		e.stamp(at.lerp(sea, i / 199.0), 6.0, 500.0)
+	e.accept(e.rebuild(e.edits, -1, e.finish()))
+	ok(e.world.water[inside] == WGWorld.Water.OCEAN, "a trench below sea level joins the lake to the sea")
+	ok(e._basins_of(-1).lakes[basins.label[inside]].owned.size() < lake.cells.size(), "and drains the lake")
+	# Blocked places are reported.
+	e = WGEditor.new(made)
+	for s in made.starts:
+		if s.home == "land":
+			_stroke(e, -1, WGEditor.Tool.LOWER, Vector2(s.pos), 20.0, 900.0)
+			break
+	ok(e.survey(e.world).warnings.size() > 0, "a drowned start is reported")
+	await _edit_by_mouse()
+
+
+func _stroke(e: WGEditor, layer: int, tool: WGEditor.Tool, at: Vector2, radius: float, amount: float) -> void:
+	e.begin(layer, tool, at)
+	e.stamp(at, radius, amount)
+	e.accept(e.rebuild(e.edits, layer, e.finish()))
+
+
+## The World tab itself, with a stroke drawn by mouse.
+func _edit_by_mouse() -> void:
+	root.size = Vector2i(1280, 720)
+	var tab: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	tab._config.size = 512
+	tab._config.world_seed = 3
+	root.add_child(tab)
+	var rest := func() -> void:
+		while tab.world == null or tab._thread.is_started() or tab._relief_thread or tab._edit_tools.busy():
+			await process_frame
+	await rest.call()
+	var tools: WGEditTools = tab._edit_tools
+	var view: Control = tab._space.overlay
+	tab._edit.button_pressed = true
+	var before := digest(tab.world)
+	for layer in 2:
+		tab._view.select(0 if layer == 0 else 3)
+		tab._refresh_view()
+		await rest.call()
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = view.size * 0.5
+		view.gui_input.emit(press)
+		for i in 10:
+			var move := InputEventMouseMotion.new()
+			move.position = view.size * 0.5 + Vector2(i * 8, 0)
+			move.button_mask = MOUSE_BUTTON_MASK_LEFT
+			view.gui_input.emit(move)
+			await process_frame
+		press = press.duplicate()
+		press.pressed = false
+		view.gui_input.emit(press)
+		ok(tools.editor.can_undo(), "a mouse stroke edits layer %d" % (layer - 1))
+		await rest.call()
+	ok(digest(tab.world) != before, "strokes reach the world")
+	var after := digest(tab.world)
+	ok(tab.world.height[tab.world.index(Vector2i.ONE * 256)] == tools.editor.world.height[tab.world.index(Vector2i.ONE * 256)], "the tab shows the edited world")
+	tab.generate()
+	await rest.call()
+	ok(digest(tab.world) == after, "generating the same seed keeps the edits")
+	tools._changed(tools.editor.clear_layer(-1), -1)
+	tools._changed(tools.editor.clear_layer(0), 0)
+	await rest.call()
+	ok(digest(tab.world) == before, "clearing the layers brings the generated world back")
+	tab.queue_free()
+	await process_frame
+
+
 func check_patches(view: WGView3D, name: String) -> void:
 	var t := view.terrain
 	var world_m := t.relief.world_meters
@@ -449,7 +608,7 @@ func check_patches(view: WGView3D, name: String) -> void:
 
 
 ## Rules every finished world must keep.
-func check_world(w: WGWorld, name: String, need_starts := true) -> void:
+func check_world(w: WGWorld, name: String, need_starts := true, by_hand := false) -> void:
 	var n := w.size
 	var cells := n * n
 	ok(w.height.size() == cells and w.biome.size() == cells and w.passable.size() == cells, name + ": grids are complete")
@@ -476,7 +635,7 @@ func check_world(w: WGWorld, name: String, need_starts := true) -> void:
 		var u := w.underground[l]
 		var first: int = u.open.find(1)
 		var open: int = u.open.count(1)
-		ok(flood(u.open, n, first).count(1) == open, name + ": layer %d is one connected space" % l)
+		ok(by_hand or flood(u.open, n, first).count(1) == open, name + ": layer %d is one connected space" % l)
 		var share := float(open) / cells
 		ok(absf(share - w.config.underground_amount) < 0.05, name + ": layer %d covers %.2f" % [l, share])
 		var above: PackedFloat32Array = w.height if l == 0 else w.underground[l - 1].floor
@@ -495,7 +654,7 @@ func check_world(w: WGWorld, name: String, need_starts := true) -> void:
 					if u.open[j] and not u.flooded[j] and u.floor[j] < u.water_level[i]:
 						bad_water += 1
 		ok(bad_water == 0, name + ": layer %d water stays in its basins (%d bad)" % [l, bad_water])
-		ok(flood(dry, n, dry.find(1)).count(1) == dry.count(1), name + ": layer %d dry caves are one connected space" % l)
+		ok(by_hand or flood(dry, n, dry.find(1)).count(1) == dry.count(1), name + ": layer %d dry caves are one connected space" % l)
 		var wet_share := float(u.flooded.count(1)) / open
 		_wet.append(wet_share)
 		ok(wet_share <= w.config.flooded_amount + 0.05, name + ": layer %d is mostly dry (%.2f flooded)" % [l, wet_share])
@@ -504,7 +663,7 @@ func check_world(w: WGWorld, name: String, need_starts := true) -> void:
 	ok(w.underground.is_empty() or w.entrances.all(func(e): return w.underground[0].flooded[w.index(e.pos)] == int(e.home == "sea")),
 			name + ": seabed entrances lead into water and land entrances stay dry")
 	ok(w.shafts.all(func(s): return not w.underground[s.from].flooded[w.index(s.pos)] and not w.underground[s.to].flooded[w.index(s.pos)]), name + ": shafts are dry")
-	ok(w.shafts.all(func(s): return w.underground[s.from].open[w.index(s.pos)] and w.underground[s.to].open[w.index(s.pos)]), name + ": shafts join two caverns")
+	ok(by_hand or w.shafts.all(func(s): return w.underground[s.from].open[w.index(s.pos)] and w.underground[s.to].open[w.index(s.pos)]), name + ": shafts join two caverns")
 	ok(w.underground.size() < 2 or w.shafts.size() >= w.underground.size() - 1, name + ": every layer can be reached")
 	ok(w.resources.all(func(r): return (w.passable[w.index(r.pos)] or w.sea_passable[w.index(r.pos)]) if r.layer < 0 else w.underground[r.layer].open[w.index(r.pos)] == 1), name + ": resources can be reached")
 
