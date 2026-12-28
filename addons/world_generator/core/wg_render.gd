@@ -20,6 +20,7 @@ static func image(w: WGWorld, view: View, layer := 0, area := Rect2i()) -> Image
 		palette.append(Color(str(b.color)))
 	var cave: Dictionary = w.underground[layer] if view == View.UNDERGROUND else {}
 	var ground: PackedFloat32Array = cave.floor if view == View.UNDERGROUND else w.height
+	var icy := not w.ice.is_empty()
 	var relief := 5.0 / (top * 1024.0 / n) if view != View.UNDERGROUND else 0.02
 	var parts := []
 	parts.resize(16)
@@ -51,6 +52,8 @@ static func image(w: WGWorld, view: View, layer := 0, area := Rect2i()) -> Image
 						c = palette[w.biome[i]] * shade
 						if w.cliff[i]:
 							c = c.lerp(Color("#3a3029"), 0.55)
+					if icy and w.ice[i]:
+						c = Color("#cfe0e2")
 				View.HEIGHT:
 					if h < 0.0:
 						c = Color("#5f93b5").darkened(clampf(-h / deep, 0.0, 1.0) * 0.7)

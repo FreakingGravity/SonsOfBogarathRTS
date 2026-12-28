@@ -50,10 +50,14 @@ var _pending := {}
 var _thread: Thread
 var _survey_thread: Thread
 var _survey_due := -1.0
+## While true, finished work waits instead of showing. The deck uses it until its cards are read.
+var hold := false
 
 
 func setup(space: WGView3D) -> void:
 	_space = space
+	# Goes on working while the game is paused for a draw.
+	process_mode = PROCESS_MODE_ALWAYS
 	_space.overlay.gui_input.connect(_on_input)
 	_space.overlay.mouse_exited.connect(_hide_ring)
 	add_theme_constant_override("h_separation", 6)
@@ -171,6 +175,13 @@ func radius_cells() -> float:
 
 
 # --- Brush ---------------------------------------------------------------------------------
+
+## Has areas worked out again after cards came or went. areas is { layer: cells }.
+func refresh(areas: Dictionary) -> void:
+	_lift()
+	for l: int in areas:
+		_changed(areas[l], l)
+
 
 func _on_input(event: InputEvent) -> void:
 	if not visible or editor == null or _space.driving or _space.terrain.relief == null:
@@ -297,11 +308,9 @@ func _process(delta: float) -> void:
 			_force = _wait * PRESSES_PER_SECOND
 		return
 	if _thread == null and _survey_thread == null and not _pending.is_empty():
-		var layer: int = _pending.keys().min()
-		var area: Rect2i = _pending[layer]
-		_pending.erase(layer)
 		_thread = Thread.new()
-		_thread.start(_rebuild.bind(editor, editor.edits.copy(), layer, area, reliefs.duplicate()))
+		_thread.start(_rebuild.bind(editor, editor.edits.copy(), _pending, editor.plays.duplicate(), reliefs.duplicate()))
+		_pending = {}
 	elif _thread == null and _survey_thread == null and _survey_due >= 0.0:
 		_survey_due -= delta
 		if _survey_due < 0.0:
@@ -311,8 +320,8 @@ func _process(delta: float) -> void:
 		set_process(false)
 
 
-func _rebuild(e: WGEditor, edits: WGEdits, layer: int, area: Rect2i, from: Dictionary) -> void:
-	var made := e.rebuild(edits, layer, area)
+func _rebuild(e: WGEditor, edits: WGEdits, areas: Dictionary, plays: Array[Dictionary], from: Dictionary) -> void:
+	var made := e.rebuild_all(edits, areas, plays)
 	var fresh := {}
 	var pictures := {}
 	for l: int in made.areas:
@@ -328,6 +337,8 @@ func _rebuild(e: WGEditor, edits: WGEdits, layer: int, area: Rect2i, from: Dicti
 
 func _on_rebuilt(e: WGEditor, made: Dictionary, fresh: Dictionary, pictures: Dictionary) -> void:
 	_thread.wait_to_finish()
+	while hold and e == editor:
+		await get_tree().process_frame
 	_thread = null
 	# Another world may have been opened in the meantime.
 	if e != editor:

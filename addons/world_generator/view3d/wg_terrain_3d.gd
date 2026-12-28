@@ -102,7 +102,7 @@ func _set_relief(r: WGRelief) -> void:
 	_color_map = ImageTexture.create_from_image(r.color)
 	_share("shape_map", _shape_map)
 	_material.set_shader_parameter("light_map", _light_map)
-	_material.set_shader_parameter("color_map", _color_map)
+	_share("color_map", _color_map)
 	show_live_area(Rect2i())
 	_share("world_size", r.world_meters)
 	_share("cells", float(r.size))

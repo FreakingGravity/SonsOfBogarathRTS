@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 - 2026-12-28
+
+- **World deck:** one trigger pauses the world, shuffles its deck and draws three cards that change the
+  map. `WGDeckHud` shows the draw on every player's screen.
+- 20 cards with pictures: 8 fantasy biomes that spread, 8 kinds of weather that pass, and 4 upheavals
+  that stay (rift, volcano, meteor, new island). Cards are JSON files, like the roll tables.
+- 10 fantasy biomes. They only appear through cards or the paint brush, so old seeds stay the same.
+- Water can rise, fall and freeze. Ice can be crossed on foot.
+- Cards avoid nation starts, follow the seed, and are saved with the world (format 5).
+- No more ink line on the horizon.
+
 ## 0.7.0 - 2026-12-28
 
 - **Edit** in the 3D view: raise, lower, smooth and flatten the ground, paint biomes, and dig or fill

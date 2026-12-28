@@ -6,6 +6,8 @@ render_mode unshaded, world_vertex_coords, cull_disabled, depth_draw_never, fog_
 #include "sketch.gdshaderinc"
 
 uniform sampler2D shape_map : filter_linear, repeat_disable;
+// Its alpha is 0 where the water is frozen.
+uniform sampler2D color_map : filter_linear_mipmap, repeat_disable;
 uniform sampler2D brush : filter_linear_mipmap, repeat_enable;
 uniform float world_size = 16384.0;
 uniform float cells = 1024.0;
@@ -52,10 +54,17 @@ void fragment() {
 	// Long, flat pencil strokes where the water ripples.
 	float line = abs(fract(at.z / 13.0 + mid.r * 5.0 + near.r * 0.7) - 0.5) * 2.0;
 	float ripple = (1.0 - smoothstep(0.05, 0.13, line)) * smoothstep(0.52, 0.62, mid.g);
+	float frozen = underground ? 0.0 : smoothstep(0.35, 0.65, 1.0 - texture(color_map, uv).a);
+	// Pale ice under drifting snow, with long cracks.
+	float crack = 1.0 - smoothstep(0.012, 0.03 + pixel * 0.004, abs(mid.r - 0.5));
+	float drift = smoothstep(0.45, 0.6, near.r * 0.35 + mid.g * 0.65);
+	vec3 ice = mix(vec3(0.42, 0.60, 0.66), vec3(0.80, 0.84, 0.82), drift);
+	ice = mix(ice, vec3(0.16, 0.30, 0.38), crack * (1.0 - drift * 0.7) * 0.7) * water_tint(sketch);
 	if (submerged) {
 		// Seen from below: bright overhead, dark further off.
 		vec3 bright = mix(vec3(0.42, 0.72, 0.70), WATER_SHALLOW, level) * water_tint(sketch);
 		color = bright * (0.85 + ripple * 0.7 + (mid.r - 0.5) * 0.5);
+		color = mix(color, ice * 0.45, frozen);
 		color = mix(murk, color, exp(-far / DIVE_CLEAR));
 		cover = 0.82;
 	} else {
@@ -69,6 +78,8 @@ void fragment() {
 		float glint = smoothstep(0.66, 0.74, near.g * 0.6 + mid.r * 0.45) * close;
 		cover = max(cover, glint * 0.22);
 		cover *= 1.0 - smoothstep(6.0, 20.0, pixel);
+		color = mix(color, ice, frozen);
+		cover = mix(cover, 0.95, frozen);
 		float reach = max(world_size * 0.55, eye.y * 3.2);
 		color = mix(color, colour_in(haze, OUTPUT_IS_SRGB), underground ? 0.0 : (1.0 - exp(-pow(far / reach, 2.0))) * 0.42);
 	}

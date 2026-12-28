@@ -21,7 +21,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    Ctrl+Y undo and redo, right-drag turns the view and middle-drag moves it. Ground below sea level
    floods, lakes run out through trenches, and problems are listed under the fairness scores.
 
-Edits come back when you generate the same seed again, also with other sliders or detail, until Godot
+8. **World deck** opens the deck's bar. **Draw 3 cards** pauses the world, shuffles and draws. You can
+   also play one card, fly to a card at work, or end it. "2 left" means it ends after two more draws.
+
+Edits and cards come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
 
 Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
@@ -54,12 +57,40 @@ changes one number on another, and retires a third:
 - `props` is what the 3D view draws there, as a share of the ground from 0 to 1. Choose from
   `conifer`, `broadleaf`, `jungle`, `acacia`, `dead_tree`, `cactus`, `rock`, `spire`, `mushroom`,
   `kelp`, `coral` and `tuft` (grass, close up only). It is scenery and does not affect the world.
+- `weight` 0 keeps a biome out of generation. Cards and the paint brush can still use it.
 - New resources go in a `"resources"` list with `id`, `name`, `color`, `amount`, `value` and
   `starter` (how many each nation gets near its start). Set `home` to `land` or `sea` to give the
   starter nodes only to those nations. Keep the two kits worth the same.
 
 On an old seed, a new entry only changes the regions it wins. Saved worlds never change.
 When you export the game, add `*.json` to the export preset's non-resource include filter.
+
+## Add cards to the world deck
+
+Cards go in the same files, in a `"cards"` list. The built-in ones are in
+`addons/world_generator/tables/20_world_deck.json`.
+
+```json
+{"cards": [
+	{"id": "slow_thaw", "name": "The Slow Thaw", "kind": "weather", "where": "river", "radius": 2000,
+	 "lasts": 2, "color": "#6fa3b8", "text": "Shown on the card.", "rule": "What it does, in short.",
+	 "effects": [{"do": "water", "metres": 6}]}
+]}
+```
+
+- `kind` is `biome`, `weather` or `disaster`. It is only a label.
+- `where` is `land`, `coast`, `mountain`, `forest`, `dry`, `river` (or lake), `sea`, `deep`, `cave`,
+  `flooded_cave`, `any` or a biome id.
+- `radius` is in metres. `lasts` counts draws, and 0 stays for good. `grow` is how many draws it takes
+  to reach full size. `once` takes the card out of the deck after use. `copies` 0 retires a card.
+- `effects` can hold several of these, each with an optional `size` against the radius:
+  - `biome`: a new `biome` spreads.
+  - `turn`: `biomes` lists which biomes, or whole zones, become which.
+  - `water`: rivers, lakes and sea go up or down by `metres`.
+  - `freeze`: water turns to ice.
+  - `ground`: a `shape` of `rift`, `volcano`, `crater`, `island` or `hill`, with its `metres`.
+  - `pits`: shell holes, `metres` deep.
+- For a picture, add `world_cards/<id>.png`, 232 x 144 pixels.
 
 ## Use a world in code
 
@@ -83,6 +114,19 @@ terrain.replace_relief(terrain.relief.updated(editor.world, result.areas[-1]))
 ```
 
 `editor.survey()` then brings resources and fairness up to date. It takes longer, so do it at rest.
+
+To draw from the world deck, on whatever should set it off:
+
+```gdscript
+var deck := WGDeck.new(WGTables.load_default(), world.final_seed)
+var draw := deck.trigger(editor.world)  # The same for every player with the same seed.
+await $Hud/WGDeckHud.present(draw.drawn)  # Pauses the game until the cards are read.
+editor.plays = deck.plays
+editor.accept(editor.rebuild_all(editor.edits, draw.areas, deck.plays))
+```
+
+In a match with several players, let the host decide when to go on, for example by setting
+`reading_seconds` the same for everyone.
 
 To show a world in 3D in your own scene:
 

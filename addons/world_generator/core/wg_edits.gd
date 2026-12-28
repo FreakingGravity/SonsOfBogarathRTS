@@ -10,6 +10,9 @@ var size: int
 var layers := {}
 ## Ids of the painted biomes, so they survive changes to the roll tables.
 var names: PackedStringArray = []
+## True for the mix of hand edits and cards inside WGEditor. Its layers also hold water (metres up or
+## down), ice, and shift, which is the part of rise that comes from cards.
+var mixed := false
 
 
 func _init(grid_size := 0) -> void:
@@ -23,6 +26,8 @@ func layer(index: int) -> Dictionary:
 		var paint := PackedByteArray()
 		paint.resize(size * size)
 		layers[index] = {"rise": rise, "paint": paint, "rock": paint.duplicate()}
+		if mixed:
+			layers[index].merge({"shift": rise.duplicate(), "water": rise.duplicate(), "ice": paint.duplicate()})
 	return layers[index]
 
 
@@ -66,9 +71,12 @@ func brush_for(id: String) -> int:
 func copy() -> WGEdits:
 	var out := WGEdits.new(size)
 	out.names = names.duplicate()
+	out.mixed = mixed
 	for index in layers:
-		var part: Dictionary = layers[index]
-		out.layers[index] = {"rise": part.rise.duplicate(), "paint": part.paint.duplicate(), "rock": part.rock.duplicate()}
+		var made := {}
+		for key in layers[index]:
+			made[key] = layers[index][key].duplicate()
+		out.layers[index] = made
 	return out
 
 

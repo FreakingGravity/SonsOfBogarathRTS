@@ -1,7 +1,7 @@
 @tool
 class_name WGTables
 extends RefCounted
-## Loads the biome and resource roll tables from every .json file in the table folders.
+## Loads the biome and resource roll tables and the cards of the world deck from every .json file in the table folders.
 ## Later files win, so an update can add an entry, replace one by id, or retire it with weight 0.
 
 const BUILT_IN := "res://addons/world_generator/tables"
@@ -10,6 +10,7 @@ const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "deep_oc
 
 var biomes: Array[Dictionary] = []
 var resources: Array[Dictionary] = []
+var cards: Array[Dictionary] = []
 var errors: PackedStringArray = []
 
 
@@ -43,7 +44,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -91,8 +92,50 @@ func validate() -> void:
 	for zone in ZONES:
 		if not biomes.any(func(b): return b.get("zone") == zone and float(b.get("weight", 1.0)) > 0.0):
 			errors.append("No biome can be rolled for zone \"%s\"" % zone)
+	_check_cards()
 	if biomes.size() > 255:
 		errors.append("At most 255 biomes are supported")
+
+
+func _check_cards() -> void:
+	var known := ZONES.duplicate()
+	for b in biomes:
+		known.append(b.id)
+	for c in cards:
+		var title := "Card \"%s\"" % c.id
+		if str(c.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if not c.get("effects") is Array or c.effects.is_empty():
+			errors.append(title + " needs a list of effects")
+			continue
+		for key in ["radius", "size", "copies", "lasts", "grow"]:
+			if c.has(key) and not (c[key] is float or c[key] is int):
+				errors.append("%s: %s must be a number" % [title, key])
+		for e in c.effects:
+			if not e is Dictionary or not str(e.get("do", "")) in WGEffects.KINDS:
+				errors.append("%s: \"do\" must be one of %s" % [title, ", ".join(WGEffects.KINDS)])
+			elif e.do == "biome" and not known.has(str(e.get("biome", ""))):
+				errors.append("%s: unknown biome \"%s\"" % [title, e.get("biome", "")])
+			elif e.do == "ground" and not str(e.get("shape", "hill")) in WGEffects.SHAPES:
+				errors.append("%s: shape must be one of %s" % [title, ", ".join(WGEffects.SHAPES)])
+			elif e.do == "turn":
+				if not e.get("biomes") is Dictionary:
+					errors.append(title + ": turn needs \"biomes\", an object of old and new id")
+					continue
+				for id in e.biomes:
+					for one in [id, e.biomes[id]]:
+						if not known.has(str(one)):
+							errors.append("%s: unknown biome \"%s\"" % [title, one])
+
+
+## Teaches a saved world the biomes that were added to the tables later, so cards can use them.
+func add_new_biomes(w: WGWorld) -> void:
+	var known := {}
+	for b in w.biomes:
+		known[b.id] = true
+	for b in biomes:
+		if not known.has(b.id) and w.biomes.size() < 255:
+			w.biomes.append(b.duplicate(true))
 
 
 func _is_range(v: Variant) -> bool:

@@ -37,6 +37,10 @@ var _editor: WGEditor
 var _kept := {}
 var _warnings: PackedStringArray = []
 var _pictures := {}
+var _deck: WGDeck
+var _deck_tools: WGDeckTools
+var _hud: WGDeckHud
+var _show_deck: Button
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -90,24 +94,26 @@ func generate() -> void:
 	_keep_edits()
 	_set_busy(true)
 	_thread = Thread.new()
-	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed)))
+	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}])))
 
 
 func _keep_edits() -> void:
 	if _editor == null:
 		return
-	if _editor.edits.is_empty():
+	if _editor.edits.is_empty() and _deck.draws == 0:
 		_kept.erase(_editor.base.config.world_seed)
 	else:
-		_kept[_editor.base.config.world_seed] = _editor.edits
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict()]
 
 
-func _work(config: WGConfig, generator: WGGenerator, edits: WGEdits) -> void:
+func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 	var t := Time.get_ticks_msec()
 	var made := generator.generate(config)
 	var editor: WGEditor
 	if made:
-		editor = WGEditor.new(made, edits)
+		editor = WGEditor.new(made, kept[0])
+		editor.plays.assign(kept[1].get("plays", []))
+		made.deck = kept[1]
 		editor.apply_all()
 	var images := _draw_images(editor.world) if editor else {}
 	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
@@ -131,8 +137,8 @@ func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
 	var made := editor.world
 	show_world(editor, images)
 	_status.text = "Built in %.1f s" % seconds
-	if not editor.edits.is_empty():
-		_status.text += ", with your edits put back"
+	if not editor.edits.is_empty() or not editor.plays.is_empty():
+		_status.text += ", with your edits and cards put back"
 	if made.attempts > 1:
 		_status.text += " after %d rerolls" % (made.attempts - 1)
 	if made.starts.is_empty():
@@ -151,6 +157,10 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_warnings.clear()
 	_pictures = images
 	_edit_tools.open(editor)
+	var tables := WGTables.load_default()
+	_deck = WGDeck.from_dict(editor.base.deck, tables) if editor.base.deck else WGDeck.new(tables, w.final_seed)
+	editor.base.deck = {}
+	_deck_tools.open(_deck, editor)
 	for key in images:
 		_images[key] = ImageTexture.create_from_image(images[key])
 	_dot_colors.clear()
@@ -176,7 +186,7 @@ func _describe_world() -> void:
 		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100,
 		w.starts.size() - at_sea, at_sea, w.entrances.size(), w.shafts.size(), w.resources.size()]
 	if not _warnings.is_empty():
-		_info.text += "\n\nCheck your edits:\n" + "\n".join(_warnings)
+		_info.text += "\n\nCheck the map:\n" + "\n".join(_warnings)
 
 
 ## An edit was worked out. Redraws only what changed.
@@ -228,6 +238,7 @@ func _refresh_view() -> void:
 	_tools_3d.visible = _in_3d.button_pressed
 	_legend.visible = not _in_3d.button_pressed
 	_edit_tools.show_layer(_layer(), _in_3d.button_pressed and _edit.button_pressed and not _space.driving)
+	_deck_tools.visible = _in_3d.button_pressed and _show_deck.button_pressed
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
@@ -325,6 +336,11 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			if p != Vector2.INF:
 				canvas.draw_circle(p, r + 2.0, SEA_RING if e.home == "sea" else Color("#e0662b"))
 				canvas.draw_circle(p, r, INK)
+	for play in _editor.plays:
+		if play.layer == layer:
+			var p: Vector2 = place.call(play.at * world.size)
+			if p != Vector2.INF:
+				WGDeckHud.draw_tag(canvas, p, play)
 	if layer < 0:
 		for s in world.starts:
 			var p: Vector2 = place.call(Vector2(s.pos) + middle)
@@ -336,6 +352,17 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			canvas.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
 			canvas.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
 			canvas.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
+
+
+## Shows where a card is at work.
+func _go_to(play: Dictionary) -> void:
+	var item := 0 if play.layer < 0 else 3 + int(play.layer)
+	if _view.selected != item:
+		_view.select(item)
+	_refresh_view()
+	while _relief_thread:
+		await get_tree().process_frame
+	_space.look_at_cell(play.at * world.size, clampf(play.radius * 3.2, 1500.0, 9000.0))
 
 
 func _map_input(event: InputEvent) -> void:
@@ -374,6 +401,8 @@ func _describe(cell: Vector2i) -> void:
 		WGWorld.Water.LAKE: text = "Lake, bed %d m" % world.height[i]
 		WGWorld.Water.RIVER: text = "River, bed %d m" % world.height[i]
 		WGWorld.Water.FORD: text = "River ford"
+	if not world.ice.is_empty() and world.ice[i]:
+		text = "Ice over " + (text[0].to_lower() + text.substr(1))
 	if world.cliff[i]:
 		text += ", cliff"
 	_hover.text = text
@@ -393,12 +422,15 @@ func _on_file(path: String) -> void:
 		while _edit_tools.busy():
 			_status.text = "Finishing your edits..."
 			await get_tree().process_frame
-		if not _editor.edits.is_empty():
+		if _deck.draws > 0:
+			world.deck = _deck.to_dict()
+		if not _editor.edits.is_empty() or not _editor.plays.is_empty():
 			world.base = _editor.base
 			world.edits = _editor.edits
 		var err := world.save(path)
 		world.base = null
 		world.edits = null
+		world.deck = {}
 		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
 		return
 	_keep_edits()
@@ -413,6 +445,10 @@ func _read_file(path: String) -> void:
 	var editor: WGEditor
 	if loaded:
 		editor = WGEditor.new(loaded.base if loaded.edits else loaded, loaded.edits)
+		editor.base.deck = loaded.deck
+		WGTables.load_default().add_new_biomes(editor.base)
+		editor.world = editor.base.copy()
+		editor.plays.assign(loaded.deck.get("plays", []))
 		editor.apply_all()
 	_on_opened.call_deferred(editor, _draw_images(editor.world) if editor else {}, path)
 
@@ -587,6 +623,12 @@ func _build_ui() -> void:
 	_edit.tooltip_text = "Shape the ground and paint biomes by hand"
 	_edit.toggled.connect(func(on: bool): _space.stop_driving(); _refresh_view(); _hover.text = HELP_EDIT if on else "")
 	_tools_3d.add_child(_edit)
+	_show_deck = Button.new()
+	_show_deck.text = "World deck"
+	_show_deck.toggle_mode = true
+	_show_deck.tooltip_text = "Draw cards that change the world"
+	_show_deck.toggled.connect(func(_on): _refresh_view())
+	_tools_3d.add_child(_show_deck)
 	_drive = Button.new()
 	_drive.text = "Drive"
 	_drive.toggle_mode = true
@@ -611,16 +653,24 @@ func _build_ui() -> void:
 	_map.gui_input.connect(_map_input)
 	_edit_tools = WGEditTools.new()
 	right.add_child(_edit_tools)
+	_deck_tools = WGDeckTools.new()
+	right.add_child(_deck_tools)
 	right.add_child(_map)
 	_space = WGView3D.new()
 	_space.size_flags_vertical = SIZE_EXPAND_FILL
 	_space.sketch = true
+	# Keeps drawing behind the cards while the game is paused.
+	_space.process_mode = PROCESS_MODE_ALWAYS
 	_space.draw_markers.connect(_draw_markers_3d)
 	_space.driving_changed.connect(_on_driving)
 	_space.hovered.connect(func(cell: Vector2i): if world and _relief_thread == null: _describe(cell))
 	right.add_child(_space)
 	_edit_tools.setup(_space)
 	_edit_tools.reliefs = _reliefs
+	_hud = WGDeckHud.new()
+	add_child(_hud)
+	_deck_tools.setup(_edit_tools, _hud)
+	_deck_tools.go_to.connect(_go_to)
 	_edit_tools.world_changed.connect(_on_world_changed)
 	_edit_tools.warned.connect(func(warnings: PackedStringArray): _warnings = warnings; _describe_world())
 	_map.visible = false

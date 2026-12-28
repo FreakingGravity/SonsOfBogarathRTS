@@ -22,7 +22,7 @@ var world_meters: float
 var shape: Image
 ## Red and green are the slope along x and z, blue is shadow and alpha is hollow shading.
 var light: Image
-## Biome colour. Alpha is 0 for solid rock and 1 for ground.
+## Biome colour. Alpha is 0 for solid rock in caves and for ice on the surface, otherwise 1.
 var color: Image
 ## Lowest and highest point of each tile, from TILES x TILES down to 1 x 1.
 var bounds: Array[PackedVector2Array] = []
@@ -109,6 +109,7 @@ func preview(exact: WGRelief, editor: WGEditor, area: Rect2i, heights: bool, col
 		_stretch_bounds(area, low, high)
 	if colors:
 		var part := editor.edits.layer(layer)
+		var icy := layer < 0 and not w.ice.is_empty()
 		var palette := _palette(w)
 		var by_id := {}
 		for b in w.biomes.size():
@@ -125,7 +126,7 @@ func preview(exact: WGRelief, editor: WGEditor, area: Rect2i, heights: bool, col
 				bytes[o] = palette[b * 3]
 				bytes[o + 1] = palette[b * 3 + 1]
 				bytes[o + 2] = palette[b * 3 + 2]
-				bytes[o + 3] = 255 if editor.is_open(layer, i) else 0
+				bytes[o + 3] = 0 if not editor.is_open(layer, i) or (icy and w.ice[i]) else 255
 				o += 4
 		_put_image(color, bytes, area)
 		color.generate_mipmaps()
@@ -388,6 +389,8 @@ func _bake_color(w: WGWorld, area: Rect2i) -> void:
 	var biome: PackedByteArray = w.biome if layer < 0 else w.underground[layer].biome
 	var open: PackedByteArray = w.underground[layer].open if layer >= 0 else PackedByteArray()
 	var cave := layer >= 0
+	var ice := w.ice
+	var icy := not cave and not ice.is_empty()
 	if color == null:
 		color = Image.create_empty(n, n, true, Image.FORMAT_RGBA8)
 	var bytes: PackedByteArray = _rows(area, func(y0: int, y1: int) -> PackedByteArray:
@@ -400,7 +403,7 @@ func _bake_color(w: WGWorld, area: Rect2i) -> void:
 				out[o] = palette[p]
 				out[o + 1] = palette[p + 1]
 				out[o + 2] = palette[p + 2]
-				out[o + 3] = 0 if cave and open[i] == 0 else 255
+				out[o + 3] = 0 if (cave and open[i] == 0) or (icy and ice[i]) else 255
 				o += 4
 		return out)
 	_put_image(color, bytes, area)

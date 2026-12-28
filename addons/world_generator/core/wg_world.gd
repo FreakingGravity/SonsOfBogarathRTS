@@ -4,7 +4,7 @@ extends RefCounted
 ## A finished world. Grids are row-major: index = y * size + x. Heights are metres, sea level is 0.
 ## Grids are plain arrays, so later tools can edit them at any time.
 
-const FORMAT := 4
+const FORMAT := 5
 const MAGIC := "BOGWORLD"
 enum Water { NONE, OCEAN, LAKE, RIVER, FORD }
 
@@ -22,6 +22,8 @@ var passable: PackedByteArray
 ## Seafloor that is flat enough to build on and move along.
 var sea_passable: PackedByteArray
 var biome: PackedByteArray
+## 1 where water is frozen hard enough to walk on. Empty while nothing is.
+var ice: PackedByteArray
 ## Biome and resource definitions as they were when the world was made.
 var biomes: Array = []
 var resource_types: Array = []
@@ -43,9 +45,11 @@ var timings: Dictionary = {}
 ## edit further can set both to null to free memory.
 var base: WGWorld
 var edits: WGEdits
+## The world deck, as WGDeck.to_dict() made it. Its plays are the cards at work.
+var deck := {}
 
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
-	"water_level", "cliff", "passable", "sea_passable", "biome", "biomes", "resource_types", "underground",
+	"water_level", "cliff", "passable", "sea_passable", "biome", "ice", "biomes", "resource_types", "underground",
 	"starts", "entrances", "shafts", "resources", "fairness"]
 
 
@@ -94,6 +98,8 @@ func save(path: String) -> Error:
 	if base and edits:
 		d.base = base._to_dict()
 		d.edits = edits.to_dict()
+	if not deck.is_empty():
+		d.deck = deck
 	f.store_var(d)
 	var err := f.get_error()
 	f.close()
@@ -112,6 +118,7 @@ static func load_file(path: String) -> WGWorld:
 	if d.has("edits"):
 		w.base = _from_dict(d.base, int(d.format), w.config)
 		w.edits = WGEdits.from_dict(d.edits)
+	w.deck = d.get("deck", {})
 	return w
 
 

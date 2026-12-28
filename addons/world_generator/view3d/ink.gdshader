@@ -46,6 +46,8 @@ void fragment() {
 	float outline = smoothstep(0.035, 0.10, max(x, y) / near);
 	float crease = smoothstep(0.03, 0.12, max(-x, -y) / near) * 0.25;
 	float amount = max(outline * 0.81, crease) * strength;
+	// No line where the open sea ends at the horizon.
+	amount *= smoothstep(1.0 / 38000.0, 1.0 / 32000.0, max(max(c, max(left, right)), max(up, down)));
 	if (submerged) {
 		amount *= exp(-1.0 / (max(max(c, max(left, right)), max(up, down)) * DIVE_CLEAR));
 	} else if (sea) {

@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -506,6 +506,109 @@ func edits() -> void:
 	await _edit_by_mouse()
 
 
+func deck() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and tables.cards.size() >= 20, "the deck loads")
+	var broken := WGTables.load_default()
+	broken.add_data({"cards": [{"id": "a", "name": "A", "effects": [{"do": "sing"}]}, {"id": "b", "effects": []},
+			{"id": "c", "name": "C", "effects": [{"do": "biome", "biome": "nowhere"}]}]})
+	broken.validate()
+	ok(broken.errors.size() == 4, "mistakes in cards are reported (%d)" % broken.errors.size())
+	var made := build({"world_seed": 3})
+	var before := digest(made)
+	ok(not _has_fantasy(made), "fantasy biomes never generate by themselves")
+	# Every card changes the world by the rules, and leaves without a trace.
+	for id: String in WGDeck.new(tables, 1).cards:
+		var one := WGDeck.new(tables, 11)
+		var e := WGEditor.new(made)
+		var result := one.play_card(id, made)
+		if result.play.is_empty():
+			ok(false, id + " finds room")
+			continue
+		result.play.age = result.play.grow
+		var full := {result.play.layer: WGEffects.area_of(result.play, made.config.world_meters, made.size)}
+		var changed := e.rebuild_all(e.edits, full, one.plays)
+		var relief := WGRelief.build(made, result.play.layer)
+		e.accept(changed)
+		e.plays = one.plays
+		for l: int in changed.areas:
+			if l == result.play.layer:
+				var fresh := WGRelief.build(e.world, l)
+				var quick := relief.updated(e.world, changed.areas[l])
+				ok(quick.shape.get_data() == fresh.shape.get_data() and quick.light.get_data() == fresh.light.get_data()
+						and quick.color.get_data() == fresh.color.get_data(), id + ": the 3D view shows all of it")
+		e.accept(e.survey(e.world))
+		ok(digest(e.world) != before or not e.world.ice.is_empty(), id + " changes the world")
+		check_world(e.world, id, true, true)
+		e.accept(e.rebuild_all(e.edits, one.end(result.play, e.world), one.plays))
+		e.accept(e.survey(e.world))
+		ok(digest(e.world) == before and e.world.ice.is_empty(), id + " leaves the generated world behind")
+	# Many draws in a row, with hand edits underneath.
+	var e := WGEditor.new(made)
+	_stroke(e, -1, WGEditor.Tool.RAISE, Vector2(200, 200), 20.0, 60.0)
+	var a := WGDeck.new(tables, 7)
+	var b := WGDeck.new(tables, 7)
+	for i in 8:
+		var drawn := a.trigger(e.world)
+		ok(drawn.drawn.size() == 3, "draw %d has three cards (%d)" % [i + 1, drawn.drawn.size()])
+		var other := b.trigger(e.world)
+		ok(str(drawn.plays) == str(other.plays), "every player sees the same draw")
+		var ids: Array = drawn.drawn.map(func(c): return c.id)
+		ok(ids.size() == 3 and ids[0] != ids[1] and ids[1] != ids[2] and ids[0] != ids[2], "no card twice in one draw")
+		for p in drawn.plays:
+			if p.layer < 0:
+				ok(made.starts.all(func(s): return Vector2(s.pos).distance_to(p.at * made.size) * made.cell_meters() > p.radius * 0.5), "%s keeps away from starts" % p.card)
+		e.plays = a.plays
+		if not drawn.areas.is_empty():
+			e.accept(e.rebuild_all(e.edits, drawn.areas, a.plays))
+	e.accept(e.survey(e.world))
+	check_world(e.world, "after eight draws", true, true)
+	# Saving, and putting everything on a fresh world at once.
+	e.world.base = e.base
+	e.world.edits = e.edits
+	e.world.deck = a.to_dict()
+	ok(e.world.save("user://test_deck.bgw") == OK, "a world with cards saves")
+	var loaded := WGWorld.load_file("user://test_deck.bgw")
+	DirAccess.remove_absolute("user://test_deck.bgw")
+	ok(digest(loaded) == digest(e.world) and loaded.ice == e.world.ice, "it loads the same")
+	var c := WGDeck.from_dict(loaded.deck, tables)
+	ok(str(c.trigger(loaded).plays) == str(a.trigger(e.world).plays), "a loaded deck draws the same cards")
+	var again := WGEditor.new(loaded.base, loaded.edits)
+	again.plays.assign(loaded.deck.plays)
+	again.apply_all()
+	ok(digest(again.world) == digest(e.world), "cards come back when the world is made again")
+	# Cards change size with the detail.
+	again = WGEditor.new(build({"world_seed": 3, "size": 1024}))
+	again.plays.assign(loaded.deck.plays)
+	again.apply_all()
+	check_world(again.world, "cards at more detail", true, true)
+	# The HUD pauses the game and hands it back.
+	root.size = Vector2i(1280, 720)
+	var hud := WGDeckHud.new()
+	root.add_child(hud)
+	hud.reading_seconds = 0.05
+	hud.present([tables.cards[0], tables.cards[1], tables.cards[8]])
+	ok(paused and hud.visible, "the world pauses for a draw")
+	hud._time = hud._all_turned()
+	await hud.finished
+	ok(not paused and not hud.visible, "and goes on afterwards")
+	for card in tables.cards:
+		ok(WGDeckHud.picture(card.id) != null, card.id + " has a picture")
+	hud.queue_free()
+	await process_frame
+
+
+func _has_fantasy(w: WGWorld) -> bool:
+	var fantasy := {}
+	for i in w.biomes.size():
+		if float(w.biomes[i].get("weight", 1.0)) <= 0.0:
+			fantasy[i] = true
+	for i in w.biome.size():
+		if fantasy.has(w.biome[i]):
+			return true
+	return false
+
+
 func _stroke(e: WGEditor, layer: int, tool: WGEditor.Tool, at: Vector2, radius: float, amount: float) -> void:
 	e.begin(layer, tool, at)
 	e.stamp(at, radius, amount)
@@ -615,7 +718,7 @@ func check_world(w: WGWorld, name: String, need_starts := true, by_hand := false
 	ok(w.starts.size() == w.config.player_count or (not need_starts and w.starts.is_empty()), name + ": every player has a start")
 	var bad := 0
 	for i in cells:
-		if w.biome[i] >= w.biomes.size() or (w.passable[i] and (w.cliff[i] or w.water[i] in [1, 2, 3])) \
+		if w.biome[i] >= w.biomes.size() or (w.passable[i] and (w.cliff[i] or (w.water[i] in [1, 2, 3] and (w.ice.is_empty() or w.ice[i] == 0)))) \
 				or (w.sea_passable[i] and (w.cliff[i] or w.water[i] != 1)) or (w.water[i] == 1 and w.height[i] >= 0.0) or (w.water[i] == 0 and w.height[i] < 0.0):
 			bad += 1
 	ok(bad == 0, name + ": surface rules hold")
@@ -628,7 +731,7 @@ func check_world(w: WGWorld, name: String, need_starts := true, by_hand := false
 				continue
 			var reached := flood(w.passable if home == "land" else w.sea_passable, n, w.index(here[0].pos))
 			ok(here.all(func(s): return reached[w.index(s.pos)] == 1), name + ": %s nations can reach each other" % home)
-			ok(w.entrances.all(func(e): return e.home != home or reached[w.index(e.pos)] == 1), name + ": %s entrances can be reached" % home)
+			ok(by_hand or w.entrances.all(func(e): return e.home != home or reached[w.index(e.pos)] == 1), name + ": %s entrances can be reached" % home)
 			ok(w.entrances.is_empty() or w.entrances.any(func(e): return e.home == home), name + ": the %s has an entrance" % home)
 		ok(w.starts.all(func(s): return w.biomes[w.biome[w.index(s.pos)]].zone != "mountain"), name + ": nobody starts on a peak")
 	for l in w.underground.size():

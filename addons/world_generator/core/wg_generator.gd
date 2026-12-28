@@ -433,6 +433,8 @@ static func find_cliffs(w: WGWorld, area: Rect2i) -> void:
 	var n := w.size
 	var height := w.height
 	var water := w.water
+	var ice := w.ice
+	var icy := not ice.is_empty()
 	var limit := CLIFF_SLOPE * UNITS / n * w.config.max_height_m * 2.0
 	var x0 := area.position.x
 	var x1 := area.end.x
@@ -460,6 +462,9 @@ static func find_cliffs(w: WGWorld, area: Rect2i) -> void:
 					else:
 						open[o] = 1
 				elif kind == WGWorld.Water.FORD:
+					open[o] = 1
+				if icy and ice[i] and kind != WGWorld.Water.NONE:
+					cliff[o] = 0
 					open[o] = 1
 				o += 1
 		return [cliff, open, seabed])
@@ -614,6 +619,7 @@ func _find_routes() -> void:
 		for tx in NAV:
 			var dry := 0
 			var wet := 0
+			var both := 0
 			var cost := 0.0
 			for y in range(ty * k, ty * k + k):
 				for x in range(tx * k, tx * k + k):
@@ -621,12 +627,16 @@ func _find_routes() -> void:
 					if _main_land[i]:
 						dry += 1
 						cost += move[_w.biome[i]]
+						# Frozen sea can be used above and below the ice.
+						if _main_sea[i]:
+							wet += 1
+							both += 1
 					elif _main_sea[i]:
 						wet += 1
 						cost += move[_w.biome[i]]
 			var need := ceili(k * k * 0.4)
-			if dry + wet >= need:
-				_nav_cost[ty * NAV + tx] = maxi(1, int(cost / (dry + wet) * 10.0))
+			if dry + wet - both >= need:
+				_nav_cost[ty * NAV + tx] = maxi(1, int(cost / (dry + wet - both) * 10.0))
 			_nav_home[ty * NAV + tx] = int(dry >= need) + int(wet >= need) * 2
 
 

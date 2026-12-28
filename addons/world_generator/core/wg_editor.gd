@@ -15,15 +15,23 @@ const HEADROOM := 12.0
 ## Ground this far below a lake's level is flooded. Cave pools fill to the brim.
 const SOAK := 0.5
 const UNDO_STEPS := 100
+## The sea only freezes where it is shallower than this.
+const ICE_DEPTH := 45.0
+## Water this shallow can be waded.
+const WADE := 1.6
 const PARTS: PackedStringArray = ["rise", "paint", "rock"]
 
 var base: WGWorld
 var world: WGWorld
 var edits: WGEdits
+## Cards of the world deck at work, on top of the edits. See WGDeck.
+var plays: Array[Dictionary] = []
 
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _stroke := {}
+## Edits and cards together. Null until the first card is played.
+var _mix: WGEdits
 ## Lakes and cave pools by layer: { label, lakes: [{ cells, level, owned, area }], owner }.
 var _basins := {}
 ## Coarse maps of the nearest biome of each zone, by layer and zone.
@@ -41,9 +49,11 @@ func _init(generated: WGWorld, hand_edits: WGEdits = null) -> void:
 ## The ground of a layer as edited, before any rebuild. Rock keeps its hidden floor.
 func ground(layer: int, i: int) -> float:
 	var made: float = base.height[i] if layer < 0 else base.underground[layer].floor[i]
-	if not edits.layers.has(layer):
-		return made
-	var rise: float = edits.layers[layer].rise[i]
+	var rise := 0.0
+	if edits.layers.has(layer):
+		rise = edits.layers[layer].rise[i]
+	if _mix and _mix.layers.has(layer):
+		rise += _mix.layers[layer].shift[i]
 	return _limit(layer, made + rise) if rise != 0.0 else made
 
 
@@ -85,6 +95,8 @@ func stamp(at: Vector2, radius: float, amount: float, biome_id := "") -> Rect2i:
 	var paint: PackedByteArray = part.paint
 	var rock: PackedByteArray = part.rock
 	var made: PackedFloat32Array = base.height if layer < 0 else base.underground[layer].floor
+	var shifted := _mix != null and _mix.layers.has(layer)
+	var shift: PackedFloat32Array = _mix.layers[layer].shift if shifted else PackedFloat32Array()
 	var below: PackedFloat32Array = world.underground[layer + 1].floor if layer + 1 < world.underground.size() else PackedFloat32Array()
 	var roof: PackedFloat32Array = world.underground[layer].ceiling if layer >= 0 else PackedFloat32Array()
 	var low_end := -base.config.max_sea_depth_m if layer < 0 else -INF
@@ -122,7 +134,7 @@ func stamp(at: Vector2, radius: float, amount: float, biome_id := "") -> Rect2i:
 					continue
 			if layer >= 0 and not (rock[i] == 1 or (rock[i] == 0 and base.underground[layer].open[i] == 1)):
 				continue
-			var from := made[i]
+			var from := made[i] + (shift[i] if shifted else 0.0)
 			var h := clampf(from + rise[i], low_end, high_end) if rise[i] != 0.0 else from
 			var to := h
 			match tool:
@@ -264,40 +276,129 @@ func _paint_fits(layer: int, i: int, zone: String) -> bool:
 
 # --- Rebuilding ----------------------------------------------------------------------------
 
-## Puts all edits onto the world at once, for example after generating it again.
+## Puts all edits and cards onto the world at once, for example after generating it again.
 func apply_all() -> void:
+	var areas := {}
 	for layer: int in range(-1, base.underground.size()):
 		var area := edits.used_area(layer)
+		for p in plays:
+			if p.layer == layer:
+				var reached := WGEffects.area_of(p, base.config.world_meters, base.size)
+				area = area.merge(reached) if area.has_area() else reached
 		if area.has_area():
-			accept(rebuild(edits, layer, area))
-	if not edits.is_empty():
+			areas[layer] = area
+	if not areas.is_empty():
+		accept(rebuild_all(edits, areas, plays))
 		world = survey(world).world
 
 
 func accept(result: Dictionary) -> void:
 	world = result.world
+	if result.has("mix"):
+		_mix = result.mix
 
 
 ## Works out an area of a layer again from base and edits. Does not touch world, so it can run on a
-## thread with a copy of the edits. Returns { world, areas }, with the changed area of each layer.
+## thread with a copy of the edits. Returns { world, areas, mix }, with the changed area of each layer.
 func rebuild(with: WGEdits, layer: int, area: Rect2i) -> Dictionary:
+	return rebuild_all(with, {layer: area}, plays)
+
+
+## The same for several layers, given as { layer: area }, and with a list of cards at work.
+func rebuild_all(with: WGEdits, wanted: Dictionary, cards: Array[Dictionary]) -> Dictionary:
 	var w := world.copy()
+	var before := world
 	var all := Rect2i(0, 0, base.size, base.size)
-	area = area.intersection(all)
+	var mix: WGEdits = null
+	if _mix or not cards.is_empty():
+		mix = _mix.copy() if _mix else _first_mix(with)
+	var sum := mix if mix else with
+	if not cards.any(func(p): return p.effects.any(func(e): return e.do == "freeze")):
+		w.ice = PackedByteArray()
 	var areas := {}
-	for l in range(layer, w.underground.size()):
-		var moved := _shape(w, with, l, area)
-		if l > layer and not moved:
+	for top in range(-1, w.underground.size()):
+		if not wanted.has(top):
 			continue
-		var dirty := area
-		var filled := _fill_water(w, with, l, area)
-		if filled.has_area():
-			dirty = dirty.merge(filled)
-		_color(w, with, l, dirty)
-		if l < 0:
-			WGGenerator.find_cliffs(w, dirty.grow(1 + WGGenerator.ford_reach(w.size)).intersection(all))
-		areas[l] = dirty.grow(1).intersection(all)
-	return {"world": w, "areas": areas}
+		var area: Rect2i = wanted[top].intersection(all)
+		for l in range(top, w.underground.size()):
+			# High water spreads from its source, so a flood is always worked out as a whole.
+			area = _whole_floods(cards, l, area)
+			if mix:
+				_blend(mix, with, cards, l, area)
+			var moved := _shape(w, sum, l, area)
+			if l > top and not moved:
+				continue
+			var dirty := area
+			var filled := _fill_water(w, before, sum, l, area)
+			if filled.has_area():
+				dirty = dirty.merge(filled)
+			_color(w, sum, l, dirty)
+			if l < 0:
+				_freeze(w, sum, dirty)
+				WGGenerator.find_cliffs(w, dirty.grow(1 + WGGenerator.ford_reach(w.size)).intersection(all))
+			dirty = dirty.grow(1).intersection(all)
+			areas[l] = areas[l].merge(dirty) if areas.has(l) else dirty
+		before = w.copy()
+	return {"world": w, "areas": areas, "mix": mix}
+
+
+func _first_mix(with: WGEdits) -> WGEdits:
+	var mix := WGEdits.new(base.size)
+	mix.mixed = true
+	mix.names = with.names.duplicate()
+	for l: int in with.layers:
+		mix.layer(l).merge(with.copy().layers[l], true)
+	return mix
+
+
+## Puts the hand edits of an area into the mix, and the cards on top.
+func _blend(mix: WGEdits, with: WGEdits, cards: Array[Dictionary], layer: int, area: Rect2i) -> void:
+	var here := cards.filter(func(p): return p.layer == layer)
+	if here.is_empty() and not mix.layers.has(layer) and not with.layers.has(layer):
+		return
+	var n := base.size
+	var part := mix.layer(layer)
+	var hand: Dictionary = with.layers.get(layer, {})
+	var edited := not hand.is_empty()
+	var colors := PackedByteArray([0])
+	for id in with.names:
+		colors.append(mix.brush_for(id))
+	for y in range(area.position.y, area.end.y):
+		for i in range(y * n + area.position.x, y * n + area.end.x):
+			part.rise[i] = hand.rise[i] if edited else 0.0
+			part.paint[i] = colors[hand.paint[i]] if edited else 0
+			part.rock[i] = hand.rock[i] if edited else 0
+			part.shift[i] = 0.0
+			part.water[i] = 0.0
+			part.ice[i] = 0
+	for p: Dictionary in here:
+		WGEffects.apply(p, base, mix, area)
+
+
+func _whole_floods(cards: Array[Dictionary], layer: int, area: Rect2i) -> Rect2i:
+	var grew := true
+	while grew:
+		grew = false
+		for p in cards:
+			if p.layer == layer and WGEffects.moves_water(p):
+				var flood := WGEffects.area_of(p, base.config.world_meters, base.size)
+				if flood.intersects(area) and not area.encloses(flood):
+					area = area.merge(flood)
+					grew = true
+	return area
+
+
+## Still and running water freezes over, and so does the shallow sea.
+func _freeze(w: WGWorld, with: WGEdits, area: Rect2i) -> void:
+	var part: Dictionary = with.layers.get(-1, {})
+	if not part.has("ice") or not part.ice.has(1):
+		return
+	var n := base.size
+	if w.ice.is_empty():
+		w.ice.resize(n * n)
+	for y in range(area.position.y, area.end.y):
+		for i in range(y * n + area.position.x, y * n + area.end.x):
+			w.ice[i] = int(part.ice[i] and w.water[i] != WGWorld.Water.NONE and (w.water[i] != WGWorld.Water.OCEAN or w.height[i] > -ICE_DEPTH))
 
 
 ## Resources, routes and fairness for the world as it is now, which takes longer than a rebuild.
@@ -353,29 +454,33 @@ func _shape(w: WGWorld, with: WGEdits, layer: int, area: Rect2i) -> bool:
 
 
 ## What a cell holds before lakes and pools are filled: [kind, level].
-func _dry_state(w: WGWorld, layer: int, i: int) -> Vector2:
+func _dry_state(w: WGWorld, layer: int, i: int, change := 0.0) -> Vector2:
 	if layer >= 0:
 		return Vector2.ZERO
-	var kind := base.water[i]
+	var kind: int = base.water[i]
 	var h := w.height[i]
-	if h == base.height[i] and kind != WGWorld.Water.LAKE:
+	if h == base.height[i] and kind != WGWorld.Water.LAKE and change == 0.0:
 		return Vector2(kind, base.water_level[i])
 	if kind >= WGWorld.Water.RIVER:
 		# A river sinks with its bed. Raising the bed out of the water dries it up.
-		var level := base.water_level[i] + minf(h - base.height[i], 0.0)
+		var level := base.water_level[i] + minf(h - base.height[i], 0.0) + change
 		if h < level - 0.01 and level > 0.0:
+			if change != 0.0:
+				kind = WGWorld.Water.FORD if level - h < WADE else WGWorld.Water.RIVER
 			return Vector2(kind, level)
-	return Vector2(WGWorld.Water.OCEAN if h < 0.0 else WGWorld.Water.NONE, 0.0)
+	return Vector2(WGWorld.Water.OCEAN, maxf(change, 0.0)) if h < 0.0 else Vector2.ZERO
 
 
 ## Fills the sea, rivers, lakes and pools again wherever the area touches them. Lakes spread into
 ## ground dug below their level, and run down if it leads out. Returns the area whose water changed.
-func _fill_water(w: WGWorld, with: WGEdits, layer: int, area: Rect2i) -> Rect2i:
+func _fill_water(w: WGWorld, before: WGWorld, with: WGEdits, layer: int, area: Rect2i) -> Rect2i:
 	var n := base.size
 	var kind: PackedByteArray = w.water if layer < 0 else w.underground[layer].flooded
 	var level: PackedFloat32Array = w.water_level if layer < 0 else w.underground[layer].water_level
-	var old_kind: PackedByteArray = world.water if layer < 0 else world.underground[layer].flooded
-	var old_level: PackedFloat32Array = world.water_level if layer < 0 else world.underground[layer].water_level
+	var old_kind: PackedByteArray = before.water if layer < 0 else before.underground[layer].flooded
+	var old_level: PackedFloat32Array = before.water_level if layer < 0 else before.underground[layer].water_level
+	var change: PackedFloat32Array = with.layers.get(layer, {}).get("water", PackedFloat32Array())
+	var changes := not change.is_empty()
 	var basins := _basins_of(layer)
 	var touched: Array[int] = []
 	for id in basins.lakes.size():
@@ -383,14 +488,14 @@ func _fill_water(w: WGWorld, with: WGEdits, layer: int, area: Rect2i) -> Rect2i:
 			touched.append(id)
 	for y in range(area.position.y, area.end.y):
 		for i in range(y * n + area.position.x, y * n + area.end.x):
-			var s := _dry_state(w, layer, i)
+			var s := _dry_state(w, layer, i, change[i] if changes else 0.0)
 			kind[i] = int(s.x)
 			level[i] = s.y
 	var check := PackedInt32Array()
 	for id in touched:
 		var lake: Dictionary = basins.lakes[id]
 		for i: int in lake.owned:
-			var s := _dry_state(w, layer, i)
+			var s := _dry_state(w, layer, i, change[i] if changes else 0.0)
 			kind[i] = int(s.x)
 			level[i] = s.y
 			basins.owner[i] = -1
@@ -398,6 +503,8 @@ func _fill_water(w: WGWorld, with: WGEdits, layer: int, area: Rect2i) -> Rect2i:
 	for id in touched:
 		_fill_basin(w, with, layer, basins, id, kind, level)
 		check.append_array(basins.lakes[id].owned)
+	if changes:
+		_spread_flood(w, change, layer, area, kind, level)
 	var low := Vector2i(n, n)
 	var high := Vector2i(-1, -1)
 	for i in check:
@@ -412,7 +519,14 @@ func _fill_basin(w: WGWorld, with: WGEdits, layer: int, basins: Dictionary, id: 
 	var n := base.size
 	var lake: Dictionary = basins.lakes[id]
 	var label: PackedInt32Array = basins.label
-	var full: float = lake.level
+	var change: PackedFloat32Array = with.layers.get(layer, {}).get("water", PackedFloat32Array())
+	var moved := 0.0
+	if not change.is_empty():
+		var step := maxi(1, lake.cells.size() / 64)
+		for k in range(0, lake.cells.size(), step):
+			moved += change[lake.cells[k]]
+		moved /= ceili(float(lake.cells.size()) / step)
+	var full: float = lake.level + moved
 	var soak := SOAK if layer < 0 else 0.0
 	var as_made: PackedFloat32Array = base.water_level if layer < 0 else base.underground[layer].water_level
 	var bed: PackedFloat32Array = w.height if layer < 0 else w.underground[layer].floor
@@ -474,11 +588,75 @@ func _fill_basin(w: WGWorld, with: WGEdits, layer: int, basins: Dictionary, id: 
 			continue
 		if bed[c] < here - soak:
 			kind[c] = mark
-			level[c] = as_made[c] if here == full and label[c] == id else here
+			level[c] = as_made[c] if here == full and label[c] == id and moved == 0.0 else here
 			basins.owner[c] = id
 			owned.append(c)
 	lake.owned = owned
 	lake.area = lake.home if high.x < 0 else lake.home.merge(Rect2i(low, high - low + Vector2i.ONE))
+
+
+## High water leaves its bed and covers the ground beside it that is not much higher or lower.
+func _spread_flood(w: WGWorld, change: PackedFloat32Array, layer: int, area: Rect2i, kind: PackedByteArray, level: PackedFloat32Array) -> void:
+	var n := base.size
+	var bed: PackedFloat32Array = w.height if layer < 0 else w.underground[layer].floor
+	var open: PackedByteArray = w.underground[layer].open if layer >= 0 else PackedByteArray()
+	var queue := PackedInt32Array()
+	# The level each cell's water had before it rose.
+	var calm := PackedFloat32Array()
+	for y in range(area.position.y, area.end.y):
+		for i in range(y * n + area.position.x, y * n + area.end.x):
+			if kind[i] and change[i] > SOAK:
+				queue.append(i)
+				calm.append(level[i] - change[i])
+	var mark := WGWorld.Water.LAKE if layer < 0 else 1
+	var at := 0
+	while at < queue.size():
+		var c := queue[at]
+		var still := calm[at]
+		at += 1
+		var x := c % n
+		for d in 4:
+			if (d == 0 and x == 0) or (d == 1 and x == n - 1) or (d == 2 and c < n) or (d == 3 and c >= n * n - n):
+				continue
+			var j: int = c + [-1, 1, -n, n][d]
+			if kind[j] or change[j] <= SOAK or bed[j] < still - change[j] * 0.25 or (layer >= 0 and open[j] == 0):
+				continue
+			var top := minf(still, bed[j]) + change[j]
+			if top - bed[j] > SOAK:
+				kind[j] = mark
+				level[j] = top
+				queue.append(j)
+				calm.append(still)
+	# Where the ground drops away the water pours off, so its surface slopes down to the edge.
+	var steep := 0.12 * base.cell_meters()
+	var limit := {}
+	var falling := PackedInt32Array()
+	for k in queue.size():
+		var c := queue[k]
+		var x := c % n
+		if x == 0 or x == n - 1 or c < n or c >= n * n - n:
+			continue
+		for j: int in [c - 1, c + 1, c - n, c + n]:
+			if kind[j] == 0 and (layer < 0 or open[j]) and bed[j] < level[c] - SOAK:
+				limit[c] = minf(limit.get(c, INF), maxf(bed[j], bed[c]) + SOAK * 1.5)
+		if limit.has(c):
+			falling.append(c)
+	at = 0
+	while at < falling.size():
+		var c := falling[at]
+		at += 1
+		var x := c % n
+		var next: float = limit[c] + steep
+		if x == 0 or x == n - 1 or c < n or c >= n * n - n:
+			continue
+		for j: int in [c - 1, c + 1, c - n, c + n]:
+			if kind[j] and change[j] > SOAK and next < level[j] and next < limit.get(j, INF) - 0.01:
+				limit[j] = next
+				falling.append(j)
+	for k in queue.size():
+		var c := queue[k]
+		if limit.has(c):
+			level[c] = clampf(limit[c], maxf(calm[k], bed[c] + SOAK), maxf(level[c], bed[c] + SOAK))
 
 
 ## The height at which water stands in each cell once it can run out: the lowest ridge between the
