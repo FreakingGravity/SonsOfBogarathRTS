@@ -71,7 +71,8 @@ void fragment() {
 	float far = length(at - CAMERA_POSITION_WORLD);
 	vec3 result;
 	if (is_shadow > 0.5) {
-		if (stroke(FRAGCOORD.xy, 0.0) > 0.62) {
+		// Skid marks are drawn heavier than shadows.
+		if (stroke(FRAGCOORD.xy, 0.0) > (is_shadow > 0.9 ? 0.62 : 0.86)) {
 			discard;
 		}
 		result = vec3(0.045, 0.034, 0.036);

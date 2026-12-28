@@ -12,7 +12,7 @@ const TEXT := Color("#d8dcd0")
 const MUTED := Color("#8f978a")
 const HELP_FLY := "Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: fly"
 const HELP_EDIT := "Drag: brush    Right-drag: turn    Middle-drag: move    Wheel: zoom    [ ]: brush size    Ctrl+Z, Ctrl+Y"
-const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake    Drag: look around    Esc: leave the car"
+const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake    Gas and brake together: burnout    Drag: look around    Esc: leave the car"
 
 var world: WGWorld
 
@@ -324,11 +324,38 @@ func _draw_markers_3d(canvas: Control) -> void:
 
 
 func _draw_speed(canvas: Control) -> void:
-	var text := "%d km/h" % absf(_space.car.speed * 1.6)
+	var car := _space.car
+	var text := "%d km/h" % absf(car.speed * 1.6)
+	if car.under:
+		text += "    %d m deep" % maxf(-car.altitude() / _space.terrain.height_scale, 0.0)
+	elif car.mode == WGCar.Mode.WINGS and car.airborne:
+		text += "    %d m up" % (car.altitude() / _space.terrain.height_scale)
+	_draw_outlined(canvas, Vector2(16, canvas.size.y - 18), text, 28, TEXT)
+	var at := Vector2(16, canvas.size.y - 54)
+	for i in WGCar.MODE_NAMES.size():
+		var title := "%d %s" % [i + 1, WGCar.MODE_NAMES[i]]
+		_draw_outlined(canvas, at, title, 16, SEA_RING if i == car.mode else TEXT)
+		at.x += get_theme_default_font().get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 18.0
+	_draw_outlined(canvas, Vector2(16, canvas.size.y - 80), _car_tip(car), 14, TEXT)
+
+
+## What Space and C do right now.
+func _car_tip(car: WGCar) -> String:
+	if car.under and car.mode != WGCar.Mode.SUBMARINE:
+		return ""
+	if car.under or (car.mode == WGCar.Mode.WINGS and car.airborne):
+		return "Space: up    C: down"
+	if car.mode == WGCar.Mode.WINGS:
+		return "Gas and Space: take off" if car.speed > WGCar.LIFT_SPEED else "Go faster to take off"
+	if car.mode == WGCar.Mode.SUBMARINE:
+		return "Drive into deep water to dive"
+	return ""
+
+
+func _draw_outlined(canvas: Control, at: Vector2, text: String, size: int, color: Color) -> void:
 	var font := get_theme_default_font()
-	var at := Vector2(16, canvas.size.y - 18)
-	canvas.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, 8, INK)
-	canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, TEXT)
+	canvas.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8 if size > 20 else 5, INK)
+	canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
 ## Draws every marker of the current layer. place turns a cell into a screen position, or INF.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0 - 2026-12-28
+
+- **The car is a spy car now.** Key 2 folds out wings and a jet, 3 blows up floaties for racing over water,
+  and 4 turns it into a slow submarine with fins, propellers and a periscope. The same key folds it away.
+- In the air it pulls up before hills by itself. Under water the camera dives along.
+- **Burnouts.** Hold gas and brake together: the wheels spin, smoke and leave skid marks, steering swings the
+  tail round, and letting go of the brake launches the car. Hard braking leaves skid marks too.
+- The view shows the mode, the height or depth, and what Space and C do.
+- On plain wheels the car drives as before.
+
 ## 0.12.0 - 2026-12-28
 
 - **Choose where cards land.** After the draw, each card's area follows the mouse over the 3D map. Places

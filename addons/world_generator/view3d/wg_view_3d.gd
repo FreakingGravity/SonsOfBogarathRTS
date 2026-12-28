@@ -13,6 +13,7 @@ const NEAREST := 45.0
 const ART_PIXELS := 370
 const FLY_KEYS := {KEY_W: Vector2(0, -1), KEY_UP: Vector2(0, -1), KEY_S: Vector2(0, 1), KEY_DOWN: Vector2(0, 1),
 	KEY_A: Vector2(-1, 0), KEY_LEFT: Vector2(-1, 0), KEY_D: Vector2(1, 0), KEY_RIGHT: Vector2(1, 0)}
+const CAR_KEYS := {KEY_1: WGCar.Mode.WHEELS, KEY_2: WGCar.Mode.WINGS, KEY_3: WGCar.Mode.FLOATIES, KEY_4: WGCar.Mode.SUBMARINE}
 
 var terrain: WGTerrain3D
 var camera: Camera3D
@@ -343,6 +344,7 @@ func _finish_frame(moving: bool) -> void:
 		changed = scenery.refresh() or changed
 	if driving:
 		scenery.follow_terrain(car.material)
+		scenery.follow_terrain(car.trail.look)
 	if changed or landmarks.dirty:
 		landmarks.refresh(sketch)
 		changed = true
@@ -363,7 +365,7 @@ func _follow_car(delta: float) -> void:
 	# Small steps keep the wheels on the ground at any frame rate.
 	var steps := ceili(delta / 0.017)
 	for i in steps:
-		car.drive(delta / steps, gas, turn, _keys.has(KEY_SHIFT), _keys.has(KEY_SPACE))
+		car.drive(delta / steps, gas, turn, _keys.has(KEY_SHIFT), _keys.has(KEY_SPACE), _keys.has(KEY_C))
 	if gas != 0.0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		_look_aside = lerpf(_look_aside, 0.0, 1.0 - exp(-delta * 1.5))
 	_chase_yaw = lerp_angle(_chase_yaw, car.yaw, 1.0 - exp(-delta * 4.5))
@@ -371,7 +373,12 @@ func _follow_car(delta: float) -> void:
 	var reach := _chase * (1.0 + absf(car.speed) / WGCar.BOOST_SPEED * 0.35)
 	var target := car.position + Vector3(0, 3.5, 0)
 	var eye := target + Vector3(sin(turned) * cos(_look_up), sin(_look_up), cos(turned) * cos(_look_up)) * reach
-	eye.y = maxf(eye.y, terrain.smooth_height(Vector2(eye.x, eye.z)) + 3.0)
+	var top := terrain.smooth_height(Vector2(eye.x, eye.z))
+	if car.under and car.altitude() < -5.0:
+		# Dive along, but never into the bed.
+		eye.y = maxf(minf(eye.y, top - 2.5), terrain.surface_height(Vector2(eye.x, eye.z), true) + 2.0)
+	else:
+		eye.y = maxf(eye.y, top + 3.0)
 	camera.transform = Transform3D(Basis(), eye).looking_at(target, Vector3.UP)
 	camera.near = 1.0
 	camera.far = terrain.relief.world_meters * 8.0
@@ -434,10 +441,13 @@ func _on_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE and driving:
 			if event.pressed:
 				stop_driving()
+		elif driving and CAR_KEYS.has(event.keycode):
+			if event.pressed and not event.echo:
+				car.switch_to(CAR_KEYS[event.keycode])
 		elif event.keycode == KEY_HOME:
 			if event.pressed:
 				show_all()
-		elif FLY_KEYS.has(event.keycode) or event.keycode in [KEY_Q, KEY_E, KEY_SHIFT, KEY_SPACE]:
+		elif FLY_KEYS.has(event.keycode) or event.keycode in [KEY_Q, KEY_E, KEY_SHIFT, KEY_SPACE] or (driving and event.keycode == KEY_C):
 			if event.pressed and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
 				_keys[event.keycode] = true
 			else:

@@ -5,6 +5,8 @@ render_mode unshaded, world_vertex_coords, cull_disabled, fog_disabled;
 #include "scene_fx.gdshaderinc"
 
 uniform bool sketch = true;
+// Puffs shrink away at the end instead of thinning out.
+uniform bool shrinking = false;
 
 void vertex() {
 	vec2 side;
@@ -24,7 +26,10 @@ void fragment() {
 		// 0 is a puff of smoke, 1 a ball of fire that turns into smoke.
 		float turn = atan(face.y, face.x);
 		float lump = 0.86 + 0.09 * sin(turn * 5.0 + state.y * 20.0) + 0.05 * sin(turn * 9.0 - state.y * 31.0);
-		if (r > lump || (1.0 - part) * 2.2 * COLOR.a < grid) {
+		if (shrinking) {
+			lump *= sqrt(1.0 - smoothstep(0.45, 1.0, part));
+		}
+		if (r > lump || (shrinking ? 1.0 : (1.0 - part) * 2.2 * COLOR.a) < grid) {
 			discard;
 		}
 		vec2 q = face / lump;

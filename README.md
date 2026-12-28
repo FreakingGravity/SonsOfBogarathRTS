@@ -15,7 +15,13 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 5. **Look** switches between the hand-drawn Sons of Bogarath style and a plain one. **Pixels** sets
    how many art pixels fit across the view.
 6. **Drive** puts a car where you are looking. WASD drives, Shift boosts, Space brakes, dragging looks
-   around, the wheel moves the camera and Esc gets out.
+   around, the wheel moves the camera and Esc gets out. Hold gas and brake together for a burnout, steer to
+   spin round, and let go of the brake to shoot off. The number keys fold out the car's gear, and the same
+   key folds it back in:
+   - **2 Wings**: get up to speed, then gas and Space to take off. Space climbs, C goes down, Shift lights
+     the afterburner. To land, slow down with S or hold C.
+   - **3 Floaties**: fast on water, slow on land.
+   - **4 Submarine**: drive into deep water to dive. Space goes up, C goes down.
 
 7. **Edit** turns the left mouse button into a brush. The keys [ and ] change its size, Ctrl+Z and
    Ctrl+Y undo and redo, right-drag turns the view and middle-drag moves it. Ground below sea level

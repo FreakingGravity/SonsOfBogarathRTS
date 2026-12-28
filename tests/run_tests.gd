@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck, scenes, waiting, bogarite. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck", "scenes", "waiting", "bogarite"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -866,6 +866,121 @@ func scenes() -> void:
 	once.apply_all()
 	ok(digest(once.world) == digest(tab.world), "draws without cutscenes match too")
 	tab.queue_free()
+	await process_frame
+
+
+## The spy car: burnouts, wings, floaties and diving gear, on the surface and in the caves.
+func car() -> void:
+	var w := build({"world_seed": 3})
+	var before := digest(w)
+	var view := WGView3D.new()
+	view.size = Vector2(640, 360)
+	root.add_child(view)
+	await process_frame
+	for layer in [-1, 0]:
+		var r := WGRelief.build(w, layer)
+		view.show_relief(r)
+		view.start_driving(w)
+		var c := view.car
+		var run := func(seconds: float, gas: float, turn: float, boost: bool, up: bool, down := false) -> void:
+			for i in int(seconds * 60.0):
+				c.drive(1.0 / 60.0, gas, turn, boost, up, down)
+		# Spinning on the spot, then away.
+		var from := c.position
+		run.call(2.0, 1.0, 1.0, false, true)
+		ok(c.burning and c.position.distance_to(from) < 30.0, "layer %d: a burnout stays in place (%.0f m)" % [layer, c.position.distance_to(from)])
+		ok(c.trail.marks() > 40 and c.trail.busy(), "layer %d: it leaves rubber and smoke (%d marks)" % [layer, c.trail.marks()])
+		run.call(0.05, 1.0, 0.0, false, false)
+		ok(c.speed > 35.0 and not c.burning, "layer %d: letting go of the brake launches the car (%.0f)" % [layer, c.speed])
+		# Every mode at random, changed now and then, also in the middle of things.
+		var sunk := 0
+		var broken := 0
+		var highest := 0.0
+		var deepest := 0.0
+		var seen := {}
+		c.park(Vector2.ZERO, w)
+		for i in 14000:
+			if i % 700 == 0:
+				c.switch_to([1, 3, 2, 3, 0, 1, 2][i / 700 % 7])
+			c.drive(0.0166, 1.0 if i % 500 < 430 else -1.0, sin(i * 0.013) * float(i % 900 > 500), i % 1500 > 900, i % 700 > 180 and i % 700 < 330, i % 700 > 600)
+			var p := c.position
+			var at := Vector2(p.x, p.z)
+			if p.y < (c._bed(at) if c.under else view.terrain.smooth_height(at)) - 0.01 or (c.under and p.y > view.terrain.smooth_height(at) + 0.01):
+				sunk += 1
+			if not p.is_finite() or not c.basis.is_finite() or absf(p.x) > 8192 or absf(p.z) > 8192 or p.y > WGCar.CEILING or c.basis.y.y < 0.1:
+				broken += 1
+			highest = maxf(highest, c.altitude())
+			deepest = minf(deepest, c.altitude())
+			seen[[c.mode, c.airborne, c.under]] = true
+		print("layer %d: up to %.0f high and %.0f deep, %d states" % [layer, highest, -deepest, seen.size()])
+		ok(sunk == 0 and broken == 0, "layer %d: every mode stays where it can (%d sunk, %d broken)" % [layer, sunk, broken])
+		ok(highest > 80.0, "layer %d: the wings carry it" % layer)
+		ok(c.trail._puffs.visible_instance_count <= WGCarTrail.PUFFS and c.trail.marks() <= WGCarTrail.MARKS, "layer %d: the trail stays short" % layer)
+		# Landing again.
+		c.park(Vector2.ZERO, w)
+		c.switch_to(WGCar.Mode.WINGS)
+		c.speed = 100.0
+		run.call(3.0, 1.0, 0.0, false, true)
+		ok(c.airborne and c.altitude() > 30.0, "layer %d: takes off (%.0f)" % [layer, c.altitude()])
+		var landed := false
+		for i in 60 * 60:
+			c.drive(1.0 / 60.0, -1.0 if c.airborne else 0.0, 0.0, false, not c.airborne, c.airborne)
+			landed = landed or not c.airborne
+		ok(landed and not c.airborne and absf(c.speed) < 1.0, "layer %d: lands and stops" % layer)
+		# Deep water.
+		var spot := Vector2i.ZERO
+		for y in range(20, r.size - 20, 3):
+			for x in range(20, r.size - 20, 3):
+				if r.top_at(x, y) - r.ground_at(x, y) > r.top_at(spot.x, spot.y) - r.ground_at(spot.x, spot.y) or spot == Vector2i.ZERO:
+					spot = Vector2i(x, y)
+		var p := ((Vector2(spot) + Vector2(0.5, 0.5)) / r.size - Vector2(0.5, 0.5)) * r.world_meters
+		var water := (r.top_at(spot.x, spot.y) - r.ground_at(spot.x, spot.y)) * view.terrain.height_scale
+		if water > 30.0:
+			var swim := func(mode: int) -> float:
+				c.park(Vector2.ZERO, w)
+				c.position = Vector3(p.x, view.terrain.smooth_height(p), p.y)
+				c.switch_to(mode)
+				var top := 0.0
+				for i in 240:
+					c.drive(1.0 / 60.0, 1.0, 0.0, false, false)
+					if c._depth_here() > 3.0 and not c.airborne:
+						top = maxf(top, c.speed)
+				return top
+			var slow: float = swim.call(WGCar.Mode.WHEELS)
+			var boat: float = swim.call(WGCar.Mode.FLOATIES)
+			var sub: float = swim.call(WGCar.Mode.SUBMARINE)
+			ok(boat > slow * 1.5 and sub < slow + 1.0, "layer %d: floaties are fast and diving is slow (%.0f, %.0f, %.0f)" % [layer, slow, boat, sub])
+			c.park(Vector2.ZERO, w)
+			c.position = Vector3(p.x, view.terrain.smooth_height(p), p.y)
+			c.switch_to(WGCar.Mode.SUBMARINE)
+			run.call(4.0, 0.0, 0.0, false, false, true)
+			var deep := c.altitude()
+			ok(c.under and deep < -minf(water * 0.6, 40.0), "layer %d: it dives (%.0f of %.0f)" % [layer, -deep, water])
+			view._process(0.016)
+			ok(view.terrain.submerged and view.camera.position.y > c._bed(Vector2(view.camera.position.x, view.camera.position.z)), "layer %d: the camera dives along" % layer)
+			run.call(3.0, 0.0, 0.0, false, false)
+			var held := c.altitude()
+			run.call(3.0, 0.0, 0.0, false, false)
+			ok(absf(c.altitude() - held) < 0.5, "layer %d: it holds its depth" % layer)
+			c.switch_to(WGCar.Mode.SUBMARINE)
+			run.call(8.0, 0.0, 0.0, false, false)
+			ok(c.mode == WGCar.Mode.WHEELS and not c.under and absf(c.altitude()) < 0.1, "layer %d: the same key brings it back up" % layer)
+		else:
+			print("layer %d: no deep water" % layer)
+		for i in 400:
+			view._process(0.05)
+		ok(not view.is_processing(), "layer %d: the view rests afterwards" % layer)
+		# The keys.
+		var key := InputEventKey.new()
+		key.keycode = KEY_2
+		key.pressed = true
+		view._on_input(key)
+		ok(c.mode == WGCar.Mode.WINGS and view.is_processing(), "layer %d: key 2 folds out the wings" % layer)
+		view._on_input(key)
+		ok(c.mode == WGCar.Mode.WHEELS, "layer %d: and in again" % layer)
+		view.stop_driving()
+	ok(digest(w) == before, "driving never changes the world")
+	view.queue_free()
 	await process_frame
 
 
