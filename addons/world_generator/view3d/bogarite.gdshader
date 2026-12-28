@@ -25,7 +25,7 @@ varying flat vec2 state;
 void vertex() {
 	// The ball stands beside its root, so the whole pile rests on one height.
 	vec3 origin = MODEL_MATRIX[3].xyz;
-	vec2 foot = smooth_shape(shape_map, (origin.xz - INSTANCE_CUSTOM.xy) / world_size + 0.5, cells);
+	vec2 foot = ground_shape(shape_map, (origin.xz - INSTANCE_CUSTOM.xy) / world_size + 0.5, cells);
 	VERTEX.y += foot.r * height_scale;
 	middle = origin + vec3(0.0, foot.r * height_scale, 0.0);
 	radius = length(MODEL_MATRIX[0].xyz);

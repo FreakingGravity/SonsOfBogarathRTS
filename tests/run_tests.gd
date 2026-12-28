@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck, bogarite. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck, scenes, bogarite. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck", "bogarite"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck", "scenes", "bogarite"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -684,6 +684,88 @@ func bogarite() -> void:
 	ok(e.world.crystals.all(func(one): return one.id != c.id) and e.world.fairness.bogarite < w.fairness.bogarite, "a flooded crystal is gone")
 	b.use(e.world)
 	ok(b.power_of(c.id) == 0.0 and b.gather(0, c.id, 9.0) == 0.0, "and gives nothing")
+
+
+## Cutscenes in the World tab: three cards one after another end in the same world as all at once.
+func scenes() -> void:
+	var tables := WGTables.load_default()
+	for card in tables.cards:
+		ok(WGCutscene.SCENES.has(WGCutscene.scene_for(card)), card.id + " has a cutscene")
+	tables.add_data({"cards": [{"id": "x", "name": "X", "scene": "opera", "effects": [{"do": "freeze"}]}]})
+	tables.validate()
+	ok(tables.errors.size() == 1, "an unknown scene is reported")
+	root.size = Vector2i(1280, 720)
+	var tab: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	tab._config.size = 512
+	tab._config.world_seed = 3
+	root.add_child(tab)
+	var rest := func() -> void:
+		while tab.world == null or tab._thread.is_started() or tab._relief_thread or tab._edit_tools.busy():
+			await process_frame
+	await rest.call()
+	tab._show_deck.button_pressed = true
+	tab._hud.reading_seconds = 0.01
+	var tools: WGDeckTools = tab._deck_tools
+	var scene: WGCutscene = tools._cutscene
+	var view: WGView3D = tab._space
+	var all: Array = tools.deck.cards.keys()
+	for id: String in all:
+		tools.play(id)
+		while not scene.is_processing() and tab._hud.visible:
+			await process_frame
+		ok(paused and view.directed, id + " plays while the world is paused")
+		var step := scene._length / 3.0
+		for i in 3:
+			scene.clock = maxf(scene.clock, step * i)
+			await process_frame
+			ok(view.camera.position.is_finite() and view.camera.position.y > scene._height(scene._before, view.camera.position.clampf(-8192, 8192), false),
+					"%s: the camera stays above the ground (%d)" % [id, i])
+		var target: WGRelief = scene._after
+		if id == all[0]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = true
+			tab._hud._gui_input(click)
+		else:
+			scene.clock = 100.0
+		while tab._hud.visible:
+			await process_frame
+		ok(not paused and not view.directed, id + " hands the view and the game back")
+		ok(view.terrain.relief == target and view.terrain.relief == tab._reliefs[tab._layer()], id + " leaves the new land on show")
+		ok(view.materials().all(func(m): return m.get_shader_parameter("scene_time") == Vector4.ZERO), id + " switches its shader part off")
+		await rest.call()
+		var layer: int = tab._layer()
+		var fresh := WGRelief.build(tab.world, layer)
+		ok(fresh.shape.get_data() == view.terrain.relief.shape.get_data() and fresh.color.get_data() == view.terrain.relief.color.get_data(), id + ": the 3D view matches the world")
+	# Now draws, where cards grow and end as well. Esc skips to the end.
+	for i in 3:
+		tools.trigger()
+		while not scene.is_processing() and tab._hud.visible:
+			await process_frame
+		var esc := InputEventKey.new()
+		esc.keycode = KEY_ESCAPE
+		esc.pressed = true
+		tab._hud._gui_input(esc)
+		while tab._hud.visible:
+			await process_frame
+		ok(not paused and not view.directed, "Esc skips draw %d" % (i + 1))
+	await rest.call()
+	var editor: WGEditor = tab._edit_tools.editor
+	var once := WGEditor.new(editor.base, editor.edits)
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world) and once.world.ice == tab.world.ice, "cards one by one and all at once make the same world")
+	# Without cutscenes the old way still works.
+	tools._scenes.button_pressed = false
+	tools.trigger()
+	while tab._hud.visible:
+		await process_frame
+	await rest.call()
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world), "draws without cutscenes match too")
+	tab.queue_free()
+	await process_frame
 
 
 func _has_fantasy(w: WGWorld) -> bool:

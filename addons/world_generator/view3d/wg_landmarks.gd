@@ -127,6 +127,10 @@ func refresh(sketch: bool) -> void:
 			m.buffer = rows
 
 
+func materials() -> Array[ShaderMaterial]:
+	return [_stone, _glass, _light]
+
+
 func _ground(cell: Vector2i) -> Vector3:
 	return terrain.to_world(Vector2(cell) + Vector2(0.5, 0.5), true)
 

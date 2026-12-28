@@ -37,10 +37,12 @@ func _learn(tables: WGTables) -> void:
 
 
 ## One draw: time passes for the cards at work, the deck is shuffled, and new cards land on the world.
-## Returns { drawn: card definitions in order, plays: where each landed, areas: changed cells by layer }.
+## Returns { drawn: card definitions in order, plays: where each landed, areas: changed cells by layer,
+## passed: the part of areas where older cards grew or ended }.
 func trigger(world: WGWorld, count := CARDS_PER_DRAW) -> Dictionary:
 	draws += 1
 	var areas := pass_time(world.config.world_meters, world.size)
+	var passed := areas.duplicate()
 	if draw_pile.size() < count:
 		draw_pile.append_array(discards)
 		discards.clear()
@@ -63,7 +65,7 @@ func trigger(world: WGWorld, count := CARDS_PER_DRAW) -> Dictionary:
 			discards.append(id)
 	# Cards with nowhere to land wait for another day.
 	discards.append_array(skipped)
-	return {"drawn": drawn, "plays": landed, "areas": areas}
+	return {"drawn": drawn, "plays": landed, "areas": areas, "passed": passed}
 
 
 ## Plays one card by hand, at a cell or wherever it finds room. Returns { play, areas }, with an

@@ -304,14 +304,16 @@ func rebuild(with: WGEdits, layer: int, area: Rect2i) -> Dictionary:
 	return rebuild_all(with, {layer: area}, plays)
 
 
-## The same for several layers, given as { layer: area }, and with a list of cards at work.
-func rebuild_all(with: WGEdits, wanted: Dictionary, cards: Array[Dictionary]) -> Dictionary:
-	var w := world.copy()
-	var before := world
+## The same for several layers, given as { layer: area }, and with a list of cards at work. Give an
+## earlier result as from to go on from there, before that result is accepted.
+func rebuild_all(with: WGEdits, wanted: Dictionary, cards: Array[Dictionary], from := {}) -> Dictionary:
+	var before: WGWorld = from.get("world", world)
+	var old_mix: WGEdits = from.mix if from.has("mix") else _mix
+	var w := before.copy()
 	var all := Rect2i(0, 0, base.size, base.size)
 	var mix: WGEdits = null
-	if _mix or not cards.is_empty():
-		mix = _mix.copy() if _mix else _first_mix(with)
+	if old_mix or not cards.is_empty():
+		mix = old_mix.copy() if old_mix else _first_mix(with)
 	var sum := mix if mix else with
 	if not cards.any(func(p): return p.effects.any(func(e): return e.do == "freeze")):
 		w.ice = PackedByteArray()

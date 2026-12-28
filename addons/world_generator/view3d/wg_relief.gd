@@ -75,6 +75,31 @@ func copy() -> WGRelief:
 	return r
 
 
+## What a cutscene needs to turn one relief into the next: { shape, from }. shape is the next shape
+## with the water sinking level where it leaves. from is the old relief that also leaves room for the
+## new heights, so nothing that rises is cut off.
+static func bridge(old: WGRelief, new: WGRelief, area: Rect2i) -> Dictionary:
+	var n := old.size
+	area = area.grow(1).intersection(Rect2i(0, 0, n, n))
+	var pairs := new.shape.get_region(area).get_data().to_float32_array()
+	var o := 0
+	for y in range(area.position.y, area.end.y):
+		for i in range(y * n + area.position.x, y * n + area.end.x):
+			if old._depth[i] > 0.0 and new._depth[i] < 0.0:
+				pairs[o + 1] = clampf(old._ground[i] + old._depth[i] - new._ground[i], -400.0, -0.3)
+			o += 2
+	var shape_after := new.shape.duplicate()
+	new._put_image(shape_after, pairs.to_byte_array(), area)
+	var from := old.copy()
+	for level in from.bounds.size():
+		for i in from.bounds[level].size():
+			var a := from.bounds[level][i]
+			var b := new.bounds[level][i]
+			from.bounds[level][i] = Vector2(minf(a.x, b.x), maxf(a.y, b.y))
+			from.wet[level][i] |= new.wet[level][i]
+	return {"shape": shape_after, "from": from}
+
+
 ## Shows edits that are still being drawn. exact is the relief of the editor's current world.
 ## Water stays level and shadows follow when the brush lifts.
 func preview(exact: WGRelief, editor: WGEditor, area: Rect2i, heights: bool, colors: bool) -> void:

@@ -117,6 +117,8 @@ func _check_cards() -> void:
 		var title := "Card \"%s\"" % c.id
 		if str(c.get("name", "")) == "":
 			errors.append(title + " needs a name")
+		if c.has("scene") and not WGCutscene.SCENES.has(str(c.scene)):
+			errors.append("%s: scene must be one of %s" % [title, ", ".join(WGCutscene.SCENES.keys())])
 		if not c.get("effects") is Array or c.effects.is_empty():
 			errors.append(title + " needs a list of effects")
 			continue

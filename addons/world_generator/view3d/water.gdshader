@@ -8,6 +8,7 @@ render_mode unshaded, world_vertex_coords, cull_disabled, depth_draw_never, fog_
 uniform sampler2D shape_map : filter_linear, repeat_disable;
 // Its alpha is 0 where the water is frozen.
 uniform sampler2D color_map : filter_linear_mipmap, repeat_disable;
+uniform sampler2D next_color : filter_linear_mipmap, repeat_disable;
 uniform sampler2D brush : filter_linear_mipmap, repeat_enable;
 uniform float world_size = 16384.0;
 uniform float cells = 1024.0;
@@ -33,7 +34,7 @@ void vertex() {
 	float fade = smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * INSTANCE_CUSTOM.y;
 	grid -= mod(grid, 2.0) * fade;
 	VERTEX.xz = corner + grid / PATCH * s;
-	vec2 shape = smooth_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
+	vec2 shape = ground_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
 	// On dry land this ends up below the ground and stays hidden.
 	VERTEX.y = (shape.r + shape.g) * height_scale;
 	at = VERTEX;
@@ -42,7 +43,7 @@ void vertex() {
 void fragment() {
 	float pixel = max(length(dFdx(at.xz)), length(dFdy(at.xz)));
 	vec2 uv = at.xz / world_size + 0.5;
-	float depth = pixel < 5.0 ? smooth_shape(shape_map, uv, cells).g : texture(shape_map, uv).g;
+	float depth = pixel < 5.0 ? ground_shape(shape_map, uv, cells).g : rough_shape(shape_map, uv).g;
 	float far = length(at - CAMERA_POSITION_WORLD);
 	vec3 way = (at - CAMERA_POSITION_WORLD) / far;
 	vec2 mid = texture(brush, at.xz / 260.0 + 0.37).rg;
@@ -54,7 +55,11 @@ void fragment() {
 	// Long, flat pencil strokes where the water ripples.
 	float line = abs(fract(at.z / 13.0 + mid.r * 5.0 + near.r * 0.7) - 0.5) * 2.0;
 	float ripple = (1.0 - smoothstep(0.05, 0.13, line)) * smoothstep(0.52, 0.62, mid.g);
-	float frozen = underground ? 0.0 : smoothstep(0.35, 0.65, 1.0 - texture(color_map, uv).a);
+	float still = texture(color_map, uv).a;
+	if (scene_time.z > 0.5) {
+		still = mix(still, texture(next_color, uv).a, scene_front(uv + (mid - 0.5) * 0.004, scene_time.y));
+	}
+	float frozen = underground ? 0.0 : smoothstep(0.35, 0.65, 1.0 - still);
 	// Pale ice under drifting snow, with long cracks.
 	float crack = 1.0 - smoothstep(0.012, 0.03 + pixel * 0.004, abs(mid.r - 0.5));
 	float drift = smoothstep(0.45, 0.6, near.r * 0.35 + mid.g * 0.65);

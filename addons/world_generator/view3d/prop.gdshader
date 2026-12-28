@@ -33,15 +33,20 @@ void vertex() {
 	is_shadow = 1.0 - COLOR.a;
 	facing = NORMAL;
 	root = origin.xz;
-	vec2 foot = smooth_shape(shape_map, origin.xz / world_size + 0.5, cells);
+	vec2 foot = ground_shape(shape_map, origin.xz / world_size + 0.5, cells);
 	waterline = show_water && foot.g > 0.0 ? (foot.r + foot.g) * height_scale : -100000.0;
 	if (planted) {
 		float d = length(vec3(origin.x - eye.x, eye.y, origin.z - eye.z));
 		float s = INSTANCE_CUSTOM.x;
 		// Three in four shrink away and the fourth takes their place before the patch below changes size.
 		float grow = s > 0.0
-				? mix(1.0, INSTANCE_CUSTOM.y * 2.0, smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * INSTANCE_CUSTOM.w)
+				? mix(1.0, INSTANCE_CUSTOM.y * 2.0, smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * mod(INSTANCE_CUSTOM.w, 2.0))
 				: 1.0 - smoothstep(-s * 0.6, -s, d);
+		// During a cutscene old growth withers where the event arrives, and new growth follows.
+		if (scene_time.z > 0.5 && INSTANCE_CUSTOM.w > 1.5) {
+			float here = scene_front(origin.xz / world_size + 0.5, scene_time.y);
+			grow *= INSTANCE_CUSTOM.w > 3.5 ? smoothstep(0.45, 1.0, here) : 1.0 - smoothstep(0.0, 0.5, here);
+		}
 		from_root *= grow;
 		if (is_shadow < 0.5) {
 			float c = cos(INSTANCE_CUSTOM.z);
@@ -54,7 +59,7 @@ void vertex() {
 	}
 	if (is_shadow > 0.5) {
 		// Shadows lie on the ground, whatever its slope.
-		vec2 shape = smooth_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
+		vec2 shape = ground_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
 		// The car floats, so its shadow lies on the water.
 		VERTEX.y = (shape.r + (planted ? 0.0 : max(shape.g, 0.0))) * height_scale + 0.25 + length(VERTEX.xz - CAMERA_POSITION_WORLD.xz) * 0.004;
 	}

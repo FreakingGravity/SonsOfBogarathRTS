@@ -8,6 +8,9 @@ render_mode unshaded, world_vertex_coords, fog_disabled;
 uniform sampler2D shape_map : filter_linear, repeat_disable;
 uniform sampler2D light_map : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D color_map : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+// Shading and colours after a cutscene.
+uniform sampler2D next_light : filter_linear_mipmap, repeat_disable;
+uniform sampler2D next_color : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D overlay : source_color, filter_linear, repeat_disable;
 uniform sampler2D brush : filter_linear_mipmap, repeat_enable;
 uniform bool use_overlay = false;
@@ -45,7 +48,7 @@ void vertex() {
 	float fade = smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * INSTANCE_CUSTOM.y;
 	grid -= mod(grid, 2.0) * fade;
 	VERTEX.xz = corner + grid / PATCH * s;
-	vec2 shape = smooth_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
+	vec2 shape = ground_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
 	// Always the ground. Water has its own surface in water.gdshader.
 	VERTEX.y = shape.r * height_scale;
 	NORMAL = vec3(0.0, 1.0, 0.0);
@@ -64,8 +67,11 @@ void fragment() {
 	float closer = 1.0 - smoothstep(1.0, 9.0, pixel);
 
 	// Close by, follow the drawn ground exactly, so the shoreline sits where the water meets it.
-	vec2 shape = pixel < 5.0 ? smooth_shape(shape_map, uv, cells) : texture(shape_map, uv).rg;
+	vec2 shape = pixel < 5.0 ? ground_shape(shape_map, uv, cells) : rough_shape(shape_map, uv);
 	vec4 light = texture(light_map, uv);
+	if (scene_time.z > 0.5) {
+		light = mix(light, texture(next_light, uv), scene_ground(uv));
+	}
 	vec2 slope = light.xy * height_scale;
 	if (uv.x > live_area.x && uv.y > live_area.y && uv.x < live_area.z && uv.y < live_area.w) {
 		vec2 cell = vec2(1.0 / cells, 0.0);
@@ -80,6 +86,9 @@ void fragment() {
 	// Biomes melt into each other along a brushed edge.
 	vec2 wander = (vec2(mid.r, texture(brush, at.zx / 260.0 + 0.11).r) - 0.5) * 2.6 / cells;
 	vec4 ground = texture(color_map, uv + wander);
+	if (scene_time.z > 0.5) {
+		ground = mix(ground, texture(next_color, uv + wander), scene_front(uv + wander * 3.0, scene_time.y));
+	}
 	vec3 paint = colour_in(ground.rgb, OUTPUT_IS_SRGB);
 	paint *= 1.0 + (soft.r - 0.5) * 0.35 + (mid.g - 0.5) * 0.34 * closer + (near.r - 0.5) * 0.5 * close;
 	paint = mix(paint, paint.gbr, (soft.g - 0.5) * 0.12);

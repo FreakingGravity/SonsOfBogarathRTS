@@ -52,6 +52,9 @@ var _survey_thread: Thread
 var _survey_due := -1.0
 ## While true, finished work waits instead of showing. The deck uses it until its cards are read.
 var hold := false
+## Set while begin_steps() has work that take_step() has not used yet.
+var _steps: Array[Dictionary] = []
+var _steps_left := 0
 
 
 func setup(space: WGView3D) -> void:
@@ -166,7 +169,7 @@ func _fit_controls() -> void:
 
 ## True while a stroke or its background work is not finished.
 func busy() -> bool:
-	return _pressed or _thread != null or not _pending.is_empty() or _survey_thread != null or _survey_due >= 0.0
+	return _pressed or _thread != null or not _pending.is_empty() or _steps_left > 0 or _survey_thread != null or _survey_due >= 0.0
 
 
 func radius_cells() -> float:
@@ -181,6 +184,69 @@ func refresh(areas: Dictionary) -> void:
 	_lift()
 	for l: int in areas:
 		_changed(areas[l], l)
+
+
+## Works out several changes one after another, each on top of the one before, so a cutscene can show
+## every one by itself. Each step is { areas, plays } and may name a card's layer to get ready for a
+## cutscene there. Fetch the results in order with take_step(). Call only while not busy().
+func begin_steps(steps: Array[Dictionary]) -> void:
+	_lift()
+	_steps.clear()
+	_steps_left = steps.size()
+	_thread = Thread.new()
+	_thread.start(_work_steps.bind(editor, editor.edits.copy(), steps, reliefs.duplicate()))
+
+
+## Waits for the next step: { made, fresh, pictures, bridge, before }.
+func next_step() -> Dictionary:
+	while _steps.is_empty():
+		await get_tree().process_frame
+	return _steps.pop_front()
+
+
+## Puts a finished step on the map.
+func take_step(step: Dictionary) -> void:
+	_steps_left -= 1
+	editor.accept(step.made)
+	for l: int in step.fresh:
+		reliefs[l] = step.fresh[l]
+	world_changed.emit(editor.world, step.made.areas, step.pictures)
+	if step.fresh.has(_layer) and _space.terrain.relief != step.fresh[_layer]:
+		_space.terrain.replace_relief(step.fresh[_layer])
+		_space.wake()
+	if _steps_left == 0:
+		_survey_due = REST_SECONDS
+		set_process(true)
+
+
+func _work_steps(e: WGEditor, edits: WGEdits, steps: Array[Dictionary], from: Dictionary) -> void:
+	var state := {"world": e.world, "mix": e._mix}
+	for s in steps:
+		var ready := {}
+		if s.has("layer") and not from.has(s.layer):
+			from[s.layer] = WGRelief.build(state.world, s.layer)
+		if s.has("layer"):
+			ready.before = from[s.layer]
+		ready.made = e.rebuild_all(edits, s.areas, s.plays, state)
+		ready.merge(_draw_changes(ready.made, from))
+		if s.has("layer"):
+			var area: Rect2i = ready.made.areas.get(s.layer, Rect2i())
+			if not ready.fresh.has(s.layer):
+				ready.fresh[s.layer] = ready.before
+			ready.bridge = WGRelief.bridge(ready.before, ready.fresh[s.layer], area)
+		from.merge(ready.fresh, true)
+		state = ready.made
+		_on_step.call_deferred(ready)
+	_on_steps_done.call_deferred()
+
+
+func _on_step(ready: Dictionary) -> void:
+	_steps.append(ready)
+
+
+func _on_steps_done() -> void:
+	_thread.wait_to_finish()
+	_thread = null
 
 
 func _on_input(event: InputEvent) -> void:
@@ -322,6 +388,12 @@ func _process(delta: float) -> void:
 
 func _rebuild(e: WGEditor, edits: WGEdits, areas: Dictionary, plays: Array[Dictionary], from: Dictionary) -> void:
 	var made := e.rebuild_all(edits, areas, plays)
+	var drawn := _draw_changes(made, from)
+	_on_rebuilt.call_deferred(e, made, drawn.fresh, drawn.pictures)
+
+
+## The 3D data and flat maps of what a rebuild changed: { fresh, pictures }.
+func _draw_changes(made: Dictionary, from: Dictionary) -> Dictionary:
 	var fresh := {}
 	var pictures := {}
 	for l: int in made.areas:
@@ -332,7 +404,7 @@ func _rebuild(e: WGEditor, edits: WGEdits, areas: Dictionary, plays: Array[Dicti
 				pictures[Vector2i(view, 0)] = WGRender.image(made.world, view, 0, made.areas[l])
 		else:
 			pictures[Vector2i(WGRender.View.UNDERGROUND, l)] = WGRender.image(made.world, WGRender.View.UNDERGROUND, l, made.areas[l])
-	_on_rebuilt.call_deferred(e, made, fresh, pictures)
+	return {"fresh": fresh, "pictures": pictures}
 
 
 func _on_rebuilt(e: WGEditor, made: Dictionary, fresh: Dictionary, pictures: Dictionary) -> void:

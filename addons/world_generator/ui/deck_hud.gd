@@ -5,6 +5,8 @@ extends Control
 ## Put one on each player's HUD and call present() with the same cards.
 
 signal finished
+## A press during a cutscene. all is true for Esc, which skips the rest as well.
+signal skipped(all: bool)
 
 const FOLDER := "res://addons/world_generator/"
 ## Size of a card in art pixels.
@@ -40,6 +42,11 @@ var _leaving := -1.0
 var _was_paused := false
 var _note := ""
 var _caption := ""
+## Stay open after the cards have left, for the cutscenes.
+var _stays := false
+## The card whose cutscene is on, and the part of the screen it plays in.
+var _scene := {}
+var _stage := Rect2()
 var _card_space := Transform2D()
 
 
@@ -54,17 +61,43 @@ func _init() -> void:
 
 
 ## Shows the draw and returns once the cards have been read. The caption says who set it off.
-func present(cards: Array, shuffle := true, caption := "") -> void:
+func present(cards: Array, shuffle := true, caption := "", stay := false) -> void:
 	_caption = caption
+	_stays = stay
 	_cards = cards
 	_shuffles = shuffle
 	_begin()
 	await finished
 
 
+## Frames the cutscene of one card. Call it after present() with stay, and close() after the last one.
+## stage is where the 3D view lies on the screen. An empty card leaves the frame open.
+func narrate(card: Dictionary, stage: Rect2) -> void:
+	_scene = card
+	_stage = Rect2(stage.position - global_position, stage.size)
+	_time = 0.0
+	queue_redraw()
+
+
+func close() -> void:
+	_stage = Rect2()
+	_scene = {}
+	_stays = false
+	_shut()
+
+
+func _shut() -> void:
+	visible = false
+	set_process(false)
+	_note = ""
+	if pause_game and not Engine.is_editor_hint():
+		get_tree().paused = _was_paused
+
+
 ## A short message in the same place.
 func say(text: String) -> void:
 	_cards = []
+	_stays = false
 	_note = text
 	_begin()
 	await finished
@@ -73,6 +106,7 @@ func say(text: String) -> void:
 func _begin() -> void:
 	_time = 0.0 if _shuffles and not _cards.is_empty() else DEAL_IN + SHUFFLE
 	_leaving = -1.0
+	_stage = Rect2()
 	visible = true
 	grab_focus()
 	set_process(true)
@@ -84,6 +118,11 @@ func _begin() -> void:
 func _gui_input(event: InputEvent) -> void:
 	var pressed: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
 	pressed = pressed or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_ESCAPE])
+	if _stage.has_area():
+		if pressed:
+			skipped.emit(event is InputEventKey and event.keycode == KEY_ESCAPE)
+		accept_event()
+		return
 	if pressed:
 		# The first press turns every card, the next one puts them to work.
 		if _time < _all_turned():
@@ -99,22 +138,55 @@ func _all_turned() -> float:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _stage.has_area():
+		queue_redraw()
+		return
 	if _leaving >= 0.0:
 		_leaving += delta
 	elif reading_seconds > 0.0 and _time > _all_turned() + (reading_seconds if not _cards.is_empty() else 3.0):
 		_leaving = 0.0
 	if _leaving > LEAVE:
-		visible = false
-		set_process(false)
-		_note = ""
-		if pause_game and not Engine.is_editor_hint():
-			get_tree().paused = _was_paused
+		if _stays:
+			_stage = Rect2(Vector2.ZERO, size)
+		else:
+			_shut()
 		finished.emit()
 		return
 	queue_redraw()
 
 
+## Bars above and below the picture, with the card's name and what it does.
+func _draw_scene() -> void:
+	var dark := Color(0.05, 0.035, 0.05, 0.66)
+	var s := _stage
+	draw_rect(Rect2(0, 0, size.x, s.position.y), dark)
+	draw_rect(Rect2(0, s.end.y, size.x, maxf(size.y - s.end.y, 0.0)), dark)
+	draw_rect(Rect2(0, s.position.y, s.position.x, s.size.y), dark)
+	draw_rect(Rect2(s.end.x, s.position.y, maxf(size.x - s.end.x, 0.0), s.size.y), dark)
+	var slide := _ease(minf(_time / 0.6, 1.0))
+	var top := s.size.y * 0.07 * slide
+	var full := maxf(s.size.y * 0.15, 54.0)
+	var low := full * slide
+	draw_rect(Rect2(s.position, Vector2(s.size.x, top)), INK)
+	draw_rect(Rect2(s.position.x, s.end.y - low, s.size.x, low), INK)
+	if _scene.is_empty() or slide < 1.0:
+		return
+	var shown := smoothstep(0.4, 1.0, _time)
+	var tall := full / 54.0
+	var color := Color(str(_scene.get("color", "#dcc79c"))).lightened(0.35)
+	var font := title_font()
+	var big := int(23.0 * tall)
+	while big > 10 and font.get_string_size(_scene.name, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > s.size.x - 24.0:
+		big -= 1
+	draw_string(font, Vector2(s.position.x, s.end.y - low + 25.0 * tall), _scene.name, HORIZONTAL_ALIGNMENT_CENTER, s.size.x, big, Color(color, shown))
+	draw_string(text_font(), Vector2(s.position.x, s.end.y - low + 44.0 * tall), str(_scene.get("rule", "")), HORIZONTAL_ALIGNMENT_CENTER, s.size.x, int(15.0 * tall), Color(PAPER, 0.85 * shown))
+	draw_string(text_font(), Vector2(s.position.x, s.position.y + top * 0.5 + 5.0), "Click: next    Esc: skip all", HORIZONTAL_ALIGNMENT_RIGHT, s.size.x - 12.0, 14, Color(PAPER, 0.55 * shown))
+
+
 func _draw() -> void:
+	if _stage.has_area():
+		_draw_scene()
+		return
 	var out := clampf(_leaving / LEAVE, 0.0, 1.0)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.035, 0.05, 0.66 * minf(_time / 0.3, 1.0) * (1.0 - out)))
 	var middle := size * 0.5

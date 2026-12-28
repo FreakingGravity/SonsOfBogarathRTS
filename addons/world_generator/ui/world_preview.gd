@@ -302,7 +302,7 @@ func _draw_map() -> void:
 
 
 func _draw_markers_3d(canvas: Control) -> void:
-	if world == null or _space.terrain.relief == null:
+	if world == null or _space.terrain.relief == null or _space.directed:
 		return
 	# Far away the dots would hide the map, so they shrink with it.
 	if _space.driving:
@@ -387,13 +387,19 @@ func _go_to(play: Dictionary) -> void:
 
 
 func _look_at(layer: int, cell: Vector2, distance: float) -> void:
+	await _show_layer(layer)
+	_space.look_at_cell(cell, distance)
+
+
+func _show_layer(layer: int) -> void:
 	var item := 0 if layer < 0 else 3 + layer
 	if _view.selected != item:
 		_view.select(item)
-	_refresh_view()
+	# Showing the same relief again would plant every tree anew.
+	if not (_space.visible and _space.terrain.relief and _space.terrain.relief == _reliefs.get(layer)):
+		_refresh_view()
 	while _relief_thread:
 		await get_tree().process_frame
-	_space.look_at_cell(cell, distance)
 
 
 func _map_input(event: InputEvent) -> void:
@@ -710,7 +716,8 @@ func _build_ui() -> void:
 	_edit_tools.reliefs = _reliefs
 	_hud = WGDeckHud.new()
 	add_child(_hud)
-	_deck_tools.setup(_edit_tools, _hud)
+	_deck_tools.setup(_edit_tools, _hud, _space)
+	_deck_tools.show_layer = _show_layer
 	_deck_tools.go_to.connect(_go_to)
 	_bogarite_tools.setup(_deck_tools, _edit_tools, _hud)
 	_bogarite_tools.look_at.connect(_look_at)

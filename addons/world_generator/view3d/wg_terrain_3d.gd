@@ -161,6 +161,10 @@ func _show_water_parts() -> void:
 	_far_sea.visible = show_water and relief != null and relief.layer < 0
 
 
+func materials() -> Array[ShaderMaterial]:
+	return [_material, _water_material, _far_sea.material_override]
+
+
 ## Sets a value in every shader that draws the map.
 func _share(key: String, value: Variant) -> void:
 	for m: ShaderMaterial in [_material, _water_material, _far_sea.material_override]:

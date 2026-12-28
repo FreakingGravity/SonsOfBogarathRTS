@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0 - 2026-12-28
+
+- **Cutscenes for the world deck.** After the cards are read, the camera flies to each one and it happens
+  there: a star ricochets and hits, a volcano rises, a rift opens, an island surfaces, water rises and
+  falls, frost, snow and fire spread, and strange lands grow. The world stays paused until the last one ends.
+- The land, water and trees on the map change live. Nothing is a recorded video, so every place looks different.
+- Click for the next card, Esc to skip them all. **Cutscenes** in the deck's bar turns them off.
+- New cards get a fitting scene by themselves, or name one with `scene`.
+
 ## 0.9.0 - 2026-12-28
 
 - **Bogarite sets off the world deck.** Nations gather power from crystals, distil it into magic spheres

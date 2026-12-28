@@ -23,6 +23,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 
 8. **World deck** opens the deck's bar. **Draw 3 cards** pauses the world, shuffles and draws. You can
    also play one card, fly to a card at work, or end it. "2 left" means it ends after two more draws.
+   With **Cutscenes** on, the camera flies to every card and you watch it happen. A click goes on to the
+   next card and Esc skips them all.
 
 9. Under the deck's bar, pick a nation and press **Gather power**, **Distill sphere** and **Take to
    shrine**. The third sphere makes the world draw. **Let nations work** does it for every nation, 60
@@ -95,6 +97,9 @@ Cards go in the same files, in a `"cards"` list. The built-in ones are in
   - `ground`: a `shape` of `rift`, `volcano`, `crater`, `island` or `hill`, with its `metres`.
   - `pits`: shell holes, `metres` deep.
 - For a picture, add `world_cards/<id>.png`, 232 x 144 pixels.
+- `scene` picks the cutscene: `meteor`, `volcano`, `rift`, `island`, `quake`, `rain`, `drought`, `frost`,
+  `snow`, `fire`, `spores`, `golden_rain`, `moon` or `growth`.
+  Without it, the card gets one that fits its effects.
 
 ## Bogarite numbers
 
@@ -156,6 +161,22 @@ await $Hud/WGDeckHud.present(draw.drawn)  # Pauses the game until the cards are 
 editor.plays = deck.plays
 editor.accept(editor.rebuild_all(editor.edits, draw.areas, deck.plays))
 ```
+
+A cutscene for one card in a `WGView3D`, before its change is accepted:
+
+```gdscript
+var cutscene := WGCutscene.new()
+cutscene.view = view
+view.stage().add_child(cutscene)
+
+var area: Rect2i = made.areas[play.layer]     # made comes from editor.rebuild_all().
+var before := view.terrain.relief             # The card's layer has to be on show.
+var after := before.updated(made.world, area)
+await cutscene.show_card(deck.cards[play.card], play, WGRelief.bridge(before, after, area), after, made.world, area)
+editor.accept(made)
+```
+
+`WGDeckTools` does this for three cards in a row and works out each change while the one before plays.
 
 In a match with several players, let the host decide when to go on, for example by setting
 `reading_seconds` the same for everyone.

@@ -15,7 +15,7 @@ varying flat float strength;
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	float r = length(MODEL_MATRIX[0].xyz);
-	vec2 foot = smooth_shape(shape_map, (origin.xz - INSTANCE_CUSTOM.xy) / world_size + 0.5, cells);
+	vec2 foot = ground_shape(shape_map, (origin.xz - INSTANCE_CUSTOM.xy) / world_size + 0.5, cells);
 	origin.y += foot.r * height_scale;
 	strength = INSTANCE_CUSTOM.z;
 	across = UV * 2.0 - 1.0;

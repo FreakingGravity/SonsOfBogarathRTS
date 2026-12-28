@@ -31,6 +31,8 @@ var art_pixels := ART_PIXELS:
 var driving := false
 ## While editing, the left mouse button belongs to the brush.
 var editing := false
+## While true, direct() places the camera and the mouse and keys rest. Cutscenes use it.
+var directed := false
 
 var _holder: SubViewportContainer
 var _viewport: SubViewport
@@ -288,6 +290,9 @@ func _process(delta: float) -> void:
 		set_process(false)
 		return
 	delta = minf(delta, 0.1)
+	if directed:
+		_finish_frame(true)
+		return
 	if driving:
 		_follow_car(delta)
 		_finish_frame(car.moving() or absf(angle_difference(_chase_yaw, car.yaw)) > 0.005)
@@ -363,6 +368,40 @@ func _follow_car(delta: float) -> void:
 	_focus = Vector2(car.position.x, car.position.z)
 
 
+## Places the camera for one frame. The view goes on from here when directed ends.
+func direct(target: Vector3, away: float, yaw: float, pitch: float, shake := Vector3.ZERO) -> void:
+	_focus = Vector2(target.x, target.z)
+	_focus_to = _focus
+	_focus_height = target.y
+	_distance = away
+	_distance_to = away
+	_yaw = yaw
+	_yaw_to = yaw
+	_pitch = pitch
+	_pitch_to = pitch
+	_place_camera()
+	camera.position += shake
+	wake()
+
+
+## Where the camera looks now, as { target, away, yaw, pitch }.
+func aim() -> Dictionary:
+	return {"target": Vector3(_focus.x, _focus_height, _focus.y), "away": _distance, "yaw": _yaw, "pitch": _pitch}
+
+
+## Every material that follows the shape of the ground or the light of a cutscene.
+func materials() -> Array[ShaderMaterial]:
+	var out := terrain.materials()
+	out.append_array(landmarks.materials())
+	out.append_array([scenery.material, car.material, _sky_material])
+	return out
+
+
+## For things a cutscene adds to the view.
+func stage() -> Node:
+	return _viewport
+
+
 func _place_camera() -> void:
 	var back := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
 	var target := Vector3(_focus.x, _focus_height, _focus.y)
@@ -379,7 +418,7 @@ func _place_camera() -> void:
 
 
 func _on_input(event: InputEvent) -> void:
-	if terrain.relief == null:
+	if terrain.relief == null or directed:
 		return
 	if event is InputEventKey:
 		if event.keycode == KEY_ESCAPE and driving:

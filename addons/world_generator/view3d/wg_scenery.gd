@@ -27,6 +27,14 @@ var _meshes: Array[MultiMesh] = []
 var _patches := {}
 var _props: Array[Dictionary] = []
 var _keep_patches := false
+## During a cutscene: the world to come, the changed part of the map, and finished patches of it.
+var _next: WGWorld
+var _changing := Rect2()
+var _after := {}
+## Patches the camera is on its way to. They are filled before the ones it passes.
+var _ahead: Array[Vector4i] = []
+## A world whose plants are already in place.
+var _planted: WGWorld
 
 
 func _init() -> void:
@@ -64,18 +72,96 @@ func _set_world(w: WGWorld) -> void:
 
 func clear() -> void:
 	_patches.clear()
+	_after.clear()
 
 
 ## Plants again wherever the world changed. The area is in cells.
 func replant(w: WGWorld, area: Rect2i) -> void:
+	if w == _planted:
+		return
 	_keep_patches = true
 	world = w
 	_keep_patches = false
 	var changed := Rect2(area).grow(2.0)
 	for key: Vector4i in _patches.keys():
-		var side := float(w.size) / (1 << (WGTerrain3D.LEVELS - 1 - key.x)) if key.w == 0 else NEAR_TILE / w.config.world_meters * w.size
-		if changed.intersects(Rect2(key.y * side, key.z * side, side, side)):
+		if changed.intersects(_cells_of(key)):
 			_patches.erase(key)
+
+
+func _cells_of(key: Vector4i) -> Rect2:
+	var side := float(world.size) / (1 << (WGTerrain3D.LEVELS - 1 - key.x)) if key.w == 0 else NEAR_TILE / world.config.world_meters * world.size
+	return Rect2(key.y * side, key.z * side, side, side)
+
+
+## Draws the plants of this world and of the next one, for a cutscene that turns one into the other.
+func begin_change(next: WGWorld, area: Rect2i) -> void:
+	_next = next
+	_changing = Rect2(area).grow(2.0)
+	_after.clear()
+	for key: Vector4i in _patches.keys():
+		if _changing.intersects(_cells_of(key)):
+			_patches.erase(key)
+
+
+## Fills the patches that the terrain shows right now first, also when the camera moves away again.
+func look_ahead() -> void:
+	_ahead.clear()
+	for p in terrain.patches:
+		_ahead.push_front(Vector4i(p.x, p.y, p.z, 0))
+
+
+## Leaves only the plants of the next world.
+func finish_change() -> void:
+	if _next == null:
+		return
+	_keep_patches = true
+	world = _next
+	_keep_patches = false
+	_planted = _next
+	_next = null
+	_ahead.clear()
+	for key in _after:
+		_patches[key] = _after[key]
+	_after.clear()
+
+
+func _fill_new(key: Vector4i) -> Dictionary:
+	return _fill_both(key) if _next and _changing.intersects(_cells_of(key)) else _fill(key)
+
+
+## The plants of both worlds in one patch. Old ones that go are marked 2, new ones that come 4.
+func _fill_both(key: Vector4i) -> Dictionary:
+	var old := _fill(key)
+	var kept := world
+	# Setting the world would otherwise clear every finished patch.
+	_keep_patches = true
+	world = _next
+	var new := _fill(key)
+	world = kept
+	_keep_patches = false
+	_after[key] = new
+	var out := {}
+	for kind: int in KINDS.size():
+		var a: PackedFloat32Array = old.get(kind, PackedFloat32Array())
+		var b: PackedFloat32Array = new.get(kind, PackedFloat32Array())
+		if a.is_empty() and b.is_empty():
+			continue
+		var spots := {}
+		for i in range(0, b.size(), 20):
+			spots[Vector2(b[i + 3], b[i + 11])] = true
+		var rows := PackedFloat32Array()
+		for i in range(0, a.size(), 20):
+			var row := a.slice(i, i + 20)
+			if not spots.erase(Vector2(a[i + 3], a[i + 11])):
+				row[19] += 2.0
+			rows.append_array(row)
+		for i in range(0, b.size(), 20):
+			if spots.has(Vector2(b[i + 3], b[i + 11])):
+				var row := b.slice(i, i + 20)
+				row[19] += 4.0
+				rows.append_array(row)
+		out[kind] = rows
+	return out
 
 
 ## Shows the plants of the patches in view. Returns true while some are still to come.
@@ -95,7 +181,11 @@ func refresh() -> bool:
 				wanted.append(Vector4i(0, x, y, 1))
 	if _patches.size() > 2500:
 		clear()
-	var until := Time.get_ticks_usec() + BUDGET_USEC
+	var until := Time.get_ticks_usec() + BUDGET_USEC * (2 if _next else 1)
+	while not _ahead.is_empty() and Time.get_ticks_usec() < until:
+		var key: Vector4i = _ahead.pop_back()
+		if not _patches.has(key):
+			_patches[key] = _fill_new(key)
 	var missing := false
 	var rows: Array[PackedFloat32Array] = []
 	for k in KINDS.size():
@@ -105,7 +195,7 @@ func refresh() -> bool:
 			if Time.get_ticks_usec() > until:
 				missing = true
 				continue
-			_patches[key] = _fill(key)
+			_patches[key] = _fill_new(key)
 		var patch: Dictionary = _patches[key]
 		for k: int in patch:
 			rows[k].append_array(patch[k])
