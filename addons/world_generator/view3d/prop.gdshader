@@ -14,6 +14,9 @@ uniform vec3 haze : source_color = vec3(0.72, 0.78, 0.76);
 // True for scenery, which stands on the ground by itself. The car sets its own height.
 uniform bool planted = true;
 uniform float gloss = 0.0;
+uniform bool show_water = true;
+uniform bool submerged = false;
+uniform vec3 murk = vec3(0.05, 0.2, 0.28);
 
 const float SPLIT = 2.5;
 
@@ -21,6 +24,8 @@ varying vec3 at;
 varying vec3 facing;
 varying flat float is_shadow;
 varying flat vec2 root;
+// Height of the water surface here, or far below where it is dry.
+varying flat float waterline;
 
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
@@ -28,6 +33,8 @@ void vertex() {
 	is_shadow = 1.0 - COLOR.a;
 	facing = NORMAL;
 	root = origin.xz;
+	vec2 foot = smooth_shape(shape_map, origin.xz / world_size + 0.5, cells);
+	waterline = show_water && foot.g > 0.0 ? (foot.r + foot.g) * height_scale : -100000.0;
 	if (planted) {
 		float d = length(vec3(origin.x - eye.x, eye.y, origin.z - eye.z));
 		float s = INSTANCE_CUSTOM.x;
@@ -41,24 +48,27 @@ void vertex() {
 			float n = sin(INSTANCE_CUSTOM.z);
 			from_root.xz = mat2(vec2(c, n), vec2(-n, c)) * from_root.xz;
 			facing.xz = mat2(vec2(c, n), vec2(-n, c)) * facing.xz;
-			from_root.y += smooth_shape(shape_map, origin.xz / world_size + 0.5, cells).r * height_scale;
+			from_root.y += foot.r * height_scale;
 		}
 		VERTEX = vec3(origin.x, 0.0, origin.z) + from_root;
 	}
 	if (is_shadow > 0.5) {
 		// Shadows lie on the ground, whatever its slope.
 		vec2 shape = smooth_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
-		VERTEX.y = (shape.r + max(shape.g, 0.0)) * height_scale + 0.25 + length(VERTEX.xz - CAMERA_POSITION_WORLD.xz) * 0.004;
+		// The car floats, so its shadow lies on the water.
+		VERTEX.y = (shape.r + (planted ? 0.0 : max(shape.g, 0.0))) * height_scale + 0.25 + length(VERTEX.xz - CAMERA_POSITION_WORLD.xz) * 0.004;
 	}
 	at = VERTEX;
 }
 
 void fragment() {
+	float far = length(at - CAMERA_POSITION_WORLD);
+	vec3 result;
 	if (is_shadow > 0.5) {
 		if (stroke(FRAGCOORD.xy, 0.0) > 0.62) {
 			discard;
 		}
-		ALBEDO = colour_out(vec3(0.045, 0.034, 0.036), OUTPUT_IS_SRGB);
+		result = vec3(0.045, 0.034, 0.036);
 	} else {
 		vec3 n = normalize(facing);
 		vec3 sun = normalize(vec3(-1.0, 1.25, -1.0));
@@ -73,12 +83,22 @@ void fragment() {
 			lit *= 1.0 - texture(light_map, root / world_size + 0.5).b * 0.5;
 		}
 		vec3 shade = sketch_shade(lit, FRAGCOORD.xy, 0.0);
-		vec3 result = paint * shade;
+		result = paint * shade;
 		float shine = pow(max(dot(n, normalize(sun + look)), 0.0), 40.0);
 		result += gloss * vec3(0.9, 0.82, 0.62) * step(0.35, shine);
-		float far = length(at - CAMERA_POSITION_WORLD);
+	}
+	float depth = (waterline - at.y) / height_scale;
+	if (depth > 0.0) {
+		result *= sunk_light(depth);
+	}
+	if (submerged) {
+		result = mix(murk, result, exp(-far / DIVE_CLEAR));
+	} else {
+		if (depth > 0.0) {
+			result = through_water(result, depth / max((CAMERA_POSITION_WORLD.y - at.y) / far, 0.3), 0.14, clearness(far), true);
+		}
 		float reach = max(world_size * 0.55, eye.y * 3.2);
 		result = mix(result, colour_in(haze, OUTPUT_IS_SRGB), (1.0 - exp(-pow(far / reach, 2.0))) * 0.42);
-		ALBEDO = colour_out(result, OUTPUT_IS_SRGB);
 	}
+	ALBEDO = finish(result, FRAGCOORD.xy, true, OUTPUT_IS_SRGB);
 }

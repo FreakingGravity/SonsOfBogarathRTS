@@ -10,7 +10,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    WASD or the arrow keys fly, Q and E turn, Shift goes faster and Home shows the whole map.
    Double-click a spot to go there, and hover to read it.
 4. The menu at the top left switches between the surface, height, routes and each underground layer.
-   Turn **Water** off to see the seafloor, or **3D** off for the flat map.
+   Zoom in over the sea or a lake to dive below the surface. Turn **Water** off to see the bed dry, or
+   **3D** off for the flat map.
 5. **Look** switches between the hand-drawn Sons of Bogarath style and a plain one. **Pixels** sets
    how many art pixels fit across the view.
 6. **Drive** puts a car where you are looking. WASD drives, Shift boosts, Space brakes, dragging looks

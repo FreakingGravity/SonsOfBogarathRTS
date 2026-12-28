@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 - 2026-12-28
+
+- The sea, rivers, lakes and flooded caves are real spaces: a bed with a see-through surface above it.
+  Shallows are clear and the deep is dark.
+- Zoom in over water to dive. Underwater starts, entrances and growth are on the seafloor.
+- Narrow rivers keep their depth between high banks.
+
 ## 0.5.0 - 2026-12-28
 
 - New default look, **Sons of Bogarath**: pixel filter, ink outlines, pencil hatching and warm late light.

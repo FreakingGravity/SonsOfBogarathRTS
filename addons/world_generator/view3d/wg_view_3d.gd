@@ -233,8 +233,10 @@ func distance() -> float:
 
 ## Screen position of a cell, or Vector2.INF if it is out of view.
 func to_screen(cell: Vector2) -> Vector2:
-	var p := terrain.to_world(cell)
-	if camera.is_position_behind(p):
+	# Places under water are shown on the seafloor, where they really are.
+	var p := terrain.to_world(cell, true)
+	# Under water, only what can be seen through it.
+	if camera.is_position_behind(p) or (terrain.submerged and camera.position.distance_to(p) > 2600.0):
 		return Vector2.INF
 	var s := camera.unproject_position(p) * _holder.stretch_shrink
 	return s if Rect2(Vector2.ZERO, size).grow(24.0).has_point(s) else Vector2.INF
@@ -260,7 +262,17 @@ func _jump() -> void:
 	_distance = _distance_to
 	_yaw = _yaw_to
 	_pitch = _pitch_to
-	_focus_height = terrain.surface_height(_focus)
+	_focus_height = _focus_goal()
+
+
+## Over water, zooming in goes on from the surface down to the bed.
+func _focus_goal() -> float:
+	return lerpf(terrain.surface_height(_focus, true), terrain.surface_height(_focus), smoothstep(250.0, 900.0, _distance))
+
+
+## True once the camera is close enough to aim at the bed instead of the surface.
+func _aims_through() -> bool:
+	return _distance_to < 600.0
 
 
 func _process(delta: float) -> void:
@@ -291,13 +303,19 @@ func _process(delta: float) -> void:
 	_distance = lerpf(_distance, _distance_to, ease_by)
 	_yaw = lerpf(_yaw, _yaw_to, ease_by)
 	_pitch = lerpf(_pitch, _pitch_to, ease_by)
-	_focus_height = lerpf(_focus_height, terrain.surface_height(_focus), 1.0 - exp(-delta * 8.0))
+	_focus_height = lerpf(_focus_height, _focus_goal(), 1.0 - exp(-delta * 8.0))
 	_place_camera()
 	_finish_frame(false)
 
 
 func _finish_frame(moving: bool) -> void:
 	var changed := terrain.refresh()
+	if changed:
+		for key in ["submerged", "murk", "sketch"]:
+			_sky_material.set_shader_parameter(key, terrain.shared(key))
+		_ink.material_override.set_shader_parameter("submerged", terrain.submerged)
+		_ink.material_override.set_shader_parameter("sea", terrain.show_water and terrain.relief.layer < 0)
+		_ink.material_override.set_shader_parameter("height_scale", terrain.height_scale)
 	if sketch:
 		if changed:
 			scenery.follow_terrain()
@@ -341,7 +359,7 @@ func _place_camera() -> void:
 	var eye := target + back * _distance
 	var half := terrain.relief.world_meters * 0.5
 	if absf(eye.x) < half and absf(eye.z) < half:
-		eye.y = maxf(eye.y, terrain.surface_height(Vector2(eye.x, eye.z)) + 8.0)
+		eye.y = maxf(eye.y, terrain.surface_height(Vector2(eye.x, eye.z), true) + 8.0)
 	var t := Transform3D(Basis(), eye).looking_at(target, Vector3.UP)
 	# Settle on the target, or the easing would keep the view awake for ever.
 	if not camera.transform.is_equal_approx(t):
@@ -401,7 +419,7 @@ func _on_input(event: InputEvent) -> void:
 
 
 func _pick(at: Vector2) -> Vector3:
-	return terrain.pick(camera.project_ray_origin(at / _holder.stretch_shrink), camera.project_ray_normal(at / _holder.stretch_shrink))
+	return terrain.pick(camera.project_ray_origin(at / _holder.stretch_shrink), camera.project_ray_normal(at / _holder.stretch_shrink), _aims_through())
 
 
 func _zoom_by(factor: float, at: Vector2) -> void:

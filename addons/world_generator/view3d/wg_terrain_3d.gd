@@ -23,7 +23,7 @@ var show_water := true:
 	set(v):
 		show_water = v
 		_material.set_shader_parameter("show_water", v)
-		_far_sea.visible = v and relief != null and relief.layer < 0
+		_show_water_parts()
 		_moved = true
 var relief: WGRelief: set = _set_relief
 var patch_count := 0
@@ -33,19 +33,26 @@ var patches: Array[Vector3i] = []
 var sketch := false:
 	set(v):
 		sketch = v
-		_material.set_shader_parameter("sketch", v)
-		_far_sea.material_override.set_shader_parameter("sketch", v)
+		_share("sketch", v)
 		_moved = true
 ## Colour of the far distance on the surface.
 var haze := Color("#b8c7c2"):
 	set(v):
 		haze = v
-		_material.set_shader_parameter("haze", v)
-		_far_sea.material_override.set_shader_parameter("haze", v)
+		_share("haze", v)
 		_moved = true
+
+## True while the camera is under water.
+var submerged := false
 
 var _material := ShaderMaterial.new()
 var _far_sea := MeshInstance3D.new()
+## Draws the water surface, on the patches that hold any.
+var _water := MultiMeshInstance3D.new()
+var _water_material := ShaderMaterial.new()
+var _wet_rows := PackedFloat32Array()
+var _wet_count := 0
+var _overlaid := false
 var _moved := true
 var _last_view := Transform3D()
 var _last_aspect := 0.0
@@ -56,7 +63,10 @@ var _eye := Vector3.ZERO
 
 func _init() -> void:
 	_material.shader = SHADER
-	_material.set_shader_parameter("brush", _brush_texture())
+	_water_material.shader = preload("res://addons/world_generator/view3d/water.gdshader")
+	var picture := _brush_texture()
+	_material.set_shader_parameter("brush", picture)
+	_water_material.set_shader_parameter("brush", picture)
 	material_override = _material
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	multimesh = MultiMesh.new()
@@ -69,6 +79,13 @@ func _init() -> void:
 	_far_sea.material_override = sea
 	_far_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_far_sea)
+	_water.multimesh = MultiMesh.new()
+	_water.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_water.multimesh.use_custom_data = true
+	_water.multimesh.mesh = multimesh.mesh
+	_water.material_override = _water_material
+	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_water)
 
 
 func _set_relief(r: WGRelief) -> void:
@@ -76,17 +93,16 @@ func _set_relief(r: WGRelief) -> void:
 	visible = r != null
 	if r == null:
 		return
-	_material.set_shader_parameter("shape_map", ImageTexture.create_from_image(r.shape))
+	_share("shape_map", ImageTexture.create_from_image(r.shape))
 	_material.set_shader_parameter("light_map", ImageTexture.create_from_image(r.light))
 	_material.set_shader_parameter("color_map", ImageTexture.create_from_image(r.color))
-	_material.set_shader_parameter("world_size", r.world_meters)
-	_material.set_shader_parameter("cells", float(r.size))
-	_material.set_shader_parameter("underground", r.layer >= 0)
+	_share("world_size", r.world_meters)
+	_share("cells", float(r.size))
+	_share("underground", r.layer >= 0)
 	var s := r.world_meters
-	_far_sea.visible = show_water and r.layer < 0
-	_far_sea.scale = Vector3(s, 1.0, s)
-	_far_sea.material_override.set_shader_parameter("world_size", s)
+	_show_water_parts()
 	custom_aabb = AABB(Vector3(-s, -s, -s), Vector3(s, s, s) * 2.0)
+	_water.custom_aabb = custom_aabb
 	_moved = true
 
 
@@ -94,11 +110,25 @@ func _set_relief(r: WGRelief) -> void:
 func set_overlay(picture: Texture2D) -> void:
 	_material.set_shader_parameter("overlay", picture)
 	_material.set_shader_parameter("use_overlay", picture != null)
+	_overlaid = picture != null
+	_show_water_parts()
 
 
-func to_world(cell: Vector2) -> Vector3:
+func _show_water_parts() -> void:
+	_water.visible = show_water and not _overlaid
+	_far_sea.visible = show_water and relief != null and relief.layer < 0
+
+
+## Sets a value in every shader that draws the map.
+func _share(key: String, value: Variant) -> void:
+	for m: ShaderMaterial in [_material, _water_material, _far_sea.material_override]:
+		m.set_shader_parameter(key, value)
+
+
+## A place on the surface, or on the bed below the water if through is true.
+func to_world(cell: Vector2, through := false) -> Vector3:
 	var p := (cell / relief.size - Vector2(0.5, 0.5)) * relief.world_meters
-	return Vector3(p.x, surface_height(p), p.y)
+	return Vector3(p.x, surface_height(p, through), p.y)
 
 
 func to_cell(at: Vector3) -> Vector2:
@@ -106,9 +136,9 @@ func to_cell(at: Vector3) -> Vector2:
 
 
 ## Height of the visible surface at a world position, with the height scale applied.
-func surface_height(at: Vector2) -> float:
+func surface_height(at: Vector2, through := false) -> float:
 	var c := (at / relief.world_meters + Vector2(0.5, 0.5)) * relief.size
-	return (relief.top_at(c.x, c.y) if show_water else relief.ground_at(c.x, c.y)) * height_scale
+	return (relief.top_at(c.x, c.y) if show_water and not through else relief.ground_at(c.x, c.y)) * height_scale
 
 
 ## The same height as the drawn ground, which is smoother than surface_height. For things that
@@ -128,8 +158,8 @@ func shared(key: String) -> Variant:
 	return _material.get_shader_parameter(key)
 
 
-## Where a ray first meets the terrain, or Vector3.INF if it misses the map.
-func pick(from: Vector3, way: Vector3) -> Vector3:
+## Where a ray first meets the terrain, or Vector3.INF if it misses the map. Through looks past water.
+func pick(from: Vector3, way: Vector3, through := false) -> Vector3:
 	var half := relief.world_meters * 0.5
 	var b: Vector2 = relief.bounds[-1][0] * height_scale
 	var box := AABB(Vector3(-half, b.x - 1.0, -half), Vector3(half * 2.0, b.y - b.x + 2.0, half * 2.0))
@@ -145,7 +175,7 @@ func pick(from: Vector3, way: Vector3) -> Vector3:
 		var p := start + way * t
 		if absf(p.x) > half + 1.0 or absf(p.z) > half + 1.0 or p.y < box.position.y - 1.0:
 			return Vector3.INF
-		var gap := p.y - surface_height(Vector2(p.x, p.z))
+		var gap := p.y - surface_height(Vector2(p.x, p.z), through)
 		if gap <= 0.0:
 			# Narrow it down between the last two samples.
 			var low := maxf(t - step, 0.0)
@@ -153,7 +183,7 @@ func pick(from: Vector3, way: Vector3) -> Vector3:
 			for i in 12:
 				var mid := (low + high) * 0.5
 				var q := start + way * mid
-				if q.y > surface_height(Vector2(q.x, q.z)):
+				if q.y > surface_height(Vector2(q.x, q.z), through):
 					low = mid
 				else:
 					high = mid
@@ -178,12 +208,18 @@ func refresh() -> bool:
 	_planes = camera.get_frustum()
 	var under := Vector2(view.origin.x, view.origin.z)
 	var half := relief.world_meters * 0.5
-	var ground := surface_height(under.clampf(-half, half))
-	# Detail depends on distance along the map and height above the ground below the camera.
-	_eye = Vector3(under.x, maxf(view.origin.y - ground, 0.0), under.y)
+	var top := smooth_height(under.clampf(-half, half))
+	# Detail depends on distance along the map and height above whatever is below the camera.
+	var above := view.origin.y - top
+	_dive(-above / height_scale if show_water and not _overlaid else -1.0)
+	if submerged:
+		above = minf(-above, view.origin.y - surface_height(under.clampf(-half, half), true))
+	_eye = Vector3(under.x, maxf(above, 0.0), under.y)
 	_rows.clear()
 	patch_count = 0
 	patches.clear()
+	_wet_rows.clear()
+	_wet_count = 0
 	_visit(LEVELS - 1, 0, 0)
 	if multimesh.instance_count < patch_count:
 		multimesh.instance_count = patch_count + 64
@@ -191,10 +227,27 @@ func refresh() -> bool:
 	if patch_count > 0:
 		_rows.resize(multimesh.instance_count * 16)
 		multimesh.buffer = _rows
-	_material.set_shader_parameter("eye", _eye)
-	_material.set_shader_parameter("height_scale", height_scale)
-	_far_sea.material_override.set_shader_parameter("eye_height", _eye.y)
+	if _water.multimesh.instance_count < _wet_count:
+		_water.multimesh.instance_count = _wet_count + 64
+	_water.multimesh.visible_instance_count = _wet_count
+	if _wet_count > 0:
+		_wet_rows.resize(_water.multimesh.instance_count * 16)
+		_water.multimesh.buffer = _wet_rows
+	_share("eye", _eye)
+	_share("height_scale", height_scale)
+	_share("eye_height", _eye.y)
+	_far_sea.scale = Vector3(relief.world_meters, height_scale, relief.world_meters)
 	return true
+
+
+## Switches every shader between the view from above and the view under water.
+func _dive(depth: float) -> void:
+	submerged = depth > 0.0
+	_share("submerged", submerged)
+	if submerged:
+		# The deeper, the darker.
+		var c := Vector3(0.070, 0.255, 0.31).lerp(Vector3(0.016, 0.070, 0.125), 1.0 - exp(-depth / 75.0))
+		_share("murk", c * (Vector3(1.0, 0.90, 0.72) if sketch else Vector3(0.83, 0.83, 0.83)))
 
 
 func _visit(level: int, tx: int, ty: int) -> void:
@@ -217,8 +270,12 @@ func _visit(level: int, tx: int, ty: int) -> void:
 		return
 	patch_count += 1
 	patches.append(Vector3i(level, tx, ty))
-	_rows.append_array([s, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, s, z,
-		s, 0.0 if level == LEVELS - 1 else 1.0, 0.0, 0.0])
+	var row := [s, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, s, z,
+		s, 0.0 if level == LEVELS - 1 else 1.0, 0.0, 0.0]
+	_rows.append_array(row)
+	if relief.wet[level][ty * across + tx]:
+		_wet_rows.append_array(row)
+		_wet_count += 1
 
 
 func _patch_mesh() -> ArrayMesh:
@@ -240,16 +297,19 @@ func _patch_mesh() -> ArrayMesh:
 	return mesh
 
 
-## A flat frame around a 1 x 1 map, five times as wide.
+## A flat frame around a 1 x 1 map, five times as wide, with a wall that hangs down at the map edge.
 func _frame_mesh() -> ArrayMesh:
 	var points := PackedVector3Array()
 	for r: float in [0.5, 5.0]:
 		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			points.append(Vector3(corner.x * r, 0.0, corner.y * r))
+	for i in 4:
+		points.append(points[i] + Vector3(0, -2000, 0))
 	var order := PackedInt32Array()
 	for i in 4:
 		var j := (i + 1) % 4
 		order.append_array([i, i + 4, j + 4, i, j + 4, j])
+		order.append_array([i, j, i + 8, j, j + 8, i + 8])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points

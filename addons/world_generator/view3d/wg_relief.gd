@@ -24,6 +24,8 @@ var light: Image
 var color: Image
 ## Lowest and highest point of each tile, from TILES x TILES down to 1 x 1.
 var bounds: Array[PackedVector2Array] = []
+## Which of the same tiles hold any water.
+var wet: Array[PackedByteArray] = []
 
 var _ground: PackedFloat32Array
 var _depth: PackedFloat32Array
@@ -35,8 +37,10 @@ static func build(w: WGWorld, layer_index: int) -> WGRelief:
 	r.size = w.size
 	r.world_meters = w.config.world_meters
 	r._read_world(w)
-	r._bake_shape()
 	r._bake_light()
+	if layer_index < 0:
+		r._cut_rivers(w)
+	r._bake_shape()
 	r._bake_color(w)
 	r._measure()
 	return r
@@ -119,19 +123,47 @@ func _read_world(w: WGWorld) -> void:
 				if wet[i]:
 					out[o] = maxf(level[i] - ground[i], 0.3)
 				else:
-					# Carry the water level one cell inland, so the shoreline falls where the ground meets it.
-					var d := -6.0
-					if x > 0 and wet[i - 1]:
-						d = maxf(d, level[i - 1] - ground[i])
-					if x < last and wet[i + 1]:
-						d = maxf(d, level[i + 1] - ground[i])
-					if y > 0 and wet[i - n]:
-						d = maxf(d, level[i - n] - ground[i])
-					if y < last and wet[i + n]:
-						d = maxf(d, level[i + n] - ground[i])
-					out[o] = minf(d, -0.3)
+					# Carry the water level one cell inland, so the surface stays flat up to the shore.
+					var carried := -INF
+					for by in range(maxi(y - 1, 0), mini(y + 1, last) + 1):
+						for j in range(by * n + maxi(x - 1, 0), by * n + mini(x + 1, last) + 1):
+							if wet[j] and level[j] > carried:
+								carried = level[j]
+					out[o] = minf(carried - ground[i], -0.3) if carried > -INF else -6.0
 				o += 1
 		return [out])[0]
+
+
+## The drawn ground is smoothed, which would fill in a narrow river between high banks. Cutting its
+## bed deeper by what the banks add keeps the channel open at its real depth.
+func _cut_rivers(w: WGWorld) -> void:
+	var n := size
+	var kind := w.water
+	var level := w.water_level
+	var beds := PackedInt32Array()
+	var cuts := PackedFloat32Array()
+	for i in n * n:
+		if kind[i] < WGWorld.Water.RIVER:
+			continue
+		var x := i % n
+		if x == 0 or x == n - 1 or i < n or i >= n * n - n:
+			continue
+		var bank := 0.0
+		var open := 0.0
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var j := i + dy * n + dx
+				var share := (4.0 if dx == 0 else 1.0) * (4.0 if dy == 0 else 1.0)
+				if kind[j]:
+					open += share
+				else:
+					bank += maxf(_ground[j] - level[i], 0.0) * share
+		if bank > 0.0:
+			beds.append(i)
+			cuts.append(minf(bank / open, 120.0))
+	for k in beds.size():
+		_ground[beds[k]] -= cuts[k]
+		_depth[beds[k]] += cuts[k]
 
 
 func _bake_shape() -> void:
@@ -215,26 +247,36 @@ func _bake_color(w: WGWorld) -> void:
 func _measure() -> void:
 	var tile := size / TILES
 	var fine := PackedVector2Array()
+	var fine_wet := PackedByteArray()
 	for ty in TILES:
 		for tx in TILES:
 			var low := INF
 			var high := -INF
+			var any := 0
 			# One extra cell on each side, because tiles blend into their neighbours.
 			for y in range(maxi(ty * tile - 1, 0), mini((ty + 1) * tile + 1, size)):
 				for i in range(y * size + maxi(tx * tile - 1, 0), y * size + mini((tx + 1) * tile + 1, size)):
 					low = minf(low, _ground[i])
 					high = maxf(high, _ground[i] + maxf(_depth[i], 0.0))
+					if _depth[i] > 0.0:
+						any = 1
 			fine.append(Vector2(low, high))
+			fine_wet.append(any)
 	bounds.append(fine)
+	wet.append(fine_wet)
 	var n := TILES
 	while n > 1:
 		var from := bounds[-1]
 		var next := PackedVector2Array()
+		var from_wet := wet[-1]
+		var next_wet := PackedByteArray()
 		for y in range(0, n, 2):
 			for x in range(0, n, 2):
 				var i := y * n + x
+				next_wet.append(from_wet[i] | from_wet[i + 1] | from_wet[i + n] | from_wet[i + n + 1])
 				next.append(Vector2(
 					minf(minf(from[i].x, from[i + 1].x), minf(from[i + n].x, from[i + n + 1].x)),
 					maxf(maxf(from[i].y, from[i + 1].y), maxf(from[i + n].y, from[i + n + 1].y))))
 		bounds.append(next)
+		wet.append(next_wet)
 		n /= 2

@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, water. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -180,7 +180,7 @@ func view3d() -> void:
 			if layer >= 0 and not w.underground[layer].open[i]:
 				continue
 			var top := maxf(level[i], ground[i] + 0.3) if wet[i] else ground[i]
-			if absf(r.top_at(middle.x, middle.y) - top) > 0.1 or absf(r.ground_at(middle.x, middle.y) - ground[i]) > 0.1:
+			if absf(r.top_at(middle.x, middle.y) - top) > 0.1 or (absf(r.ground_at(middle.x, middle.y) - ground[i]) > 0.1 and not (layer < 0 and wet[i] >= WGWorld.Water.RIVER)):
 				bad += 1
 		ok(bad == 0, "layer %d has the right heights in 3D (%d wrong)" % [layer, bad])
 		view.show_relief(r)
@@ -223,6 +223,85 @@ func view3d() -> void:
 	await process_frame
 
 
+## Water as a space: a bed, a flat surface above it, and a camera that can go between them.
+func water() -> void:
+	var w := build({"world_seed": 5})
+	var view := WGView3D.new()
+	view.size = Vector2(1480, 800)
+	root.add_child(view)
+	await process_frame
+	view.sketch = true
+	for layer in range(-1, w.underground.size()):
+		var r := WGRelief.build(w, layer)
+		var kind: PackedByteArray = w.water if layer < 0 else w.underground[layer].flooded
+		var level: PackedFloat32Array = w.water_level if layer < 0 else w.underground[layer].water_level
+		var ground: PackedFloat32Array = w.height if layer < 0 else w.underground[layer].floor
+		var n := w.size
+		# By kind: cells looked at, cells that show water, cells whose surface is off, depth shown and real.
+		var seen := {}
+		var spilled := 0
+		var missed := 0
+		var rims := 0
+		var rims_dry := 0
+		for i in range(n * 3 + 3, n * n - n * 3, 5):
+			var x := i % n + 0.5
+			var y := i / n + 0.5
+			if x < 3 or x > n - 3:
+				continue
+			# Pools are shallow at the rim, and the smoothed bank or wall beside it may cover that cell.
+			var rim: bool = layer >= 0 and kind[i] and [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1].any(func(d): return kind[i + d] == 0)
+			var bed := r.smooth_top_at(x, y, false)
+			var top := r.smooth_top_at(x, y, true)
+			if kind[i]:
+				if rim:
+					rims += 1
+					rims_dry += int(top - bed <= 0.05)
+					continue
+				var s: Array = seen.get_or_add(kind[i], [0, 0, 0, 0.0, 0.0])
+				s[0] += 1
+				s[1] += int(top - bed > 0.05)
+				s[2] += int(top - bed > 0.05 and absf(top - level[i]) > 1.5)
+				s[3] += top - bed
+				s[4] += level[i] - ground[i]
+				if r.wet[0][(i / n) / (n / WGRelief.TILES) * WGRelief.TILES + (i % n) / (n / WGRelief.TILES)] == 0:
+					missed += 1
+			elif top - bed > 1.0 and not (kind[i - 1] or kind[i + 1] or kind[i - n] or kind[i + n]
+					or kind[i - n - 1] or kind[i - n + 1] or kind[i + n - 1] or kind[i + n + 1]):
+				spilled += 1
+		ok(spilled == 0 and missed == 0, "layer %d: water stays where it belongs (%d spilled, %d missed)" % [layer, spilled, missed])
+		if rims > 0:
+			print("layer %d: %d of %d pool rim cells are covered by their bank" % [layer, rims_dry, rims])
+		for k in seen:
+			var s: Array = seen[k]
+			var title: String = ["", "sea", "lakes", "rivers", "fords"][k] if layer < 0 else "pools"
+			print("layer %d %s: %d%% show water, surface off in %.1f%%, depth %.1f m drawn, %.1f m real" % [layer, title, s[1] * 100 / s[0], s[2] * 100.0 / s[0], s[3] / s[0], s[4] / s[0]])
+			ok(s[1] >= s[0] * (0.7 if title == "fords" else (0.93 if layer < 0 else 0.995)), "layer %d: %s are filled with water (%d of %d)" % [layer, title, s[1], s[0]])
+			ok(s[2] <= s[0] * 0.05 or title in ["rivers", "fords"], "layer %d: the surface of %s is level (%d of %d off)" % [layer, title, s[2], s[0]])
+			ok(s[3] >= s[4] * 0.6, "layer %d: %s have their real depth" % [layer, title])
+	view.show_relief(WGRelief.build(w, -1))
+	var home: Dictionary = w.starts.filter(func(s): return s.home == "sea")[0]
+	var spot := Vector2(home.pos) + Vector2(0.5, 0.5)
+	for step in [[6000.0, false], [60.0, true], [6000.0, false]]:
+		view.look_at_cell(spot, step[0])
+		for i in 300:
+			view._process(0.05)
+		ok(view.terrain.submerged == step[1], "%.0f m from an underwater start the camera is %s" % [step[0], "below the surface" if step[1] else "above it"])
+		ok(view.camera.position.y > view.terrain.surface_height(Vector2(view.camera.position.x, view.camera.position.z), true), "the camera stays above the bed")
+		ok(not view.is_processing(), "the view rests again")
+	view.look_at_cell(spot, 60.0, true)
+	view._process(0.05)
+	ok(view.to_screen(spot) != Vector2.INF, "an underwater start is marked on the seafloor")
+	view.terrain.show_water = false
+	view._process(0.05)
+	ok(not view.terrain.submerged, "without water there is nothing to dive into")
+	view.terrain.show_water = true
+	view.terrain.set_overlay(ImageTexture.create_from_image(WGRender.image(w, WGRender.View.ROUTES)))
+	view._process(0.05)
+	ok(not view.terrain._water.visible and not view.terrain.submerged, "map overlays lie on the dry bed")
+	view.queue_free()
+	await process_frame
+
+
 ## The Sons of Bogarath look, its scenery and the car.
 func look() -> void:
 	var w := build({"world_seed": 5})
@@ -254,7 +333,7 @@ func look() -> void:
 				for i in range(0, patch[k].size(), 20):
 					var c := Vector2i(view.terrain.to_cell(Vector3(patch[k][i + 3], 0, patch[k][i + 11])))
 					var j := w.index(c.clampi(0, w.size - 1))
-					if (w.water[j] != 0 or w.cliff[j]) if layer < 0 else (w.underground[layer].open[j] == 0 or w.underground[layer].flooded[j] == 1):
+					if (w.water[j] > 1 or w.cliff[j]) if layer < 0 else (w.underground[layer].open[j] == 0 or w.underground[layer].flooded[j] == 1):
 						wrong += 1
 		print("layer %d: %d plants over ten views" % [layer, seen])
 		ok(seen > 200 and wrong == 0, "layer %d: plants stand on open ground (%d wrong)" % [layer, wrong])

@@ -24,7 +24,6 @@ var _meshes: Array[MultiMesh] = []
 ## Finished patches: a buffer of instances for each kind.
 var _patches := {}
 var _props: Array[Dictionary] = []
-var _wet_shown := true
 
 
 func _init() -> void:
@@ -66,9 +65,6 @@ func clear() -> void:
 func refresh() -> bool:
 	if world == null or terrain == null or terrain.relief == null or not visible:
 		return false
-	if _wet_shown != terrain.show_water:
-		_wet_shown = terrain.show_water
-		clear()
 	var wanted: Array[Vector4i] = []
 	for p in terrain.patches:
 		wanted.append(Vector4i(p.x, p.y, p.z, 0))
@@ -111,7 +107,7 @@ func refresh() -> bool:
 
 ## Copies what the terrain knows into the shared material.
 func follow_terrain(m := material) -> void:
-	for key in ["shape_map", "light_map", "world_size", "cells", "eye", "height_scale", "haze"]:
+	for key in ["shape_map", "light_map", "world_size", "cells", "eye", "height_scale", "haze", "show_water", "submerged", "murk"]:
 		m.set_shader_parameter(key, terrain.shared(key))
 
 
@@ -140,7 +136,7 @@ func _fill(key: Vector4i) -> Dictionary:
 			# Keep clear of the walls, whose slope reaches into the next cell.
 			if j % n < 1 or j < n or cave.open[j - 1] + cave.open[j + 1] + cave.open[j - n] + cave.open[j + n] < 4:
 				continue
-		elif world.cliff[j] or world.water[j] > WGWorld.Water.OCEAN or (world.water[j] == WGWorld.Water.OCEAN and terrain.show_water):
+		elif world.cliff[j] or world.water[j] > WGWorld.Water.OCEAN:
 			continue
 		var biome: int = world.biome[j] if layer < 0 else cave.biome[j]
 		var kind := _roll(_props[biome], WGHash.unit(salt, 3, id.x, id.y), near)
