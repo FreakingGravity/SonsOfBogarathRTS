@@ -59,6 +59,11 @@ func open(with: WGCreatures, of: WGWorld) -> void:
 	_tell()
 
 
+## The nation picked in this row, or -1 if there is none.
+func nation() -> int:
+	return _nation.selected
+
+
 func _choose(player: int) -> void:
 	if player < 0:
 		creatures.reset(-1)

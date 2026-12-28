@@ -1,0 +1,43 @@
+{
+	"dragon": {
+		"name": "Orsmolder the Unpaid",
+		"nation": "The Court of the Unpaid",
+		"body": "four_legged",
+		"size": 50,
+		"color": "#9a3b2a",
+		"text": "Everyone owes it something. It has kept the receipts.",
+		"shape": {"length": 1.0, "chest": 0.3, "waist": 0.25, "hip": 0.24, "wide": 1.02, "rise": 0.06, "sag": 0.0, "leg": 0.48, "leg_thick": 0.115, "foot": "paw", "neck": 0.5, "neck_up": 50, "neck_thick": 0.155, "head": 0.185, "snout": 0.3, "snout_thick": 0.125, "snout_down": 14, "nose": "none", "ears": "none", "eye": 0.046, "eye_high": 0.62, "mood": 0.75, "tail": 1.25, "tail_thick": 0.13, "tail_up": -8, "tail_tip": "fluke", "wings": "skin", "span": 1.75, "dorsal": 0.0, "wave": 0.02},
+		"paint": {"main": "#8f3a2a", "belly": "#d9b070", "mark": "#4a1f22", "horn": "#d8c39a", "eye": "#ffd23f", "glow": "#ff9a2a", "pattern": "scales"},
+		"parts": [{"part": "swept_horns", "size": 1.15}, {"part": "spikes", "size": 1.3}, {"part": "whiskers", "size": 1.1}, {"part": "tusks", "size": 0.45}],
+		"moves": ["land", "air"],
+		"rules": {"think_seconds": [40, 75], "demand_seconds": 150, "drift_per_minute": 1.0, "fly_speed": 150, "hover_seconds": 16, "gift_sphere": 24, "gift_power": 8, "power_step": 100, "greet": 3, "greet_rest": 45, "insult": -16, "pay": 16, "refuse": -20, "ignore": -28, "broken": -55, "jealous": -5, "raid_below": -45, "pact_from": 20, "alliance_from": 60, "raid_calms": 22, "raid_spheres": 1, "raid_power": 150, "demand_spheres": 1, "demand_power": 100, "ally_power": 120, "favour_rest": 120, "start_mood": [-12, 12]},
+		"lines": {
+			"furious": ["You again. I was just writing your name on a rock. A large one.", "Speak quickly. I am holding my breath, and you will not like it when I stop."],
+			"sour": ["I know that face. It is on my list.", "Your grandfather owed me a goat. The goat has been gathering interest."],
+			"bored": ["Mm. Another crown. They come and they go. Mostly they go.", "Sit. Not on that. That was a duke."],
+			"warm": ["Ah, the one who pays. Wipe your feet.", "You may stand a little closer. Not that close."],
+			"fond": ["My favourite debtor! Have you eaten? I have.", "For you I would leave the mountain. For the others I would only leave them flat."],
+			"greet": ["Manners. How quaint. I have eaten kings with worse.", "Good day, is it? I will decide that."],
+			"greet_again": ["We have done the greeting. Twice is begging.", "Yes, yes. Hello. It is still the same day."],
+			"gift": ["Shiny. It goes on the pile, near the top.", "I accept. I always accept."],
+			"no_gift": ["Your pockets are as empty as your promises.", "With what? I can smell an empty purse."],
+			"demand": ["The rent for the sky is due. I counted.", "You have been breathing my air. That is not free."],
+			"pay": ["Paid in full. Do not let it become a habit. Do let it become a habit.", "There. That did not hurt. It could have."],
+			"refuse": ["No? How interesting. I will come and hear it again in person.", "Noted. In soot."],
+			"ignore": ["You did not answer. I took that as a no, and I took it badly."],
+			"pact": ["Very well. I will not burn yours, and you will not bore me. Sign here. No, that is blood, use the other pot."],
+			"alliance": ["Allies, then. Tell your enemies to look up."],
+			"not_yet": ["We do not know each other that well. Bring something that glitters.", "Ask me again when I like you."],
+			"taken": ["I already have a favourite. You may envy them."],
+			"broken": ["So that is what your word weighs. I will remember it longer than you will live."],
+			"insult": ["Oh, that was good. I will have it carved on your gate, when I have your gate.", "I have been insulted by mountains. You will need a run-up."],
+			"raid": ["Collection day!", "I came for what I am owed, and for whatever was next to it."],
+			"asked_raid": ["For a friend? Gladly. I was going that way in any case."],
+			"favour": ["Take this. I was only lying on it."],
+			"tired": ["Later. My wings are asleep, and so am I."],
+			"offer_pact": ["You have been less tiresome than most. I could promise not to burn you."],
+			"offer_alliance": ["I find I do not wish to see you flattened. Let us call it an alliance."],
+			"jealous": ["They got what? And you told me?"]
+		}
+	}
+}

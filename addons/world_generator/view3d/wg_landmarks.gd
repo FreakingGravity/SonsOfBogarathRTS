@@ -7,6 +7,8 @@ extends Node3D
 ## Height of a shrine and radius of the largest ball in a pile, in metres.
 const SHRINE := 46.0
 const BALL := 9.0
+## How high the dragon lies on its hoard, in metres.
+const HOARD_TOP := 13.0
 ## Up to this distance they have their real size.
 const NEAR := 1300.0
 ## The magic moves only while a crystal is closer than this, so the view can rest.
@@ -22,6 +24,12 @@ const SOCKETS: Array[Vector3] = [Vector3(-0.25, 0.375, 0.17), Vector3(0, 0.375, 
 const SOCKET_BALL := 0.085
 
 var terrain: WGTerrain3D
+## Shows its lair when set.
+var dragon: WGDragon:
+	set(d):
+		dragon = d
+		dirty = true
+var visitors: WGVisitors
 var world: WGWorld:
 	set(w):
 		world = w
@@ -50,6 +58,7 @@ var _towers: Array[MultiMesh] = []
 var _refineries: MultiMesh
 var _assemblies: MultiMesh
 var _storages: MultiMesh
+var _hoards: MultiMesh
 var _claws: MultiMesh
 var _hoops: MultiMesh
 var _tanks: MultiMesh
@@ -80,6 +89,7 @@ func _init() -> void:
 	_assemblies = _add(WGBuildingMeshes.assembly(), _stone)
 	_storages = _add(WGBuildingMeshes.storage(), _stone)
 	_claws = _add(WGBuildingMeshes.claw(), _stone)
+	_hoards = _add(WGBuildingMeshes.hoard(), _stone)
 	_hoops = _add(WGBuildingMeshes.hoop(), _stone)
 	_tanks = _add(WGBuildingMeshes.tube(), _liquid)
 
@@ -124,6 +134,7 @@ func refresh(sketch: bool) -> void:
 	var refineries := PackedFloat32Array()
 	var assemblies := PackedFloat32Array()
 	var storages := PackedFloat32Array()
+	var hoards := PackedFloat32Array()
 	var layer := terrain.relief.layer
 	for c in world.crystals:
 		if c.layer != layer:
@@ -157,8 +168,10 @@ func refresh(sketch: bool) -> void:
 				_put(glows, at, off, SOCKET_BALL * tall * 3.6, Vector4(off.x, off.z, 0.55, 0), color)
 			if bogarite and s.player < bogarite.nations.size():
 				_put_workshop(s, [refineries, assemblies, storages, claws, tanks, balls, glows])
+		if dragon and dragon.exists() and not dragon.nations.is_empty():
+			_put_lair([hoards, balls, glows])
 	var pairs: Array[Array] = [[_shrines, shrines], [_beds, beds], [_balls, balls], [_glows, glows], [_tanks, tanks], [_hoops, hoops],
-			[_claws, claws], [_refineries, refineries], [_assemblies, assemblies], [_storages, storages]]
+			[_hoards, hoards], [_claws, claws], [_refineries, refineries], [_assemblies, assemblies], [_storages, storages]]
 	for tier in _towers.size():
 		pairs.append([_towers[tier], towers[tier]])
 	for pair in pairs:
@@ -175,6 +188,40 @@ func refresh(sketch: bool) -> void:
 
 func materials() -> Array[ShaderMaterial]:
 	return [_stone, _glass, _light, _liquid]
+
+
+## The dragon's bed, with the spheres it was paid, and the fire it breathes while it collects.
+func _put_lair(rows: Array) -> void:
+	var at := terrain.to_world(dragon.lair, true)
+	var far := terrain.camera.position.distance_to(at)
+	var s := pow(maxf(far / WGVisitors.NEAR, 1.0), 0.85)
+	_put(rows[0], at, Vector3.ZERO, s, Vector4(1.0, 1.0, 0.6, 0.0), Color.WHITE)
+	for i in mini(dragon.hoard.spheres, 12):
+		var way := i * 2.4 + 0.5
+		var off := Vector3(cos(way) * (56.0 + 6.0 * (i % 3)), 8.0 - 2.0 * (i % 3), sin(way) * (56.0 + 6.0 * (i % 3))) * s
+		_put(rows[1], at, off, 5.0 * s, Vector4(off.x, off.z, 0.6, i * 1.7), color)
+		_put(rows[2], at, off, 15.0 * s, Vector4(off.x, off.z, 0.35, 0), color)
+	moving = moving or far < ALIVE
+	var now := dragon.whereabouts()
+	if now.breath <= 0.02 or visitors == null:
+		return
+	working = true
+	var mouth := visitors.spot_of("dragon")
+	if mouth == Vector3.INF:
+		return
+	var size := 0.0
+	for v in visitors.shown:
+		if v.key == "dragon":
+			size = v.size
+	var ahead := Vector3(-sin(now.yaw), 0, -cos(now.yaw))
+	mouth += ahead * size * 1.5 + Vector3(0, size * 0.35, 0)
+	var target := mouth + ahead * size * 2.6
+	target.y = terrain.surface_height(Vector2(target.x, target.z)) + 4.0
+	for i in 22:
+		var t := fposmod(clock * 1.1 + i / 22.0, 1.0)
+		var p := mouth.lerp(target, t) + Vector3(sin(i * 5.1 + clock * 7.0), cos(i * 3.7 + clock * 6.0), sin(i * 2.3)) * size * 0.16 * t
+		var above := p.y - terrain.surface_height(Vector2(p.x, p.z), true)
+		_put(rows[2], Vector3(p.x, 0, p.z), Vector3(0, above, 0), size * (0.16 + 0.62 * t), Vector4(0, 0, now.breath * (1.0 - 0.55 * t), 0), Color("#ffd27a").lerp(Color("#ff5a1e"), t))
 
 
 ## A tower over a crystal. While there is power left it works in rounds: the hoop spins up the column,

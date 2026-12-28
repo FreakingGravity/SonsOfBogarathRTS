@@ -17,6 +17,8 @@ const CLEARING := 30.0
 ## Time per frame for filling new patches.
 const BUDGET_USEC := 4000
 
+## More cells that plants stay away from, such as around the dragon's lair.
+var keep_clear: PackedVector2Array = []
 var terrain: WGTerrain3D
 var world: WGWorld: set = _set_world
 var material := ShaderMaterial.new()
@@ -240,6 +242,10 @@ func _fill(key: Vector4i) -> Dictionary:
 				var spot := cell / n * side
 				if room.has_point(spot):
 					clearings.append(spot)
+		for cell in keep_clear:
+			var spot := cell / n * side
+			if room.has_point(spot):
+				clearings.append(spot)
 	for i in ACROSS * ACROSS:
 		var c := Vector2i(key.y * ACROSS + i % ACROSS, key.z * ACROSS + i / ACROSS)
 		var id := c

@@ -891,6 +891,17 @@ func _part(p: Dictionary, s: float) -> void:
 					_tube(path, [0.036 * s, 0.032 * s, 0.028 * s, 0.022 * s, 0.015 * s, 0.003], tone, 6)
 					for i in range(1, 5):
 						_spike(path[i], h.face * 0.8 + h.up * 0.5 + h.side * side * 0.25, h.up, (0.17 - i * 0.02) * s, 0.018 * s, tone, 0, 3)
+		"swept_horns":
+			# Long horns that sweep back over the neck, with a crest of smaller ones along the jaw.
+			for h in _heads:
+				for side: float in [1.0, -1.0]:
+					var root := _crown(h, side, 0.55, 0.75)
+					_spike(root, h.up * 0.7 - h.face * 0.8 + h.side * side * 0.45, h.up * 0.55 - h.face * 1.1 - h.side * side * 0.1, 0.46 * s * h.small, 0.055 * s * h.small, _tint(p, _horn), 0, 7)
+					var hole := _touch(h.tip + h.face * 0.25 + h.up * 0.18 + h.side * side * 0.12, h.tip - h.face * shape.snout * 0.2)
+					_ball(hole, Vector3(0.022, 0.016, 0.022) * s, DARK, 0, 7, 5)
+					for i in 3:
+						var low := _crown(h, side, 1.0, 0.25 - i * 0.38)
+						_spike(low, h.side * side * 0.9 - h.face * 0.9, h.side * side * 0.35 - h.face * 1.1, (0.20 - 0.035 * i) * s * h.small, 0.028 * s * h.small, _tint(p, _horn).darkened(0.08 * i), 0, 4)
 		"ram_horns":
 			for h in _heads:
 				for side: float in [1.0, -1.0]:

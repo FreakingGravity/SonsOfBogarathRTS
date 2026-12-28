@@ -7,6 +7,7 @@ signal hovered(cell: Vector2i)
 ## Emitted for the owner to draw markers on top. Use to_screen() to place them.
 signal draw_markers(canvas: Control)
 signal driving_changed(on: bool)
+signal following_changed(key: String)
 
 const NEAREST := 45.0
 ## Art pixels across the view in the Sons of Bogarath look.
@@ -24,6 +25,16 @@ var car: WGCar
 var landmarks: WGLandmarks
 ## Wild animals and the creatures of the nations.
 var herds: WGHerds
+## Giants on their way, and the dragon.
+var visitors: WGVisitors
+## The key of the giant the camera goes along with ("dragon" for the dragon), or "".
+var following := "":
+	set(key):
+		var changed := key != following
+		following = key
+		if changed:
+			following_changed.emit(key)
+		wake()
 ## Draws like an ink drawing seen through a pixel filter, with trees and rocks.
 var sketch := false: set = _set_sketch
 var art_pixels := ART_PIXELS:
@@ -90,6 +101,10 @@ func _init() -> void:
 	herds = WGHerds.new()
 	herds.terrain = terrain
 	_viewport.add_child(herds)
+	visitors = WGVisitors.new()
+	visitors.terrain = terrain
+	landmarks.visitors = visitors
+	_viewport.add_child(visitors)
 	car = WGCar.new()
 	car.terrain = terrain
 	car.visible = false
@@ -212,6 +227,7 @@ func stop_driving() -> void:
 func show_all(at_once := false) -> void:
 	if terrain.relief == null:
 		return
+	following = ""
 	stop_driving()
 	_focus_to = Vector2(0.0, terrain.relief.world_meters * 0.04)
 	_distance_to = _farthest()
@@ -224,6 +240,7 @@ func show_all(at_once := false) -> void:
 
 ## Flies to a cell. Give a yaw to look from there, or INF to keep the direction.
 func look_at_cell(cell: Vector2, distance: float, at_once := false, yaw := INF) -> void:
+	following = ""
 	var p := terrain.to_world(cell)
 	_focus_to = Vector2(p.x, p.z)
 	_distance_to = clampf(distance, NEAREST, _farthest())
@@ -318,11 +335,15 @@ func _process(delta: float) -> void:
 			fly += FLY_KEYS[key]
 	if fly != Vector2.ZERO:
 		var speed := _distance * (2.2 if _keys.has(KEY_SHIFT) else 0.9)
+		following = ""
 		_focus_to += fly.normalized().rotated(-_yaw) * speed * delta
 	if _keys.has(KEY_Q):
 		_yaw_to += delta * 1.6
 	if _keys.has(KEY_E):
 		_yaw_to -= delta * 1.6
+	var spot := visitors.spot_of(following) if following else Vector3.INF
+	if spot != Vector3.INF:
+		_focus_to = Vector2(spot.x, spot.z)
 	var half := terrain.relief.world_meters * 0.5
 	_focus_to = _focus_to.clampf(-half, half)
 	var ease_by := 1.0 - exp(-delta * 14.0)
@@ -330,7 +351,7 @@ func _process(delta: float) -> void:
 	_distance = lerpf(_distance, _distance_to, ease_by)
 	_yaw = lerpf(_yaw, _yaw_to, ease_by)
 	_pitch = lerpf(_pitch, _pitch_to, ease_by)
-	_focus_height = lerpf(_focus_height, _focus_goal(), 1.0 - exp(-delta * 8.0))
+	_focus_height = lerpf(_focus_height, _focus_goal() if spot == Vector3.INF else spot.y, 1.0 - exp(-delta * 8.0))
 	_place_camera()
 	_finish_frame(false)
 
@@ -351,14 +372,16 @@ func _finish_frame(moving: bool) -> void:
 	if driving:
 		scenery.follow_terrain(car.material)
 		scenery.follow_terrain(car.trail.look)
+	if changed or visitors.dirty or visitors.moving:
+		visitors.refresh(sketch, herds.clock)
 	if changed or landmarks.dirty:
 		landmarks.refresh(sketch)
 		changed = true
-	elif landmarks.working:
+	elif landmarks.working or visitors.burning:
 		landmarks.refresh(sketch)
 	if changed or herds.dirty or herds.moving:
 		herds.refresh(sketch)
-	_still = 0 if changed or moving or landmarks.moving or herds.moving else _still + 1
+	_still = 0 if changed or moving or landmarks.moving or herds.moving or visitors.moving else _still + 1
 	# A few spare frames let the last change reach the screen.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	overlay.queue_redraw()
@@ -418,7 +441,7 @@ func aim() -> Dictionary:
 func materials() -> Array[ShaderMaterial]:
 	var out := terrain.materials()
 	out.append_array(landmarks.materials())
-	out.append_array([herds.material, scenery.material, car.material, _sky_material])
+	out.append_array([herds.material, visitors.material, scenery.material, car.material, _sky_material])
 	return out
 
 
@@ -510,7 +533,7 @@ func _pick(at: Vector2) -> Vector3:
 func _zoom_by(factor: float, at: Vector2) -> void:
 	var next := clampf(_distance_to * factor, NEAREST, _farthest())
 	var p := _pick(at)
-	if p != Vector3.INF:
+	if p != Vector3.INF and following == "":
 		# Keep the point under the cursor in place.
 		_focus_to = Vector2(p.x, p.z) + (_focus_to - Vector2(p.x, p.z)) * (next / _distance_to)
 	_distance_to = next
@@ -519,6 +542,7 @@ func _zoom_by(factor: float, at: Vector2) -> void:
 
 ## Moves the ground with the cursor, as if holding it.
 func _drag(from: Vector2, to: Vector2) -> void:
+	following = ""
 	from /= _holder.stretch_shrink
 	to /= _holder.stretch_shrink
 	var plane := Plane(Vector3.UP, _focus_height)

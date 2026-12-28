@@ -57,6 +57,9 @@ var deck := {}
 var bogarite := {}
 ## What WGCreatures keeps: the bodies, cards and finished creatures of the nations.
 var creatures := {}
+## What WGGiants and WGDragon keep: who is on the way, and what the dragon thinks of everybody.
+var giants := {}
+var dragon := {}
 
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
 	"water_level", "cliff", "passable", "sea_passable", "biome", "ice", "biomes", "resource_types", "underground",
@@ -114,6 +117,10 @@ func save(path: String) -> Error:
 		d.bogarite = bogarite
 	if not creatures.is_empty():
 		d.creatures = creatures
+	if not giants.is_empty():
+		d.giants = giants
+	if not dragon.is_empty():
+		d.dragon = dragon
 	f.store_var(d)
 	var err := f.get_error()
 	f.close()
@@ -135,6 +142,8 @@ static func load_file(path: String) -> WGWorld:
 	w.deck = d.get("deck", {})
 	w.bogarite = d.get("bogarite", {})
 	w.creatures = d.get("creatures", {})
+	w.giants = d.get("giants", {})
+	w.dragon = d.get("dragon", {})
 	if int(d.format) < 6:
 		# Worlds from before 0.9 have no bogarite yet. It is laid out as a new world would have it.
 		var g := WGGenerator.for_world(w.base if w.base else w)

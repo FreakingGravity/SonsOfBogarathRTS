@@ -176,6 +176,11 @@ func _process(delta: float) -> void:
 	_tell()
 
 
+## After something else changed the stock, such as the dragon.
+func refresh() -> void:
+	_tell()
+
+
 func _tell() -> void:
 	changed.emit()
 	var none := bogarite.nations.is_empty()

@@ -38,9 +38,13 @@ void vertex() {
 		p.z -= sin(turn) * UV.y * 0.55 * INSTANCE_CUSTOM.y;
 		p.y += max(cos(turn), 0.0) * UV.y * 0.30 * INSTANCE_CUSTOM.y;
 	} else if (kind == 2) {
-		float up = sin(clock * (4.0 + 5.0 * INSTANCE_CUSTOM.z) + beat) * (0.12 + 0.75 * INSTANCE_CUSTOM.z);
+		// Below zero the wings are folded up over the back, at -1 all the way.
+		float beats = max(INSTANCE_CUSTOM.z, 0.0);
+		float fold = max(-INSTANCE_CUSTOM.z, 0.0);
+		float up = sin(clock * (4.0 + 5.0 * beats) + beat) * (0.12 + 0.75 * beats) * (1.0 - 0.7 * fold);
 		p.y += UV.y * up;
 		p.x -= sign(p.x) * UV.y * up * up * 0.35;
+		p += vec3(-sign(p.x) * UV.y * 0.66, UV.y * 0.46, UV.y * 0.42) * fold;
 	} else if (kind == 3) {
 		p.x += sin(clock * 2.6 + stride * 6.28 - VERTEX.z * 5.0 + beat) * UV.y;
 	}

@@ -14,7 +14,7 @@ const SLOTS: PackedStringArray = ["size", "skin", "head", "back", "limbs", "tail
 const SLOT_NAMES := {"size": "Size", "skin": "Skin", "head": "Head", "back": "Back", "limbs": "Limbs", "tail": "Tail", "element": "Element", "mind": "Behavior"}
 const EFFECTS: PackedStringArray = ["part", "shape", "most", "legs", "paint", "trait", "moves", "size", "herd", "element", "mind"]
 const PARTS: PackedStringArray = ["antlers", "ram_horns", "horn", "tusks", "whiskers", "lantern", "pot_helm", "mushroom_cap", "spikes", "plates",
-	"sail", "shell", "mushrooms", "growths", "shag", "plumage", "crystals", "flames", "rods", "warts", "armour", "hump"]
+	"sail", "shell", "mushrooms", "growths", "shag", "plumage", "crystals", "flames", "rods", "warts", "armour", "hump", "swept_horns"]
 const MINDS: PackedStringArray = ["graze", "shy", "guard", "roam", "hunt", "hide"]
 const HOMES: PackedStringArray = ["land", "sea", "cave", "flooded"]
 const MOVES: PackedStringArray = ["land", "sea", "air"]
@@ -27,6 +27,8 @@ const HERD_METERS := Vector2(50.0, 130.0)
 var bodies := {}
 var animals := {}
 var cards := {}
+## Giants and the dragon (as "dragon"). They are made like animals, but don't live in herds.
+var large := {}
 ## One for every nation: { body, cards (ids in the order played), hand (ids still held), drawn, done }.
 var nations: Array[Dictionary] = []
 ## Wild herds: { id, animal, layer, cell (Vector2), count, home, near (index of the resource marker) }.
@@ -45,6 +47,10 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 			for e in pair[0]:
 				if float(e.get("weight", e.get("copies", 1.0))) > 0.0:
 					pair[1][e.id] = e
+		for g in tables.giants:
+			large[g.id] = g
+		if not tables.dragon.is_empty():
+			large.dragon = tables.dragon
 	if world:
 		_seed = world.final_seed
 		for s in world.starts:
@@ -175,7 +181,7 @@ func choose_for(player: int) -> void:
 ## shape, paint, parts, size (metres), herd ([least, most]), traits, moves, mind, element, home, key }.
 ## home is "land" or "sea" and only matters for bodies, which come in a form for each.
 func make(base: String, played: Array, home := "land") -> Dictionary:
-	var animal: Dictionary = animals.get(base, {})
+	var animal: Dictionary = animals.get(base, large.get(base, {}))
 	var body: Dictionary = bodies.get(animal.get("body", base), {})
 	if body.is_empty():
 		return {}

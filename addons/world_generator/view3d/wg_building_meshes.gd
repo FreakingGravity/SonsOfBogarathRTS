@@ -320,6 +320,58 @@ static func tube() -> ArrayMesh:
 	return out
 
 
+## The dragon's bed: a heap of gold with everything it ever collected, between the stumps of an arch.
+static func hoard() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.shadow(66.0, 16.0)
+	var gold := Color("#d79a33")
+	var pale := Color("#f0c763")
+	var dull := Color("#a8712a")
+	# Deep feet, because the ground may slope.
+	m.cone(Vector3(0, -26, 0), 84.0, 72.0, 28.0, STONE_DARK, 15, 0.12)
+	m.cone(Vector3(0, 0, 0), 68.0, 50.0, 8.0, dull, 17, 0.10)
+	m.cone(Vector3(0, 6, 0), 54.0, 38.0, 7.0, gold, 15, 0.10)
+	for i in 26:
+		var a := i * 2.399
+		var far := 26.0 + 38.0 * WGHash.unit(71, i)
+		var high := clampf((68.0 - far) * 0.42, 1.0, 11.0)
+		m.blob(Vector3(cos(a) * far, high, sin(a) * far), Vector3(9.0, 3.4, 8.0) * (0.7 + 0.7 * WGHash.unit(72, i)), [gold, pale, dull][i % 3], 0.25, 8, 4)
+	# Coins the size of cart wheels, some of them standing in the heap.
+	for i in 60:
+		var a := i * 2.399 + 0.8
+		var far := 40.0 + 34.0 * WGHash.unit(73, i)
+		var at := Vector3(cos(a) * far, clampf((70.0 - far) * 0.42, 1.5, 12.0) + 1.0, sin(a) * far)
+		var way := Vector3(WGHash.unit(74, i) - 0.5, 0.35 + WGHash.unit(75, i) * 0.8, WGHash.unit(76, i) - 0.5).normalized()
+		m.limb(at, at + way * 0.8, 2.6, pale if i % 3 else gold, 8)
+	# Crowns, a goblet and a chest that no longer closes.
+	for i in 4:
+		var a := 0.5 + i * 1.7
+		var at := Vector3(cos(a) * 57.0, 6.0, sin(a) * 57.0)
+		m.cone(at, 4.4, 5.0, 3.6, pale, 9)
+		for k in 7:
+			var w := _way(k, 7) * 4.6
+			m.cone(at + w + Vector3(0, 3.4, 0), 1.3, 0.0, 4.4, pale if k % 2 else gold, 4)
+	m.cone(Vector3(-30, 8, 50), 3.4, 1.0, 4.0, BRASS, 8)
+	m.cone(Vector3(-30, 11, 50), 1.0, 4.4, 7.0, BRASS, 8)
+	var chest := Vector3(34, 6, 48)
+	for x: float in [-6.0, 0.0, 6.0]:
+		m.limb(chest + Vector3(x, 0, 0), chest + Vector3(x, 9, 0), 3.6, WOOD if x else WOOD_DARK, 4)
+	m.blob(chest + Vector3(0, 9, 0), Vector3(8, 3.5, 5), pale, 0.3)
+	m.limb(chest + Vector3(-9, 12, -5), chest + Vector3(9, 15, -7), 4.0, WOOD_DARK, 5)
+	# The arch it moved in under, and what is left of the rest.
+	for side: float in [-1.0, 1.0]:
+		var foot := Vector3(side * 74.0, -20, 18)
+		for i in 5:
+			m.cone(foot + Vector3(-side * i * i * 0.9, 20.0 * i, 0), 10.5 - i * 0.7, 10.0 - i * 0.7, 20.6, [STONE, STONE_MID, STONE_DARK][i % 3], 7, 0.10)
+		if side > 0.0:
+			m.limb(foot + Vector3(-14, 78, 0), foot + Vector3(-44, 106, 0), 8.0, STONE, 6)
+	for i in 9:
+		var a := 0.3 + i * 0.7
+		var far := 78.0 + 10.0 * WGHash.unit(77, i)
+		m.blob(Vector3(cos(a) * far, 1, sin(a) * far), Vector3(9, 8, 8) * (0.5 + 0.8 * WGHash.unit(78, i)), [STONE_DARK, STONE_MID][i % 2], 0.35, 7, 4)
+	return m.mesh()
+
+
 static func ring(m: WGPropMeshes, y: float, r: float, thick: float, color: Color, sides := 10) -> void:
 	for i in sides:
 		m.limb(_way(i, sides) * r + Vector3(0, y, 0), _way(i + 1, sides) * r + Vector3(0, y, 0), thick, color, 4)

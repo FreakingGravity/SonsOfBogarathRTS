@@ -47,6 +47,10 @@ var _creatures: WGCreatures
 var _creature_tools: WGCreatureTools
 var _creature_hud: WGCreatureHud
 var _show_creatures: Button
+var _giants: WGGiants
+var _dragon: WGDragon
+var _visitor_tools: WGVisitorTools
+var _dragon_hud: WGDragonHud
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -100,16 +104,16 @@ func generate() -> void:
 	_keep_edits()
 	_set_busy(true)
 	_thread = Thread.new()
-	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}])))
+	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}, {}, {}])))
 
 
 func _keep_edits() -> void:
 	if _editor == null:
 		return
-	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched():
+	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched() and _giants.untouched() and _dragon.untouched():
 		_kept.erase(_editor.base.config.world_seed)
 	else:
-		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict()]
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict()]
 
 
 func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
@@ -122,6 +126,8 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 		made.deck = kept[1]
 		made.bogarite = kept[2]
 		made.creatures = kept[3]
+		made.giants = kept[4]
+		made.dragon = kept[5]
 		editor.apply_all()
 	var images := _draw_images(editor.world) if editor else {}
 	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
@@ -129,7 +135,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 
 ## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
 func _cards_done() -> void:
-	while _hud.visible or _creature_hud.visible:
+	while _hud.visible or _creature_hud.visible or _dragon_hud.visible:
 		_status.text = "The new world waits for the cards."
 		await get_tree().process_frame
 
@@ -185,6 +191,17 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_space.herds.creatures = _creatures
 	_space.herds.show_world(w)
 	_creature_tools.open(_creatures, w)
+	_giants = WGGiants.from_dict(editor.base.giants, w, tables)
+	editor.base.giants = {}
+	_dragon = WGDragon.from_dict(editor.base.dragon, w, tables, _bogarite)
+	editor.base.dragon = {}
+	_space.following = ""
+	_space.visitors.creatures = _creatures
+	_space.visitors.giants = _giants
+	_space.visitors.dragon = _dragon
+	_space.landmarks.dragon = _dragon
+	_space.scenery.keep_clear = _dragon.lair_cells()
+	_visitor_tools.open(_giants, _dragon)
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.color = Color(str(tables.bogarite.color))
 	_space.landmarks.world = w
@@ -229,6 +246,8 @@ func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> v
 	_bogarite_tools.world = w
 	_creatures.use(w)
 	_creature_tools.world = w
+	_giants.use(w)
+	_space.visitors.dirty = true
 	_space.herds.show_world(w)
 	_space.landmarks.world = w
 	_describe_world()
@@ -274,6 +293,7 @@ func _refresh_view() -> void:
 	_deck_tools.visible = _in_3d.button_pressed and _show_deck.button_pressed
 	_bogarite_tools.visible = _deck_tools.visible
 	_creature_tools.visible = _in_3d.button_pressed and _show_creatures.button_pressed
+	_visitor_tools.visible = _creature_tools.visible
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
@@ -415,6 +435,8 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			var p: Vector2 = place.call(play.at * world.size)
 			if p != Vector2.INF:
 				WGDeckHud.draw_tag(canvas, p, play)
+	if layer < 0 and _dragon:
+		_draw_visitors(canvas, place)
 	if layer < 0:
 		for s in world.starts:
 			var p: Vector2 = place.call(Vector2(s.pos) + middle)
@@ -431,6 +453,26 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 					var pip := p + Vector2((i - (_bogarite.rules.spheres_per_draw - 1) * 0.5) * 11.0, 21.0)
 					canvas.draw_circle(pip, 5.0, INK)
 					canvas.draw_circle(pip, 3.5, _space.landmarks.color.lightened(0.2) if i < _bogarite.nations[s.player].shrine else MUTED.darkened(0.5))
+
+
+## Names over the giants and the dragon, so they can be found from far away.
+func _draw_visitors(canvas: Control, place: Callable) -> void:
+	var flat := canvas == _map
+	if not flat and _space.distance() < 1500.0:
+		return
+	var some: Array[Dictionary] = []
+	for v in _giants.visits:
+		some.append({"name": _giants.kinds[v.giant].name, "color": _giants.kinds[v.giant].get("color", "#8f978a"), "at": _giants.whereabouts(v).at})
+	if _dragon.exists() and not _dragon.nations.is_empty():
+		some.append({"name": _dragon.data.name, "color": _dragon.data.color, "at": _dragon.whereabouts().at})
+	for v in some:
+		var p: Vector2 = place.call(v.at)
+		if p == Vector2.INF:
+			continue
+		if flat:
+			canvas.draw_circle(p, 8.0, INK)
+			canvas.draw_circle(p, 6.0, Color(str(v.color)))
+		_draw_outlined(canvas, p + Vector2(-get_theme_default_font().get_string_size(v.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5, 24), v.name, 13, TEXT)
 
 
 ## Shows where a card is at work.
@@ -484,6 +526,10 @@ func _describe(cell: Vector2i) -> void:
 				var tower := _bogarite.tower_rules(c.id)
 				_hover.text += ". %s of nation %d, gathers %s a minute" % [tower.name, _bogarite.towers[c.id].player + 1, tower.gather]
 			return
+	var big := _visitor_at(Vector2(cell))
+	if big != "":
+		_hover.text = big
+		return
 	var herd := _space.herds.herd_at(Vector2(cell), _layer(), 50.0) if _space.herds.visible and not _space.driving else {}
 	if herd:
 		_hover.text = _describe_herd(herd)
@@ -506,6 +552,20 @@ func _describe(cell: Vector2i) -> void:
 	if world.cliff[i]:
 		text += ", cliff"
 	_hover.text = text
+
+
+## The giant or the dragon at a cell, or its empty lair.
+func _visitor_at(cell: Vector2) -> String:
+	if _layer() >= 0:
+		return ""
+	for v in _space.visitors.shown:
+		if cell.distance_to(v.at) * world.cell_meters() < v.size * 0.8:
+			if v.key == "dragon":
+				return "%s, %s. %s" % [v.name, _dragon.data.nation, _dragon.data.text]
+			return "%s. %s" % [v.name, _giants.kinds[v.key].text]
+	if _dragon.exists() and cell.distance_to(_dragon.lair) * world.cell_meters() < 80.0:
+		return "The lair of %s, who is out" % _dragon.data.name
+	return ""
 
 
 func _describe_herd(herd: Dictionary) -> String:
@@ -541,6 +601,10 @@ func _on_file(path: String) -> void:
 			world.bogarite = _bogarite.to_dict()
 		if not _creatures.untouched():
 			world.creatures = _creatures.to_dict()
+		if not _giants.untouched():
+			world.giants = _giants.to_dict()
+		if not _dragon.untouched():
+			world.dragon = _dragon.to_dict()
 		if not _editor.edits.is_empty() or not _editor.plays.is_empty():
 			world.base = _editor.base
 			world.edits = _editor.edits
@@ -550,6 +614,8 @@ func _on_file(path: String) -> void:
 		world.deck = {}
 		world.bogarite = {}
 		world.creatures = {}
+		world.giants = {}
+		world.dragon = {}
 		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
 		return
 	_keep_edits()
@@ -567,6 +633,8 @@ func _read_file(path: String) -> void:
 		editor.base.deck = loaded.deck
 		editor.base.bogarite = loaded.bogarite
 		editor.base.creatures = loaded.creatures
+		editor.base.giants = loaded.giants
+		editor.base.dragon = loaded.dragon
 		WGTables.load_default().add_new_biomes(editor.base)
 		editor.world = editor.base.copy()
 		editor.plays.assign(loaded.deck.get("plays", []))
@@ -792,6 +860,8 @@ func _build_ui() -> void:
 	right.add_child(_bogarite_tools)
 	_creature_tools = WGCreatureTools.new()
 	right.add_child(_creature_tools)
+	_visitor_tools = WGVisitorTools.new()
+	right.add_child(_visitor_tools)
 	right.add_child(_map)
 	_space = WGView3D.new()
 	_space.size_flags_vertical = SIZE_EXPAND_FILL
@@ -812,6 +882,14 @@ func _build_ui() -> void:
 	_creature_tools.look_at.connect(_look_at)
 	_creature_tools.changed.connect(func(): _space.herds.show_world(world); _space.wake())
 	_space.herds.built.connect(_space.wake)
+	_space.visitors.built.connect(func(): _space.visitors.dirty = true; _space.wake())
+	_dragon_hud = WGDragonHud.new()
+	add_child(_dragon_hud)
+	_visitor_tools.setup(_space, _dragon_hud, _creature_tools)
+	_visitor_tools.look_at.connect(_look_at)
+	_visitor_tools.show_layer = _show_layer
+	_visitor_tools.paid.connect(func(): _bogarite_tools.refresh())
+	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _space.directed or get_tree().paused
 	_deck_tools.setup(_edit_tools, _hud, _space)
 	_deck_tools.show_layer = _show_layer
 	_deck_tools.go_to.connect(_go_to)

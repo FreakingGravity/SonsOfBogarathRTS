@@ -15,6 +15,11 @@ var cards: Array[Dictionary] = []
 var bodies: Array[Dictionary] = []
 var animals: Array[Dictionary] = []
 var creature_cards: Array[Dictionary] = []
+## Giants that visit the map, and when. See WGGiants and 50_giants.json.
+var giants: Array[Dictionary] = []
+var giant_rules := {}
+## The dragon and how it deals with nations. See WGDragon and 60_dragon.json.
+var dragon := {}
 ## Numbers for crystals, spheres and shrines. See 30_bogarite.json.
 var bogarite := {}
 var errors: PackedStringArray = []
@@ -50,7 +55,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -60,15 +65,16 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	var numbers: Variant = data.get("bogarite", {})
-	if not numbers is Dictionary:
-		errors.append("%s: \"bogarite\" must be an object" % source)
-		return
-	for key: String in numbers:
-		if bogarite.get(key) is Dictionary and numbers[key] is Dictionary:
-			bogarite[key] = bogarite[key].merged(numbers[key], true)
-		else:
-			bogarite[key] = numbers[key]
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon]]:
+		var numbers: Variant = data.get(pair[0], {})
+		if not numbers is Dictionary:
+			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
+			continue
+		for key: String in numbers:
+			if pair[1].get(key) is Dictionary and numbers[key] is Dictionary:
+				pair[1][key] = pair[1][key].merged(numbers[key], true)
+			else:
+				pair[1][key] = numbers[key]
 
 
 func _put(target: Array[Dictionary], entry: Dictionary) -> void:
@@ -110,6 +116,7 @@ func validate() -> void:
 	_check_cards()
 	_check_bogarite()
 	_check_creatures(known)
+	_check_giants()
 	if biomes.size() > 255:
 		errors.append("At most 255 biomes are supported")
 
@@ -255,6 +262,41 @@ func _check_creatures(resource_ids: Dictionary) -> void:
 				"element":
 					if not e.get("element") is String:
 						errors.append(title + ": element needs a name")
+
+
+func _check_giants() -> void:
+	var all: Array = giants.duplicate()
+	if not dragon.is_empty():
+		all.append(dragon.merged({"id": "dragon", "via": ["sky"], "home": "air", "speed": 1}))
+		for key in ["think_seconds", "start_mood"]:
+			if not _is_range(dragon.get("rules", {}).get(key)):
+				errors.append("Dragon: %s must be [low, high]" % key)
+		for key in ["demand_seconds", "drift_per_minute", "fly_speed", "hover_seconds", "gift_sphere", "gift_power", "power_step", "greet", "greet_rest",
+				"insult", "pay", "refuse", "ignore", "broken", "jealous", "raid_below", "pact_from", "alliance_from", "raid_calms", "raid_spheres",
+				"raid_power", "demand_spheres", "demand_power", "ally_power", "favour_rest"]:
+			_check_number(dragon.get("rules", {}).merged({key: "missing"}), key, "Dragon", 1.0 if key in ["fly_speed", "hover_seconds"] else -1000.0)
+		if not dragon.get("lines") is Dictionary or not dragon.lines.values().all(func(l): return l is Array):
+			errors.append("Dragon: lines must be lists of sentences")
+	for g in all:
+		var title := "Giant \"%s\"" % g.id
+		if str(g.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if not bodies.any(func(b): return b.id == g.get("body")):
+			errors.append("%s: unknown body \"%s\"" % [title, g.get("body", "")])
+		if not g.get("via") is Array or g.via.is_empty() or not g.via.all(func(v): return v in WGGiants.VIAS):
+			errors.append("%s: via must list some of %s" % [title, ", ".join(WGGiants.VIAS)])
+		if not str(g.get("home", "")) in WGGiants.GIANT_HOMES:
+			errors.append("%s: home must be one of %s" % [title, ", ".join(WGGiants.GIANT_HOMES)])
+		for key in ["size", "speed"]:
+			_check_number(g.merged({key: "missing"}), key, title, 1.0)
+		_check_shape(g.get("shape", {}), title)
+		_check_paint(g.get("paint", {}), title)
+		for p in g.get("parts", []):
+			_check_part(p, title)
+	if not giants.is_empty():
+		for key in ["rest_seconds", "stay_stops", "stop_seconds"]:
+			if giant_rules.has(key) and not _is_range(giant_rules[key]):
+				errors.append("Giants: %s must be [low, high]" % key)
 
 
 func _check_part(p: Variant, title: String) -> void:
