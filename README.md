@@ -26,8 +26,9 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    With **Cutscenes** on, the camera flies to every card and you watch it happen. A click goes on to the
    next card and Esc skips them all.
 
-9. Under the deck's bar, pick a nation and press **Gather power**, **Distill sphere** and **Take to
-   shrine**. The third sphere makes the world draw. **Let nations work** does it for every nation, 60
+9. Under the deck's bar, pick a nation and press **Build tower**, **Distill sphere** and **Take to
+   shrine**. You see the tower draw power from its crystal and the workshop fill the sphere. **Upgrade
+   tower** makes it better, and **Gather power** takes what is left by hand. The third sphere makes the world draw. **Let nations work** does it for every nation, 60
    times faster than in the game. The three dots under each start show its shrine.
 
 Edits and cards come back when you generate the same seed again, also with other sliders or detail, until Godot
@@ -112,7 +113,9 @@ some, put only those in a file in `world_tables/`, for example
 - `power` is what a full crystal holds and `regrow` what comes back each minute.
 - `sphere_power` and `distill_seconds` make one sphere. `spheres_per_draw` fill a shrine.
 - `rest_seconds` is the shortest time between two draws. A shrine filled earlier waits its turn.
-- `gather` is the power a minute of the stand-in workers in the World tab.
+- `towers`: the tiers of the extraction tower. `gather` is the power a minute it draws, and `regrow`
+  multiplies how fast its crystal comes back. The list can be shorter, but only four tiers have a look.
+- The outer `gather` is the power a minute of the stand-in workers in the World tab.
 
 Counts, power and regrowth apply to newly generated worlds, the rest to every world.
 
@@ -145,7 +148,8 @@ Nations earn a draw with bogarite. Units do the gathering and carrying:
 var bogarite := WGBogarite.new(world, WGTables.load_default())
 bogarite.draw_due.connect(func(player): draw_cards())  # The next example.
 bogarite.gather(player, crystal.id, 20.0)  # From world.crystals. Returns what there was.
-bogarite.distill(player)
+bogarite.build_tower(player, crystal.id)  # Gathers by itself. upgrade_tower() makes it better.
+bogarite.distill(player)  # In the workshop. WGBogarite.workshop_spots() says where it stands.
 bogarite.pick_up(player)  # A unit takes a finished sphere...
 bogarite.offer(player)  # ...and has reached world.shrines[player].
 bogarite.pass_time(delta)  # Every frame.

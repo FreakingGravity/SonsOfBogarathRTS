@@ -342,6 +342,9 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			var p: Vector2 = place.call(Vector2(c.pos) + middle) if c.layer == layer else Vector2.INF
 			if p != Vector2.INF:
 				var r: float = {"home": 4.0, "wild": 5.0, "deep": 6.0}[c.kind]
+				if _bogarite.towers.has(c.id):
+					canvas.draw_circle(p, r + 5.5, INK)
+					canvas.draw_circle(p, r + 4.0, PLAYER_COLORS[_bogarite.towers[c.id].player % PLAYER_COLORS.size()])
 				canvas.draw_circle(p, r + 1.5, INK)
 				canvas.draw_circle(p, r, _space.landmarks.color)
 				canvas.draw_circle(p - Vector2(r, r) * 0.3, r * 0.3, Color.WHITE)
@@ -386,9 +389,9 @@ func _go_to(play: Dictionary) -> void:
 	_look_at(play.layer, play.at * world.size, clampf(play.radius * 3.2, 1500.0, 9000.0))
 
 
-func _look_at(layer: int, cell: Vector2, distance: float) -> void:
+func _look_at(layer: int, cell: Vector2, distance: float, yaw := INF) -> void:
 	await _show_layer(layer)
-	_space.look_at_cell(cell, distance)
+	_space.look_at_cell(cell, distance, false, yaw)
 
 
 func _show_layer(layer: int) -> void:
@@ -428,6 +431,9 @@ func _describe(cell: Vector2i) -> void:
 	for c in world.crystals:
 		if c.layer == _layer() and Vector2(c.pos - cell).length() * world.cell_meters() < 45.0:
 			_hover.text = "Bogarite crystal, %d of %d power, regrows %s a minute" % [_bogarite.power_of(c.id), c.power, c.regrow]
+			if _bogarite.towers.has(c.id):
+				var tower := _bogarite.tower_rules(c.id)
+				_hover.text += ". %s of nation %d, gathers %s a minute" % [tower.name, _bogarite.towers[c.id].player + 1, tower.gather]
 			return
 	if key.x == WGRender.View.UNDERGROUND:
 		var cave := world.underground[key.y]

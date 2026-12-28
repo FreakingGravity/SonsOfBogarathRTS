@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0 - 2026-12-28
+
+- **Extraction towers** stand over the crystals and draw power by themselves. Four tiers: Basic, Refined,
+  Arcane and Grand. Better ones draw faster and make the crystal grow back faster.
+- **Workshops** beside every home shrine: a refinery that fills with power and boils it down, an orb
+  assembly where a claw sets down an orb and fills it, and a storage for the finished spheres.
+- New buttons **Build tower** and **Upgrade tower**. **Distill sphere** now shows the sphere being made.
+- **Let nations work** builds and upgrades towers too. The first draw comes a little earlier, after about
+  15 minutes of game time instead of 21.
+- Towers are saved with the world. Tier numbers are in `30_bogarite.json`. What they cost is up to the game.
+
 ## 0.10.0 - 2026-12-28
 
 - **Cutscenes for the world deck.** After the cards are read, the camera flies to each one and it happens

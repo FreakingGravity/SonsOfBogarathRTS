@@ -602,9 +602,9 @@ func bogarite() -> void:
 	var tables := WGTables.load_default()
 	var rules := tables.bogarite
 	var broken := WGTables.load_default()
-	broken.add_data({"bogarite": {"wild": {"power": "much"}, "sphere_power": 0}})
+	broken.add_data({"bogarite": {"wild": {"power": "much"}, "sphere_power": 0, "towers": [{"name": "Hut", "gather": 5}]}})
 	broken.validate()
-	ok(broken.errors.size() == 2 and broken.bogarite.wild.count == rules.wild.count, "mistakes in the numbers are reported (%d)" % broken.errors.size())
+	ok(broken.errors.size() == 3 and broken.bogarite.wild.count == rules.wild.count, "mistakes in the numbers are reported (%d)" % broken.errors.size())
 	var least := 1.0
 	for s in [1, 3, 6]:
 		for changes: Dictionary in [{}, {"sea_player_count": 0, "underground_layers": 0}, {"player_count": 9, "sea_player_count": 9}, {"size": 256, "player_count": 2, "sea_player_count": 1}]:
@@ -615,6 +615,10 @@ func bogarite() -> void:
 				var at: Vector2i = w.shrines[st.player].pos
 				var grid := w.sea_passable if st.home == "sea" else w.passable
 				ok(grid[w.index(at)] == 1 and Vector2(at - st.pos).length() * w.cell_meters() < 260.0, name + ": it stands in the home base")
+				for spot in WGBogarite.workshop_spots(w, w.shrines[st.player]):
+					var cell := Vector2i(spot.floor())
+					ok(Rect2i(0, 0, w.size, w.size).has_point(cell) and w.cliff[w.index(cell)] == 0
+							and (w.water[w.index(cell)] == 0) == (st.home != "sea"), name + ": the workshop of nation %d has good ground" % st.player)
 				var mine := w.crystals.filter(func(c): return c.near == st.player)
 				ok(mine.filter(func(c): return c.kind == "home").size() == rules.home.count, name + ": home crystals")
 				ok(mine.all(func(c): return grid[w.index(c.pos)] == 1), name + ": in its own environment")
@@ -658,6 +662,30 @@ func bogarite() -> void:
 	ok(draws == [0], "the deck rests")
 	b.pass_time(5.0)
 	ok(draws == [0, 1] and b.nations[1].shrine == 0, "then the next shrine draws")
+	# Towers.
+	var t := WGBogarite.new(w, tables)
+	var site := t.next_site(2)
+	ok(w.crystals[site].near == 2 and t.build_tower(2, site) and not t.build_tower(3, site) and not t.untouched(), "one tower on a crystal")
+	t.pass_time(60.0)
+	ok(is_equal_approx(t.nations[2].power, rules.towers[0].gather) and t.nations[3].power == 0.0, "a tower gathers for its nation")
+	for i in rules.towers.size() - 1:
+		ok(t.next_upgrade(2) == site and t.upgrade_tower(site), "it gets better")
+	ok(not t.upgrade_tower(site) and t.next_upgrade(2) == -1 and t.tower_rules(site).name == rules.towers[-1].name, "up to the last tier")
+	t.gather(2, site, 1e9)
+	var before: float = t.nations[2].power
+	t.pass_time(60.0)
+	ok(is_equal_approx(t.nations[2].power - before, w.crystals[site].regrow * rules.towers[-1].regrow), "an empty crystal gives what grows back")
+	while t.next_site(2) >= 0:
+		t.build_tower(2, t.next_site(2))
+	ok(w.crystals.all(func(c): return (c.near == 2) == t.towers.has(c.id)), "a tower for every crystal of the nation")
+	ok(str(WGBogarite.from_dict(t.to_dict(), w, tables).to_dict()) == str(t.to_dict()), "towers save")
+	var plain := b.to_dict()
+	plain.erase("towers")
+	for n in plain.nations:
+		n.erase("made")
+	ok(WGBogarite.from_dict(plain, w, tables).nations[0].made == 0, "a score from before the towers loads")
+	t.remove_tower(site)
+	ok(t.next_site(2) == site, "a lost tower frees its crystal")
 	# Files, and worlds from before there was bogarite.
 	var path := "user://test_bogarite.bgw"
 	w.bogarite = b.to_dict()

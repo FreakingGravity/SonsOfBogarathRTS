@@ -155,6 +155,17 @@ func _check_bogarite() -> void:
 			continue
 		for key in ["count", "power", "regrow"]:
 			_check_number(bogarite[kind], key, "Bogarite, " + kind, 0.0)
+	if not bogarite.get("towers") is Array or bogarite.towers.is_empty():
+		errors.append("Bogarite: towers must be a list")
+	else:
+		for t in bogarite.towers:
+			if not t is Dictionary:
+				errors.append("Bogarite: every tower must be an object")
+				continue
+			if not t.get("name") is String:
+				errors.append("Bogarite: every tower needs a name")
+			for key in ["gather", "regrow"]:
+				_check_number(t, key, "Bogarite, tower " + str(t.get("name", "")), 0.0)
 	var home: Variant = bogarite.get("home")
 	if home is Dictionary and not (home.get("distances") is Array and not home.distances.is_empty()
 			and home.distances.all(func(d): return (d is float or d is int) and d > 0)):

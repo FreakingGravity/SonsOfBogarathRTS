@@ -55,7 +55,8 @@ void vertex() {
 			facing.xz = mat2(vec2(c, n), vec2(-n, c)) * facing.xz;
 			from_root.y += foot.r * height_scale;
 		}
-		VERTEX = vec3(origin.x, 0.0, origin.z) + from_root;
+		// Scenery has height 0 here. Moving parts of buildings are lifted by it.
+		VERTEX = origin + from_root;
 	}
 	if (is_shadow > 0.5) {
 		// Shadows lie on the ground, whatever its slope.

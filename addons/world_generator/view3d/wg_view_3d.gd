@@ -214,11 +214,16 @@ func show_all(at_once := false) -> void:
 	wake()
 
 
-func look_at_cell(cell: Vector2, distance: float, at_once := false) -> void:
+## Flies to a cell. Give a yaw to look from there, or INF to keep the direction.
+func look_at_cell(cell: Vector2, distance: float, at_once := false, yaw := INF) -> void:
 	var p := terrain.to_world(cell)
 	_focus_to = Vector2(p.x, p.z)
 	_distance_to = clampf(distance, NEAREST, _farthest())
 	_pitch_to = minf(_pitch_to, 0.75)
+	if yaw != INF:
+		_yaw = _yaw_to + angle_difference(_yaw_to, _yaw)
+		_yaw_to = _yaw + angle_difference(_yaw, yaw)
+		_pitch_to = minf(_pitch_to, 0.4)
 	if at_once:
 		_jump()
 	wake()
@@ -285,6 +290,7 @@ func _aims_through() -> bool:
 
 
 func _process(delta: float) -> void:
+	landmarks.clock += minf(delta, 0.1)
 	if terrain.relief == null or not is_visible_in_tree():
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		set_process(false)
@@ -338,6 +344,8 @@ func _finish_frame(moving: bool) -> void:
 	if changed or landmarks.dirty:
 		landmarks.refresh(sketch)
 		changed = true
+	elif landmarks.working:
+		landmarks.refresh(sketch)
 	_still = 0 if changed or moving or landmarks.moving else _still + 1
 	# A few spare frames let the last change reach the screen.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS

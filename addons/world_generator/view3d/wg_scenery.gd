@@ -12,7 +12,7 @@ const ACROSS := 10
 ## Small growth close to the camera: tile width and how far it reaches, in metres.
 const NEAR_TILE := 64.0
 const NEAR_REACH := 230.0
-## Plants keep this far from crystals and shrines, in metres.
+## Plants keep this far from crystals, shrines and workshops, in metres.
 const CLEARING := 30.0
 ## Time per frame for filling new patches.
 const BUDGET_USEC := 4000
@@ -232,6 +232,14 @@ func _fill(key: Vector4i) -> Dictionary:
 		var spot := (Vector2(c.pos) + Vector2(0.5, 0.5)) / n * side
 		if c.get("layer", -1) == layer and room.has_point(spot):
 			clearings.append(spot)
+	if layer < 0:
+		for s in world.shrines:
+			if not room.grow(WGBogarite.WORKSHOP_METERS.max()).has_point((Vector2(s.pos) + Vector2(0.5, 0.5)) / n * side):
+				continue
+			for cell in WGBogarite.workshop_spots(world, s):
+				var spot := cell / n * side
+				if room.has_point(spot):
+					clearings.append(spot)
 	for i in ACROSS * ACROSS:
 		var c := Vector2i(key.y * ACROSS + i % ACROSS, key.z * ACROSS + i / ACROSS)
 		var id := c
