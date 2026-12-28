@@ -1,0 +1,84 @@
+shader_type spatial;
+// Trees, rocks, the car and their pencil shadows.
+render_mode unshaded, world_vertex_coords, cull_disabled, fog_disabled;
+
+#include "sketch.gdshaderinc"
+
+uniform sampler2D shape_map : filter_linear, repeat_disable;
+uniform sampler2D light_map : filter_linear_mipmap, repeat_disable;
+uniform float world_size = 16384.0;
+uniform float cells = 1024.0;
+uniform float height_scale = 2.0;
+uniform vec3 eye;
+uniform vec3 haze : source_color = vec3(0.72, 0.78, 0.76);
+// True for scenery, which stands on the ground by itself. The car sets its own height.
+uniform bool planted = true;
+uniform float gloss = 0.0;
+
+const float SPLIT = 2.5;
+
+varying vec3 at;
+varying vec3 facing;
+varying flat float is_shadow;
+varying flat vec2 root;
+
+void vertex() {
+	vec3 origin = MODEL_MATRIX[3].xyz;
+	vec3 from_root = VERTEX - origin;
+	is_shadow = 1.0 - COLOR.a;
+	facing = NORMAL;
+	root = origin.xz;
+	if (planted) {
+		float d = length(vec3(origin.x - eye.x, eye.y, origin.z - eye.z));
+		float s = INSTANCE_CUSTOM.x;
+		// Three in four shrink away and the fourth takes their place before the patch below changes size.
+		float grow = s > 0.0
+				? mix(1.0, INSTANCE_CUSTOM.y * 2.0, smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * INSTANCE_CUSTOM.w)
+				: 1.0 - smoothstep(-s * 0.6, -s, d);
+		from_root *= grow;
+		if (is_shadow < 0.5) {
+			float c = cos(INSTANCE_CUSTOM.z);
+			float n = sin(INSTANCE_CUSTOM.z);
+			from_root.xz = mat2(vec2(c, n), vec2(-n, c)) * from_root.xz;
+			facing.xz = mat2(vec2(c, n), vec2(-n, c)) * facing.xz;
+			from_root.y += smooth_shape(shape_map, origin.xz / world_size + 0.5, cells).r * height_scale;
+		}
+		VERTEX = vec3(origin.x, 0.0, origin.z) + from_root;
+	}
+	if (is_shadow > 0.5) {
+		// Shadows lie on the ground, whatever its slope.
+		vec2 shape = smooth_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
+		VERTEX.y = (shape.r + max(shape.g, 0.0)) * height_scale + 0.25 + length(VERTEX.xz - CAMERA_POSITION_WORLD.xz) * 0.004;
+	}
+	at = VERTEX;
+}
+
+void fragment() {
+	if (is_shadow > 0.5) {
+		if (stroke(FRAGCOORD.xy, 0.0) > 0.62) {
+			discard;
+		}
+		ALBEDO = colour_out(vec3(0.045, 0.034, 0.036), OUTPUT_IS_SRGB);
+	} else {
+		vec3 n = normalize(facing);
+		vec3 sun = normalize(vec3(-1.0, 1.25, -1.0));
+		vec3 paint = pow(COLOR.rgb, vec3(2.2));
+		vec3 look = normalize(CAMERA_POSITION_WORLD - at);
+		float lit = dot(n, sun) * 0.5 + 0.5;
+		lit = lit * lit * 1.05 + 0.06;
+		if (planted) {
+			// Dabs of light and dark, like leaves and rough stone.
+			vec3 dab = floor((at - vec3(root.x, 0.0, root.y)) / max(length(dFdx(at)) * 2.0, 0.6));
+			lit += (fract(sin(dot(dab, vec3(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * 0.26;
+			lit *= 1.0 - texture(light_map, root / world_size + 0.5).b * 0.5;
+		}
+		vec3 shade = sketch_shade(lit, FRAGCOORD.xy, 0.0);
+		vec3 result = paint * shade;
+		float shine = pow(max(dot(n, normalize(sun + look)), 0.0), 40.0);
+		result += gloss * vec3(0.9, 0.82, 0.62) * step(0.35, shine);
+		float far = length(at - CAMERA_POSITION_WORLD);
+		float reach = max(world_size * 0.55, eye.y * 3.2);
+		result = mix(result, colour_in(haze, OUTPUT_IS_SRGB), (1.0 - exp(-pow(far / reach, 2.0))) * 0.42);
+		ALBEDO = colour_out(result, OUTPUT_IS_SRGB);
+	}
+}

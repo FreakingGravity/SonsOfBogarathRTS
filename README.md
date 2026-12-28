@@ -11,6 +11,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    Double-click a spot to go there, and hover to read it.
 4. The menu at the top left switches between the surface, height, routes and each underground layer.
    Turn **Water** off to see the seafloor, or **3D** off for the flat map.
+5. **Look** switches between the hand-drawn Sons of Bogarath style and a plain one. **Pixels** sets
+   how many art pixels fit across the view.
+6. **Drive** puts a car where you are looking. WASD drives, Shift boosts, Space brakes, dragging looks
+   around, the wheel moves the camera and Esc gets out.
 
 Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
 `addons/world_generator` there and enable it in Project Settings > Plugins.
@@ -39,6 +43,9 @@ changes one number on another, and retires a third:
 - `temperature` and `moisture` run from 0 to 1. Leave them out to allow any climate.
 - `layers` limits an underground biome, for example `[1, 9]` for the second layer and deeper.
 - `resources` is a second roll table: resource id and weight, with `none` for an empty spot.
+- `props` is what the 3D view draws there, as a share of the ground from 0 to 1. Choose from
+  `conifer`, `broadleaf`, `jungle`, `acacia`, `dead_tree`, `cactus`, `rock`, `spire`, `mushroom`,
+  `kelp`, `coral` and `tuft` (grass, close up only). It is scenery and does not affect the world.
 - New resources go in a `"resources"` list with `id`, `name`, `color`, `amount`, `value` and
   `starter` (how many each nation gets near its start). Set `home` to `land` or `sea` to give the
   starter nodes only to those nations. Keep the two kits worth the same.
@@ -67,6 +74,9 @@ terrain.relief = WGRelief.build(world, -1)  # -1 is the surface, 0 and up are ca
 func _process(_delta):
 	terrain.refresh()
 ```
+
+`WGView3D` is the whole viewer with camera, look, scenery and car. Set `sketch` for the drawn look and
+`scenery.world` for the plants.
 
 Each start and entrance has a `home` of `land` or `sea`. `passable` marks usable land and
 `sea_passable` marks usable seafloor. In each `underground` layer, `open` marks cavern and `flooded`

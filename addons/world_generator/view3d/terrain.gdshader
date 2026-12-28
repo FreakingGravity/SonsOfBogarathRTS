@@ -3,6 +3,8 @@ shader_type spatial;
 // cliff edges. That looks the same in every renderer and costs very little.
 render_mode unshaded, world_vertex_coords, fog_disabled;
 
+#include "sketch.gdshaderinc"
+
 uniform sampler2D shape_map : filter_linear, repeat_disable;
 uniform sampler2D light_map : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D color_map : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -11,6 +13,8 @@ uniform sampler2D brush : filter_linear_mipmap, repeat_enable;
 uniform bool use_overlay = false;
 uniform bool show_water = true;
 uniform bool underground = false;
+// The Sons of Bogarath look: hard pencil steps, warm light and stronger ink.
+uniform bool sketch = false;
 uniform float world_size = 16384.0;
 uniform float cells = 1024.0;
 uniform float height_scale = 2.0;
@@ -25,23 +29,6 @@ const float SPLIT = 2.5;
 
 varying vec3 at;
 
-// Smooth (cubic) read of the height texture, so slopes do not show the grid.
-vec2 shape_smooth(vec2 uv) {
-	vec2 p = uv * cells - 0.5;
-	vec2 f = fract(p);
-	p -= f;
-	vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
-	vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-	vec2 w3 = f * f * f / 6.0;
-	vec2 w2 = 1.0 - w0 - w1 - w3;
-	vec2 g0 = w0 + w1;
-	vec2 g1 = w2 + w3;
-	vec2 a = (p + w1 / g0 - 0.5) / cells;
-	vec2 b = (p + w3 / g1 + 1.5) / cells;
-	return (textureLod(shape_map, a, 0.0).rg * g0.x + textureLod(shape_map, vec2(b.x, a.y), 0.0).rg * g1.x) * g0.y
-			+ (textureLod(shape_map, vec2(a.x, b.y), 0.0).rg * g0.x + textureLod(shape_map, b, 0.0).rg * g1.x) * g1.y;
-}
-
 void vertex() {
 	float s = INSTANCE_CUSTOM.x;
 	vec2 corner = MODEL_MATRIX[3].xz;
@@ -51,30 +38,10 @@ void vertex() {
 	float fade = smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * INSTANCE_CUSTOM.y;
 	grid -= mod(grid, 2.0) * fade;
 	VERTEX.xz = corner + grid / PATCH * s;
-	vec2 shape = shape_smooth(VERTEX.xz / world_size + 0.5);
+	vec2 shape = smooth_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
 	VERTEX.y = (shape.r + (show_water ? max(shape.g, 0.0) : 0.0)) * height_scale;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	at = VERTEX;
-}
-
-// Slanted pencil strokes whose spacing follows the size of a pixel, blended between two sizes.
-float hatch(vec2 p, float pixel, float wobble) {
-	float size = log2(max(pixel * 7.0, 0.5));
-	float whole = floor(size);
-	float line = (p.x + p.y * 0.8) + wobble * exp2(whole) * 1.4;
-	float a = abs(fract(line / exp2(whole)) - 0.5) * 2.0;
-	float b = abs(fract(line / exp2(whole + 1.0)) - 0.5) * 2.0;
-	return mix(a, b, size - whole);
-}
-
-// The Compatibility renderer hands over colours as stored and shows them as written, so convert
-// both ways here. The other renderers do it themselves.
-vec3 colour_in(vec3 c, bool stored) {
-	return stored ? pow(c, vec3(2.2)) : c;
-}
-
-vec3 colour_out(vec3 c, bool stored) {
-	return stored ? pow(c, vec3(1.0 / 2.2)) : c;
 }
 
 void fragment() {
@@ -131,6 +98,14 @@ void fragment() {
 	tone = (base + smoothstep(0.3, 0.7, tone - base)) / 5.0;
 	vec3 shade = mix(vec3(0.22, 0.19, 0.25), vec3(1.08, 1.03, 0.93), clamp(tone * 1.3, 0.0, 1.0));
 
+	if (sketch) {
+		// Muted a little, and warmer, like paint over a pencil drawing.
+		paint = mix(vec3(dot(paint, vec3(0.3, 0.55, 0.15))), paint, 0.88) * vec3(1.10, 1.0, 0.84);
+		shade = sketch_shade(lit * 1.12 + (mid.g - 0.5) * 0.12 * closer + (near.g - 0.5) * 0.16 * close, FRAGCOORD.xy, mid.r * 0.6);
+		// Open water stays plain, and matches the sea beyond the map.
+		shade = mix(shade, vec3(1.0, 0.90, 0.72) * (1.0 - shadow * 0.35), wet);
+	}
+
 	if (use_overlay) {
 		paint = colour_in(texture(overlay, uv).rgb, OUTPUT_IS_SRGB);
 		wet = 0.0;
@@ -140,7 +115,8 @@ void fragment() {
 	if (wet > 0.0) {
 		float deep = 1.0 - exp(-max(shape.g, 0.0) / 34.0);
 		vec3 water = mix(vec3(0.13, 0.42, 0.47), vec3(0.030, 0.125, 0.215), deep);
-		water *= 0.93 + (soft.r - 0.5) * 0.3 + (mid.g - 0.5) * 0.16 * closer;
+		float ripple = sketch ? closer : 1.0;
+		water *= mix(1.0, 0.93, ripple) + (soft.r - 0.5) * 0.3 * ripple + (mid.g - 0.5) * 0.16 * closer;
 		// The bed shows through where it is shallow.
 		water = mix(paint * vec3(0.55, 0.8, 0.85), water, clamp(0.42 + deep * 0.75, 0.0, 1.0));
 		float glint = smoothstep(0.66, 0.74, near.g * 0.6 + mid.r * 0.45) * close;
@@ -154,9 +130,10 @@ void fragment() {
 	if (!use_overlay) {
 		// Ink along the edge where a slope turns into a cliff.
 		float edge = smoothstep(0.55, 0.8, steep) * (1.0 - smoothstep(0.95, 1.35, steep));
+		edge *= sketch ? 1.35 : 1.0;
 		result = mix(result, colour_in(ink, OUTPUT_IS_SRGB) * 0.45, edge * 0.5 * (1.0 - wet));
 	}
 	vec3 air = colour_in(underground ? cave_haze : haze, OUTPUT_IS_SRGB);
 	float reach = max(world_size * 0.55, eye.y * 3.2);
-	ALBEDO = colour_out(mix(result, air, (1.0 - exp(-pow(far / reach, 2.0))) * 0.5), OUTPUT_IS_SRGB);
+	ALBEDO = colour_out(mix(result, air, (1.0 - exp(-pow(far / reach, 2.0))) * (sketch ? 0.42 : 0.5)), OUTPUT_IS_SRGB);
 }

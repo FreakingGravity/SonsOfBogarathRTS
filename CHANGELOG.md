@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 - 2026-12-28
+
+- New default look, **Sons of Bogarath**: pixel filter, ink outlines, pencil hatching and warm late light.
+  The 0.4.0 look is still there as **Look: Plain**.
+- **Pixels** slider for the size of the art pixels. The default is 370 across.
+- Low-poly trees, rocks, cave mushrooms and sea growth in the new look, set per biome with `props`.
+- **Drive** a roadster over the surface or through the caves, in eight colours.
+
 ## 0.4.0 - 2026-12-28
 
 - 3D view of the surface, the seafloor and every cave layer, from the whole map down to the ground.

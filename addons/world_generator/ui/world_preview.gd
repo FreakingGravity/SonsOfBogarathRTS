@@ -10,6 +10,8 @@ const SEA_RING := Color("#5fe0ff")
 const INK := Color("#151715")
 const TEXT := Color("#d8dcd0")
 const MUTED := Color("#8f978a")
+const HELP_FLY := "Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: fly"
+const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake    Drag: look around    Esc: leave the car"
 
 var world: WGWorld
 
@@ -22,8 +24,11 @@ var _fields_size: OptionButton
 var _map: Control
 var _space: WGView3D
 var _in_3d: CheckButton
-var _tools_3d: HBoxContainer
+var _tools_3d: HFlowContainer
 var _legend: Label
+var _help: Label
+var _pixels_row: HBoxContainer
+var _drive: Button
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -175,6 +180,7 @@ func _refresh_view() -> void:
 		return
 	var layer := _layer()
 	if _reliefs.has(layer):
+		_space.scenery.world = world
 		_space.show_relief(_reliefs[layer])
 		var key := _view_key()
 		_space.terrain.set_overlay(_images[key] if key.x in [WGRender.View.HEIGHT, WGRender.View.ROUTES] else null)
@@ -221,10 +227,22 @@ func _draw_markers_3d(canvas: Control) -> void:
 	if world == null or _space.terrain.relief == null:
 		return
 	# Far away the dots would hide the map, so they shrink with it.
+	if _space.driving:
+		# Only the way to the next places, not a screen full of dots.
+		_draw_speed(canvas)
+		return
 	var near := _space.distance() / world.config.world_meters
 	_draw_markers(canvas, clampf(2.0 / sqrt(maxf(near, 0.05)), 2.0, 6.0), _space.to_screen)
-	var text := "%s triangles in one draw call" % String.num_int64(_space.triangles()).insert(maxi(str(_space.triangles()).length() - 3, 1), ",")
+	var text := "%s terrain triangles" % String.num_int64(_space.triangles()).insert(maxi(str(_space.triangles()).length() - 3, 1), ",")
 	canvas.draw_string(get_theme_default_font(), Vector2(10, canvas.size.y - 10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(TEXT, 0.6))
+
+
+func _draw_speed(canvas: Control) -> void:
+	var text := "%d km/h" % absf(_space.car.speed * 1.6)
+	var font := get_theme_default_font()
+	var at := Vector2(16, canvas.size.y - 18)
+	canvas.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, 8, INK)
+	canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, TEXT)
 
 
 ## Draws every marker of the current layer. place turns a cell into a screen position, or INF.
@@ -438,9 +456,10 @@ func _build_ui() -> void:
 	_legend.custom_minimum_size.x = 200
 	_legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	top.add_child(_legend)
-	_tools_3d = HBoxContainer.new()
+	_tools_3d = HFlowContainer.new()
 	_tools_3d.size_flags_horizontal = SIZE_EXPAND_FILL
-	_tools_3d.add_theme_constant_override("separation", 12)
+	_tools_3d.add_theme_constant_override("h_separation", 12)
+	_tools_3d.custom_minimum_size.x = 300
 	top.add_child(_tools_3d)
 	var water := CheckBox.new()
 	water.text = "Water"
@@ -461,7 +480,38 @@ func _build_ui() -> void:
 	whole.text = "Whole map"
 	whole.pressed.connect(func(): _space.show_all())
 	_tools_3d.add_child(whole)
-	var help := _label("Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: fly", MUTED, false)
+	var look := OptionButton.new()
+	for title in ["Look: Sons of Bogarath", "Look: Plain"]:
+		look.add_item(title)
+	look.item_selected.connect(func(i: int): _space.sketch = i == 0; _pixels_row.visible = i == 0)
+	_tools_3d.add_child(look)
+	_pixels_row = HBoxContainer.new()
+	_tools_3d.add_child(_pixels_row)
+	_pixels_row.add_child(_label("Pixels", MUTED, false))
+	var pixels := HSlider.new()
+	pixels.min_value = 160
+	pixels.max_value = 900
+	pixels.step = 10
+	pixels.value = WGView3D.ART_PIXELS
+	pixels.custom_minimum_size.x = 90
+	pixels.size_flags_vertical = SIZE_SHRINK_CENTER
+	_pixels_row.add_child(pixels)
+	var count := _label(str(WGView3D.ART_PIXELS), TEXT, false)
+	count.custom_minimum_size.x = 32
+	_pixels_row.add_child(count)
+	pixels.value_changed.connect(func(v: float): _space.art_pixels = int(v); count.text = str(int(v)))
+	_drive = Button.new()
+	_drive.text = "Drive"
+	_drive.toggle_mode = true
+	_drive.toggled.connect(_on_drive)
+	_tools_3d.add_child(_drive)
+	var paint := OptionButton.new()
+	for title: String in WGCar.COLORS:
+		paint.add_icon_item(_swatch(WGCar.COLORS[title]), title)
+	paint.item_selected.connect(func(i: int): _space.car.paint(WGCar.COLORS.values()[i]); _space.wake(); _space.overlay.grab_focus())
+	_tools_3d.add_child(paint)
+	var help := _label(HELP_FLY, MUTED, false)
+	_help = help
 	help.size_flags_horizontal = SIZE_EXPAND_FILL
 	help.custom_minimum_size.x = 120
 	help.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -475,7 +525,9 @@ func _build_ui() -> void:
 	right.add_child(_map)
 	_space = WGView3D.new()
 	_space.size_flags_vertical = SIZE_EXPAND_FILL
+	_space.sketch = true
 	_space.draw_markers.connect(_draw_markers_3d)
+	_space.driving_changed.connect(func(on: bool): _drive.set_pressed_no_signal(on); _help.text = HELP_DRIVE if on else HELP_FLY)
 	_space.hovered.connect(func(cell: Vector2i): if world and _relief_thread == null: _describe(cell))
 	right.add_child(_space)
 	_map.visible = false
@@ -488,6 +540,20 @@ func _build_ui() -> void:
 	_dialog.add_filter("*.bgw", "Generated world")
 	_dialog.file_selected.connect(_on_file)
 	add_child(_dialog)
+
+
+func _on_drive(on: bool) -> void:
+	if on and world and _relief_thread == null:
+		_space.start_driving(world)
+	else:
+		_space.stop_driving()
+	_drive.set_pressed_no_signal(_space.driving)
+
+
+func _swatch(color: Color) -> ImageTexture:
+	var picture := Image.create_empty(14, 14, false, Image.FORMAT_RGB8)
+	picture.fill(color)
+	return ImageTexture.create_from_image(picture)
 
 
 func _label(text: String, color := MUTED, wrap := true) -> Label:

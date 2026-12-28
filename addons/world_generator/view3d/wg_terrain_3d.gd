@@ -27,6 +27,22 @@ var show_water := true:
 		_moved = true
 var relief: WGRelief: set = _set_relief
 var patch_count := 0
+## The patches in view, as (level, column, row).
+var patches: Array[Vector3i] = []
+## The Sons of Bogarath look: pencil shading, warm light and stronger ink.
+var sketch := false:
+	set(v):
+		sketch = v
+		_material.set_shader_parameter("sketch", v)
+		_far_sea.material_override.set_shader_parameter("sketch", v)
+		_moved = true
+## Colour of the far distance on the surface.
+var haze := Color("#b8c7c2"):
+	set(v):
+		haze = v
+		_material.set_shader_parameter("haze", v)
+		_far_sea.material_override.set_shader_parameter("haze", v)
+		_moved = true
 
 var _material := ShaderMaterial.new()
 var _far_sea := MeshInstance3D.new()
@@ -95,6 +111,23 @@ func surface_height(at: Vector2) -> float:
 	return (relief.top_at(c.x, c.y) if show_water else relief.ground_at(c.x, c.y)) * height_scale
 
 
+## The same height as the drawn ground, which is smoother than surface_height. For things that
+## stand or drive on it.
+func smooth_height(at: Vector2) -> float:
+	var c := (at / relief.world_meters + Vector2(0.5, 0.5)) * relief.size
+	return relief.smooth_top_at(c.x, c.y, show_water) * height_scale
+
+
+## The camera's place along the map, with its height above the ground in y.
+func eye() -> Vector3:
+	return _eye
+
+
+## A setting of the terrain shader, for other things drawn on the same ground.
+func shared(key: String) -> Variant:
+	return _material.get_shader_parameter(key)
+
+
 ## Where a ray first meets the terrain, or Vector3.INF if it misses the map.
 func pick(from: Vector3, way: Vector3) -> Vector3:
 	var half := relief.world_meters * 0.5
@@ -150,6 +183,7 @@ func refresh() -> bool:
 	_eye = Vector3(under.x, maxf(view.origin.y - ground, 0.0), under.y)
 	_rows.clear()
 	patch_count = 0
+	patches.clear()
 	_visit(LEVELS - 1, 0, 0)
 	if multimesh.instance_count < patch_count:
 		multimesh.instance_count = patch_count + 64
@@ -182,6 +216,7 @@ func _visit(level: int, tx: int, ty: int) -> void:
 			_visit(level - 1, tx * 2 + (i & 1), ty * 2 + (i >> 1))
 		return
 	patch_count += 1
+	patches.append(Vector3i(level, tx, ty))
 	_rows.append_array([s, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, s, z,
 		s, 0.0 if level == LEVELS - 1 else 1.0, 0.0, 0.0])
 

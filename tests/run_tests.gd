@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -219,6 +219,105 @@ func view3d() -> void:
 	key.pressed = false
 	view.overlay.gui_input.emit(key)
 	ok(view.looking_at().x > before.x and view._keys.is_empty(), "D flies right and stops on release")
+	view.queue_free()
+	await process_frame
+
+
+## The Sons of Bogarath look, its scenery and the car.
+func look() -> void:
+	var w := build({"world_seed": 5})
+	var before := digest(w)
+	var view := WGView3D.new()
+	view.size = Vector2(1480, 800)
+	root.add_child(view)
+	await process_frame
+	view.sketch = true
+	ok(view._holder.stretch_shrink == 4, "370 art pixels on a 1480 pixel wide view are 4 pixels each")
+	for b in w.biomes:
+		for id in b.get("props", {}):
+			ok(id in WGScenery.KINDS, "%s has a known prop (%s)" % [b.id, id])
+	for layer in range(-1, w.underground.size()):
+		view.scenery.world = w
+		view.show_relief(WGRelief.build(w, layer))
+		var wrong := 0
+		var seen := 0
+		for shot in 10:
+			view.look_at_cell(Vector2(WGHash.unit(19, shot), WGHash.unit(20, shot)) * w.size, pow(10.0, 1.8 + shot * 0.25), true)
+			view._place_camera()
+			view.terrain.refresh()
+			while view.scenery.refresh():
+				pass
+			seen += view.scenery.count
+		for key in view.scenery._patches:
+			var patch: Dictionary = view.scenery._patches[key]
+			for k in patch:
+				for i in range(0, patch[k].size(), 20):
+					var c := Vector2i(view.terrain.to_cell(Vector3(patch[k][i + 3], 0, patch[k][i + 11])))
+					var j := w.index(c.clampi(0, w.size - 1))
+					if (w.water[j] != 0 or w.cliff[j]) if layer < 0 else (w.underground[layer].open[j] == 0 or w.underground[layer].flooded[j] == 1):
+						wrong += 1
+		print("layer %d: %d plants over ten views" % [layer, seen])
+		ok(seen > 200 and wrong == 0, "layer %d: plants stand on open ground (%d wrong)" % [layer, wrong])
+		# Where a patch gives way to the next size, one plant in four must carry on in the same place.
+		var lost := 0
+		for i in 60:
+			var big := Vector4i(2, WGHash.combine(30, i) & 15, WGHash.combine(31, i) & 15, 0)
+			var places := {}
+			for q in 4:
+				var part := view.scenery._fill(Vector4i(1, big.y * 2 + (q & 1), big.z * 2 + (q >> 1), 0))
+				for k in part:
+					for n in range(0, part[k].size(), 20):
+						if part[k][n + 17] > 0.5:
+							places[Vector3(k, part[k][n + 3], part[k][n + 11])] = true
+			var whole := view.scenery._fill(big)
+			for k in whole:
+				for n in range(0, whole[k].size(), 20):
+					if not places.erase(Vector3(k, whole[k][n + 3], whole[k][n + 11])):
+						lost += 1
+			lost += places.size()
+		ok(lost == 0, "layer %d: plants stay in place when patches change size (%d moved)" % [layer, lost])
+		# Drive about at random, always at full throttle.
+		view.start_driving(w)
+		ok(view.driving and view.car.visible, "layer %d: the car starts" % layer)
+		var from := view.car.position
+		var sunk := 0
+		var broken := 0
+		var fastest := 0.0
+		var flown := 0
+		for i in 6000:
+			view.car.drive(0.0166, 1.0 if i % 700 < 560 else -1.0, sin(i * 0.013) * float(i % 900 > 500), i % 1500 > 700, i % 1100 > 1080)
+			var p := view.car.position
+			if p.y < view.terrain.smooth_height(Vector2(p.x, p.z)) - 0.01:
+				sunk += 1
+			if not p.is_finite() or not view.car.basis.is_finite() or absf(p.x) > 8192 or absf(p.z) > 8192 or view.car.basis.y.y < 0.1:
+				broken += 1
+			fastest = maxf(fastest, absf(view.car.speed))
+			flown += int(view.car.airborne)
+		print("layer %d: drove %.1f km away, top speed %.0f, airborne %d%%" % [layer, from.distance_to(view.car.position) / 1000.0, fastest, flown / 60])
+		ok(sunk == 0 and broken == 0, "layer %d: the car stays on its wheels (%d sunk, %d broken)" % [layer, sunk, broken])
+		ok(fastest > 60.0 and fastest < 320.0, "layer %d: the car gets going (%.0f)" % [layer, fastest])
+		view.car.speed = 0.0
+		for i in 400:
+			view._process(0.05)
+		ok(not view.is_processing(), "layer %d: the view rests when the car stands still" % layer)
+		view.stop_driving()
+		ok(not view.car.visible and view.looking_at().distance_to(view.terrain.to_cell(view.car.position)) < 1.0, "layer %d: leaving the car stays where it stopped" % layer)
+	# How long the processor needs per frame while racing across the map.
+	view.show_relief(WGRelief.build(w, -1))
+	view.start_driving(w)
+	view._keys[KEY_W] = true
+	view._keys[KEY_SHIFT] = true
+	var times := PackedInt32Array()
+	for i in 600:
+		var t := Time.get_ticks_usec()
+		view._process(0.0166)
+		times.append(Time.get_ticks_usec() - t)
+	times.sort()
+	print("frame work while driving: middle %.1f ms, slowest in twenty %.1f ms" % [times[300] / 1000.0, times[570] / 1000.0])
+	view.stop_driving()
+	view.sketch = false
+	ok(view._holder.stretch_shrink == 1 and not view.scenery.visible and not view._ink.visible, "the plain look is back as it was")
+	ok(digest(w) == before, "the view never changes the world")
 	view.queue_free()
 	await process_frame
 

@@ -6,16 +6,31 @@ extends Control
 signal hovered(cell: Vector2i)
 ## Emitted for the owner to draw markers on top. Use to_screen() to place them.
 signal draw_markers(canvas: Control)
+signal driving_changed(on: bool)
 
 const NEAREST := 45.0
+## Art pixels across the view in the Sons of Bogarath look.
+const ART_PIXELS := 370
 const FLY_KEYS := {KEY_W: Vector2(0, -1), KEY_UP: Vector2(0, -1), KEY_S: Vector2(0, 1), KEY_DOWN: Vector2(0, 1),
 	KEY_A: Vector2(-1, 0), KEY_LEFT: Vector2(-1, 0), KEY_D: Vector2(1, 0), KEY_RIGHT: Vector2(1, 0)}
 
 var terrain: WGTerrain3D
 var camera: Camera3D
 var overlay: Control
+var scenery: WGScenery
+var car: WGCar
+## Draws like an ink drawing seen through a pixel filter, with trees and rocks.
+var sketch := false: set = _set_sketch
+var art_pixels := ART_PIXELS:
+	set(v):
+		art_pixels = v
+		_fit_pixels()
+## True while the car is out. The camera follows it.
+var driving := false
 
+var _holder: SubViewportContainer
 var _viewport: SubViewport
+var _ink: MeshInstance3D
 var _sky_material: ShaderMaterial
 var _keys := {}
 var _still := 0
@@ -29,10 +44,15 @@ var _yaw_to := 0.0
 var _pitch := 0.95
 var _pitch_to := 0.95
 var _focus_height := 0.0
+var _chase := 34.0
+var _look_aside := 0.0
+var _look_up := 0.30
+var _chase_yaw := 0.0
 
 
 func _init() -> void:
 	var holder := SubViewportContainer.new()
+	_holder = holder
 	holder.stretch = true
 	holder.set_anchors_preset(PRESET_FULL_RECT)
 	holder.mouse_filter = MOUSE_FILTER_IGNORE
@@ -49,6 +69,27 @@ func _init() -> void:
 	camera.fov = 45.0
 	_viewport.add_child(camera)
 	terrain.camera = camera
+	scenery = WGScenery.new()
+	scenery.terrain = terrain
+	scenery.visible = false
+	_viewport.add_child(scenery)
+	car = WGCar.new()
+	car.terrain = terrain
+	car.visible = false
+	_viewport.add_child(car)
+	_ink = MeshInstance3D.new()
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(2, 2)
+	_ink.mesh = sheet
+	_ink.extra_cull_margin = 16384.0
+	var ink := ShaderMaterial.new()
+	ink.shader = preload("res://addons/world_generator/view3d/ink.gdshader")
+	ink.render_priority = 100
+	_ink.material_override = ink
+	_ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ink.position = Vector3(0, 0, -2)
+	_ink.visible = false
+	camera.add_child(_ink)
 	_sky_material = ShaderMaterial.new()
 	_sky_material.shader = preload("res://addons/world_generator/view3d/sky.gdshader")
 	var sky := Sky.new()
@@ -69,26 +110,92 @@ func _init() -> void:
 	overlay.draw.connect(func(): draw_markers.emit(overlay))
 	overlay.focus_exited.connect(func(): _keys.clear())
 	add_child(overlay)
-	resized.connect(wake)
+	resized.connect(_fit_pixels)
 	visibility_changed.connect(wake)
 
 
 ## Shows a layer. The camera stays where it is unless this is the first one.
 func show_relief(r: WGRelief) -> void:
 	var first := terrain.relief == null or terrain.relief.world_meters != r.world_meters
+	if driving and terrain.relief != r:
+		stop_driving()
 	terrain.relief = r
-	var dark := r.layer >= 0
-	_sky_material.set_shader_parameter("horizon", Color("#0f1112") if dark else Color("#b8c7c2"))
-	_sky_material.set_shader_parameter("top", Color("#08090a") if dark else Color("#5c859e"))
-	_sky_material.set_shader_parameter("below", Color("#08090a") if dark else Color("#2f6178"))
+	scenery.clear()
+	_color_air()
 	if first:
 		show_all(true)
+	wake()
+
+
+func _set_sketch(on: bool) -> void:
+	sketch = on
+	terrain.sketch = on
+	scenery.visible = on
+	_ink.visible = on
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_2X
+	_holder.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if on else CanvasItem.TEXTURE_FILTER_LINEAR
+	_color_air()
+	_fit_pixels()
+
+
+## Whole screen pixels per art pixel, so every art pixel has the same size.
+func _fit_pixels() -> void:
+	_holder.stretch_shrink = maxi(1, roundi(size.x / art_pixels)) if sketch else 1
+	wake()
+
+
+func _color_air() -> void:
+	if terrain.relief == null:
+		return
+	var dark := terrain.relief.layer >= 0
+	# Late afternoon for the drawn look, a clear day for the plain one.
+	terrain.haze = Color("#e6cf9f") if sketch else Color("#b8c7c2")
+	var air := [Color("#0f1112"), Color("#08090a"), Color("#08090a")] if dark \
+			else ([Color("#f8e2b2"), Color("#a9b792"), Color("#8f9a78")] if sketch else [Color("#b8c7c2"), Color("#5c859e"), Color("#2f6178")])
+	_sky_material.set_shader_parameter("horizon", air[0])
+	_sky_material.set_shader_parameter("top", air[1])
+	_sky_material.set_shader_parameter("below", air[2])
+
+
+## Puts the car on open ground near the middle of the view and follows it.
+func start_driving(world: WGWorld) -> void:
+	if terrain.relief == null or driving:
+		return
+	car.yaw = _yaw
+	car.park(_focus, world)
+	car.visible = true
+	driving = true
+	_chase_yaw = car.yaw
+	_look_aside = 0.0
+	_keys.clear()
+	overlay.grab_focus()
+	driving_changed.emit(true)
+	wake()
+
+
+func stop_driving() -> void:
+	if not driving:
+		return
+	driving = false
+	car.visible = false
+	_keys.clear()
+	_focus = Vector2(car.position.x, car.position.z)
+	_focus_to = _focus
+	_focus_height = car.position.y
+	_yaw = _chase_yaw + _look_aside
+	_yaw_to = _yaw
+	_distance = _chase
+	_distance_to = 600.0
+	_pitch = _look_up
+	_pitch_to = 0.6
+	driving_changed.emit(false)
 	wake()
 
 
 func show_all(at_once := false) -> void:
 	if terrain.relief == null:
 		return
+	stop_driving()
 	_focus_to = Vector2(0.0, terrain.relief.world_meters * 0.04)
 	_distance_to = _farthest()
 	_yaw_to = 0.0
@@ -121,7 +228,7 @@ func looking_at() -> Vector2:
 
 
 func distance() -> float:
-	return _distance
+	return _chase if driving else _distance
 
 
 ## Screen position of a cell, or Vector2.INF if it is out of view.
@@ -129,7 +236,7 @@ func to_screen(cell: Vector2) -> Vector2:
 	var p := terrain.to_world(cell)
 	if camera.is_position_behind(p):
 		return Vector2.INF
-	var s := camera.unproject_position(p)
+	var s := camera.unproject_position(p) * _holder.stretch_shrink
 	return s if Rect2(Vector2.ZERO, size).grow(24.0).has_point(s) else Vector2.INF
 
 
@@ -162,6 +269,10 @@ func _process(delta: float) -> void:
 		set_process(false)
 		return
 	delta = minf(delta, 0.1)
+	if driving:
+		_follow_car(delta)
+		_finish_frame(car.moving() or absf(angle_difference(_chase_yaw, car.yaw)) > 0.005)
+		return
 	var fly := Vector2.ZERO
 	for key in _keys:
 		if FLY_KEYS.has(key):
@@ -182,16 +293,46 @@ func _process(delta: float) -> void:
 	_pitch = lerpf(_pitch, _pitch_to, ease_by)
 	_focus_height = lerpf(_focus_height, terrain.surface_height(_focus), 1.0 - exp(-delta * 8.0))
 	_place_camera()
-	if terrain.refresh():
-		_still = 0
-	else:
-		_still += 1
+	_finish_frame(false)
+
+
+func _finish_frame(moving: bool) -> void:
+	var changed := terrain.refresh()
+	if sketch:
+		if changed:
+			scenery.follow_terrain()
+			_ink.material_override.set_shader_parameter("strength", lerpf(1.0, 0.6, smoothstep(2500.0, 14000.0, distance())))
+		changed = scenery.refresh() or changed
+	if driving:
+		scenery.follow_terrain(car.material)
+	_still = 0 if changed or moving else _still + 1
 	# A few spare frames let the last change reach the screen.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	overlay.queue_redraw()
 	if _still > 4 and _keys.is_empty():
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		set_process(false)
+
+
+func _follow_car(delta: float) -> void:
+	var gas := float(_keys.has(KEY_W) or _keys.has(KEY_UP)) - float(_keys.has(KEY_S) or _keys.has(KEY_DOWN))
+	var turn := float(_keys.has(KEY_D) or _keys.has(KEY_RIGHT)) - float(_keys.has(KEY_A) or _keys.has(KEY_LEFT))
+	# Small steps keep the wheels on the ground at any frame rate.
+	var steps := ceili(delta / 0.017)
+	for i in steps:
+		car.drive(delta / steps, gas, turn, _keys.has(KEY_SHIFT), _keys.has(KEY_SPACE))
+	if gas != 0.0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_look_aside = lerpf(_look_aside, 0.0, 1.0 - exp(-delta * 1.5))
+	_chase_yaw = lerp_angle(_chase_yaw, car.yaw, 1.0 - exp(-delta * 4.5))
+	var turned := _chase_yaw + _look_aside
+	var reach := _chase * (1.0 + absf(car.speed) / WGCar.BOOST_SPEED * 0.35)
+	var target := car.position + Vector3(0, 3.5, 0)
+	var eye := target + Vector3(sin(turned) * cos(_look_up), sin(_look_up), cos(turned) * cos(_look_up)) * reach
+	eye.y = maxf(eye.y, terrain.smooth_height(Vector2(eye.x, eye.z)) + 3.0)
+	camera.transform = Transform3D(Basis(), eye).looking_at(target, Vector3.UP)
+	camera.near = 1.0
+	camera.far = terrain.relief.world_meters * 8.0
+	_focus = Vector2(car.position.x, car.position.z)
 
 
 func _place_camera() -> void:
@@ -213,10 +354,13 @@ func _on_input(event: InputEvent) -> void:
 	if terrain.relief == null:
 		return
 	if event is InputEventKey:
-		if event.keycode == KEY_HOME:
+		if event.keycode == KEY_ESCAPE and driving:
+			if event.pressed:
+				stop_driving()
+		elif event.keycode == KEY_HOME:
 			if event.pressed:
 				show_all()
-		elif FLY_KEYS.has(event.keycode) or event.keycode in [KEY_Q, KEY_E, KEY_SHIFT]:
+		elif FLY_KEYS.has(event.keycode) or event.keycode in [KEY_Q, KEY_E, KEY_SHIFT, KEY_SPACE]:
 			if event.pressed and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
 				_keys[event.keycode] = true
 			else:
@@ -228,12 +372,21 @@ func _on_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var turns: float = event.factor if event.factor > 0.0 else 1.0
-			_zoom_by(pow(0.84 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.84, turns), event.position)
+			if driving:
+				_chase = clampf(_chase * pow(0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.88, turns), 18.0, 140.0)
+				wake()
+			else:
+				_zoom_by(pow(0.84 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.84, turns), event.position)
 			overlay.accept_event()
-		elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click and not driving:
 			var p := _pick(event.position)
 			if p != Vector3.INF:
 				look_at_cell(terrain.to_cell(p), _distance_to * 0.35)
+	elif event is InputEventMouseMotion and driving:
+		if event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_LEFT):
+			_look_aside = wrapf(_look_aside - event.relative.x * 0.006, -PI, PI)
+			_look_up = clampf(_look_up + event.relative.y * 0.004, 0.06, 1.3)
+			wake()
 	elif event is InputEventMouseMotion:
 		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			_yaw_to -= event.relative.x * 0.006
@@ -248,7 +401,7 @@ func _on_input(event: InputEvent) -> void:
 
 
 func _pick(at: Vector2) -> Vector3:
-	return terrain.pick(camera.project_ray_origin(at), camera.project_ray_normal(at))
+	return terrain.pick(camera.project_ray_origin(at / _holder.stretch_shrink), camera.project_ray_normal(at / _holder.stretch_shrink))
 
 
 func _zoom_by(factor: float, at: Vector2) -> void:
@@ -263,6 +416,8 @@ func _zoom_by(factor: float, at: Vector2) -> void:
 
 ## Moves the ground with the cursor, as if holding it.
 func _drag(from: Vector2, to: Vector2) -> void:
+	from /= _holder.stretch_shrink
+	to /= _holder.stretch_shrink
 	var plane := Plane(Vector3.UP, _focus_height)
 	var a: Variant = plane.intersects_ray(camera.project_ray_origin(from), camera.project_ray_normal(from))
 	var b: Variant = plane.intersects_ray(camera.project_ray_origin(to), camera.project_ray_normal(to))

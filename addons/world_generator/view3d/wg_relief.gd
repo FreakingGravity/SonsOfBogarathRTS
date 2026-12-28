@@ -52,6 +52,28 @@ func top_at(x: float, y: float) -> float:
 	return _blend(_ground, x, y) + maxf(_blend(_depth, x, y), 0.0)
 
 
+## The curve the terrain shader draws through the cells, with water on top if wanted.
+func smooth_top_at(x: float, y: float, with_water := true) -> float:
+	x = clampf(x - 0.5, 1.0, size - 2.001)
+	y = clampf(y - 0.5, 1.0, size - 2.001)
+	var fx := _curve(x - int(x))
+	var fy := _curve(y - int(y))
+	var corner := (int(y) - 1) * size + int(x) - 1
+	var ground := 0.0
+	var depth := 0.0
+	for r in 4:
+		for c in 4:
+			var share := fx[c] * fy[r]
+			ground += _ground[corner + r * size + c] * share
+			depth += _depth[corner + r * size + c] * share
+	return ground + (maxf(depth, 0.0) if with_water else 0.0)
+
+
+func _curve(f: float) -> Vector4:
+	var g := 1.0 - f
+	return Vector4(g * g * g, 4.0 - 6.0 * f * f + 3.0 * f * f * f, 4.0 - 6.0 * g * g + 3.0 * g * g * g, f * f * f) / 6.0
+
+
 func _blend(a: PackedFloat32Array, x: float, y: float) -> float:
 	x = clampf(x - 0.5, 0.0, size - 1.001)
 	y = clampf(y - 0.5, 0.0, size - 1.001)
