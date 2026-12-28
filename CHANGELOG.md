@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-12-28
+
+- Nations can start under water. `sea_player_count` sets how many (2 of 6 by default).
+- The seafloor has shelves, ridges, trenches and cliffs, 11 biomes in the `ocean` and new
+  `deep_ocean` zones, resources (including kelp and coral), and cavern entrances.
+- Land and sea nations share one fairness score. Rival distance counts travel across both.
+- Resources have an optional `home` that decides whose starter kit they go in.
+- Default sea depth is 240 m (was 100) and there are 32 entrances by default (was 24).
+- Worlds saved by 0.1.0 still open. Generating an old seed again gives the same land, but new
+  seafloor, caverns, starts and entrances.
+
 ## 0.1.0 - 2026-12-28
 
 - Seeded generation of land, sea, lakes, rivers with fords, cliffs and ramps.

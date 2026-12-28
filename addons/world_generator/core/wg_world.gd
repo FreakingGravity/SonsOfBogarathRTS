@@ -4,7 +4,7 @@ extends RefCounted
 ## A finished world. Grids are row-major: index = y * size + x. Heights are metres, sea level is 0.
 ## Grids are plain arrays, so later tools can edit them at any time.
 
-const FORMAT := 1
+const FORMAT := 2
 const MAGIC := "BOGWORLD"
 enum Water { NONE, OCEAN, LAKE, RIVER, FORD }
 
@@ -19,15 +19,17 @@ var water: PackedByteArray
 var water_level: PackedFloat32Array
 var cliff: PackedByteArray
 var passable: PackedByteArray
+## Seafloor that is flat enough to build on and move along.
+var sea_passable: PackedByteArray
 var biome: PackedByteArray
 ## Biome and resource definitions as they were when the world was made.
 var biomes: Array = []
 var resource_types: Array = []
 ## One per layer: { open, floor, ceiling, biome }
 var underground: Array[Dictionary] = []
-## { pos: Vector2i, player: int, scores... }
+## { pos: Vector2i, player: int, home: "land" or "sea", scores... }
 var starts: Array[Dictionary] = []
-## { pos: Vector2i, size: String }, always opening into layer 0.
+## { pos: Vector2i, size: String, home: "land" or "sea" }, always opening into layer 0.
 var entrances: Array[Dictionary] = []
 ## { pos: Vector2i, from: int, to: int }, linking two underground layers.
 var shafts: Array[Dictionary] = []
@@ -38,7 +40,7 @@ var fairness: Dictionary = {}
 var timings: Dictionary = {}
 
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
-	"water_level", "cliff", "passable", "biome", "biomes", "resource_types", "underground",
+	"water_level", "cliff", "passable", "sea_passable", "biome", "biomes", "resource_types", "underground",
 	"starts", "entrances", "shafts", "resources", "fairness"]
 
 
@@ -74,8 +76,16 @@ static func load_file(path: String) -> WGWorld:
 	var w := WGWorld.new()
 	w.config = WGConfig.from_dict(d.config)
 	for key in _SAVED:
+		if not d.has(key):
+			continue
 		if w.get(key) is Array:
 			w.get(key).assign(d[key])
 		else:
 			w.set(key, d[key])
+	if int(d.format) < 2:
+		# Worlds from 0.1 have no seafloor to use, and everyone starts on land.
+		w.sea_passable.resize(w.size * w.size)
+		w.config.sea_player_count = 0
+		for place in w.starts + w.entrances:
+			place.home = "land"
 	return w

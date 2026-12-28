@@ -6,7 +6,7 @@ extends RefCounted
 
 const BUILT_IN := "res://addons/world_generator/tables"
 const GAME := "res://world_tables"
-const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "underground"]
+const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "deep_ocean", "underground"]
 
 var biomes: Array[Dictionary] = []
 var resources: Array[Dictionary] = []
@@ -70,6 +70,8 @@ func validate() -> void:
 		known[r.id] = true
 		if not Color.html_is_valid(str(r.get("color", ""))):
 			errors.append("Resource \"%s\" needs a color such as \"#aabbcc\"" % r.id)
+		if not str(r.get("home", "both")) in ["land", "sea", "both"]:
+			errors.append("Resource \"%s\": home must be land, sea or both" % r.id)
 		if not _is_range(r.get("amount", [1, 1])):
 			errors.append("Resource \"%s\": amount must be [low, high]" % r.id)
 	for b in biomes:

@@ -6,6 +6,7 @@ const PLAYER_COLORS: Array[Color] = [Color("#e0483b"), Color("#3f7fe0"), Color("
 	Color("#9a55d8"), Color("#f08a2f"), Color("#32c7c0"), Color("#e873b5"), Color("#ffffff"),
 	Color("#8a5a2b"), Color("#9be04a"), Color("#2f3f8f"), Color("#7a7a7a")]
 const PANEL := Color("#2b2e2b")
+const SEA_RING := Color("#5fe0ff")
 const INK := Color("#151715")
 const TEXT := Color("#d8dcd0")
 const MUTED := Color("#8f978a")
@@ -97,7 +98,7 @@ func _finish(made: WGWorld, images: Dictionary, seconds: float) -> void:
 	if made.attempts > 1:
 		_status.text += " after %d rerolls" % (made.attempts - 1)
 	if made.starts.is_empty():
-		_status.text += "\nNo room for %d fair starts. Use fewer players or more land." % made.config.player_count
+		_status.text += "\nNo room for %d nations. Use fewer, or change the amount of land." % made.config.player_count
 	elif made.fairness.total < made.config.fairness_target:
 		_status.text += "\nBelow the fairness target. This is the fairest map found."
 
@@ -118,9 +119,10 @@ func show_world(w: WGWorld, images: Dictionary) -> void:
 		_view.add_item("Underground %d" % (layer + 1))
 	_view.select(mini(chosen, _view.item_count - 1))
 	var f := w.fairness
-	_info.text = "Fairness %d%%\n  Land %d%%   Resources %d%%\n  Rivals %d%%   Entrances %d%%\n%d starts, %d entrances, %d shafts\n%d resource nodes" % [
+	var at_sea := w.starts.filter(func(s): return s.home == "sea").size()
+	_info.text = "Fairness %d%%\n  Land %d%%   Resources %d%%\n  Rivals %d%%   Entrances %d%%\n%d land and %d underwater nations\n%d entrances, %d shafts\n%d resource nodes" % [
 		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100,
-		w.starts.size(), w.entrances.size(), w.shafts.size(), w.resources.size()]
+		w.starts.size() - at_sea, at_sea, w.entrances.size(), w.shafts.size(), w.resources.size()]
 	_save.disabled = false
 	_map.queue_redraw()
 
@@ -179,11 +181,13 @@ func _draw_map() -> void:
 		for e in world.entrances:
 			var p := rect.position + (Vector2(e.pos) + Vector2(0.5, 0.5)) * scale_px
 			var r: float = {"small": 5.0, "medium": 7.0, "huge": 10.0}[e.size]
-			_map.draw_circle(p, r + 2.0, Color("#e0662b"))
+			_map.draw_circle(p, r + 2.0, SEA_RING if e.home == "sea" else Color("#e0662b"))
 			_map.draw_circle(p, r, INK)
 	if layer < 0:
 		for s in world.starts:
 			var p := rect.position + (Vector2(s.pos) + Vector2(0.5, 0.5)) * scale_px
+			if s.home == "sea":
+				_map.draw_circle(p, 17.0, SEA_RING)
 			_map.draw_circle(p, 13.0, INK)
 			_map.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
 			_map.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
@@ -305,7 +309,8 @@ func _build_ui() -> void:
 	_slider(box, "Underground size", "underground_amount", 0.15, 0.75)
 	_slider(box, "Underground layers", "underground_layers", 0, 3, 1)
 	_slider(box, "Entrances", "entrance_count", 0, 80, 1)
-	_slider(box, "Players", "player_count", 2, 12, 1)
+	_slider(box, "Nations", "player_count", 2, 12, 1)
+	_slider(box, "Of those, underwater", "sea_player_count", 0, 12, 1)
 	_slider(box, "Fairness target", "fairness_target", 0.0, 1.0)
 
 	_build = Button.new()
@@ -347,7 +352,7 @@ func _build_ui() -> void:
 	_show_resources.text = "Resources"
 	_show_resources.toggled.connect(func(_on): _map.queue_redraw())
 	top.add_child(_show_resources)
-	var legend := _label("Numbers: starts    Orange rings: entrances    Yellow squares: shafts", MUTED, false)
+	var legend := _label("Numbers: starts    Orange rings: entrances    Blue rings: underwater    Yellow squares: shafts", MUTED, false)
 	legend.size_flags_horizontal = SIZE_EXPAND_FILL
 	# Shorten instead of pushing the map under the editor's side docks.
 	legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

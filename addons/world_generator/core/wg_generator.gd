@@ -15,9 +15,12 @@ const BANDS := 32
 const COARSE := 256
 const NAV := 128
 const REGIONS := 28
+## Sea deeper than this share of the maximum rolls on the deep_ocean table.
+const DEEP_SEA := 0.5
 ## Height gained per map unit above which ground is a cliff.
 const CLIFF_SLOPE := 0.028
 const TERRACES := 8.0
+const SEA_TERRACES := 5.0
 const START_RADIUS := 56.0
 const START_SAFE_RADIUS := 64.0
 ## Nobody starts on peaks, snow or desert.
@@ -36,6 +39,9 @@ var _u: float
 var _seed: int
 var _regions: PackedInt32Array
 var _main_land: PackedByteArray
+var _main_sea: PackedByteArray
+## 1 where a travel tile has enough usable land, 2 for usable seafloor, 3 for both.
+var _nav_home: PackedByteArray
 var _nav_cost: PackedInt32Array
 var _clock: int
 
@@ -77,7 +83,7 @@ func _build(attempt: int) -> void:
 	_u = UNITS / _n
 	var steps: Array = [["Shaping land", _make_height], ["Running rivers", _make_rivers],
 		["Finding cliffs", _make_cliffs], ["Rolling biomes", _make_biomes],
-		["Checking routes", _find_main_land], ["Carving the underground", _make_underground],
+		["Checking routes", _find_routes], ["Carving the underground", _make_underground],
 		["Placing resources", _place_resources], ["Balancing starts", _place_starts]]
 	for i in steps.size():
 		if cancelled:
@@ -228,7 +234,21 @@ func _make_height() -> void:
 				var px := (x + 0.5) * u
 				var l := out[o] - sea
 				if l <= 0.0:
-					out[o] = maxf(l * 2.5, -1.0) * deep - 0.5
+					# A shallow shelf, a slope, then a deep plain with ridges and trenches.
+					var s := -l
+					var off := smoothstep(0.0, 0.12, s)
+					var d := off * 0.24 + smoothstep(0.12, 0.42, s) * 0.42 \
+							+ rough.get_noise_2d(px, py) * 0.16 * off
+					var r := ranges.get_noise_2d(px, py)
+					if r > range_cut:
+						var ridge := ridges.get_noise_2d(px, py) * 0.5 + 0.5
+						d -= smoothstep(range_cut, range_cut + 0.35, r) * off * ridge * ridge * 0.4
+					d += smoothstep(0.18, 0.42, -r) * smoothstep(0.2, 0.45, s) * 0.35
+					var t := smoothstep(cliff_cut, cliff_cut + 0.12, cliffs.get_noise_2d(px, py)) * off
+					if t > 0.0:
+						var level := floorf(d * SEA_TERRACES)
+						d = lerpf(d, (level + smoothstep(0.42, 0.58, d * SEA_TERRACES - level)) / SEA_TERRACES, t)
+					out[o] = -clampf(d, 0.004, 1.0) * deep
 				else:
 					var inland := smoothstep(0.0, 0.16, l)
 					var h := 0.012 + (1.0 - exp(-l * 1.5)) * 0.42 \
@@ -407,6 +427,7 @@ func _make_cliffs() -> void:
 		var cliff := PackedByteArray()
 		cliff.resize((y1 - y0) * n)
 		var open := cliff.duplicate()
+		var seabed := cliff.duplicate()
 		var o := 0
 		for y in range(y0, y1):
 			var up := -n if y > 0 else 0
@@ -414,19 +435,22 @@ func _make_cliffs() -> void:
 			for x in n:
 				var i := y * n + x
 				var kind := water[i]
-				if kind == WGWorld.Water.NONE:
+				if kind == WGWorld.Water.NONE or kind == WGWorld.Water.OCEAN:
 					var dx := height[i + (1 if x < n - 1 else 0)] - height[i - (1 if x > 0 else 0)]
 					var dy := height[i + down] - height[i + up]
 					if dx * dx + dy * dy > limit * limit:
 						cliff[o] = 1
+					elif kind == WGWorld.Water.OCEAN:
+						seabed[o] = 1
 					else:
 						open[o] = 1
 				elif kind == WGWorld.Water.FORD:
 					open[o] = 1
 				o += 1
-		return [cliff, open])
+		return [cliff, open, seabed])
 	_w.cliff = out[0]
 	_w.passable = out[1]
+	_w.sea_passable = out[2]
 	# Clear the banks beside each ford, or carved gorges would seal the crossing.
 	var reach := maxi(1, int(3.0 / _u))
 	for i in n * n:
@@ -437,7 +461,7 @@ func _make_cliffs() -> void:
 		for y in range(maxi(cy - reach, 0), mini(cy + reach + 1, n)):
 			for x in range(maxi(cx - reach, 0), mini(cx + reach + 1, n)):
 				var j := y * n + x
-				if _w.cliff[j]:
+				if _w.cliff[j] and water[j] == WGWorld.Water.NONE:
 					_w.cliff[j] = 0
 					_w.passable[j] = 1
 
@@ -471,6 +495,7 @@ func _make_biomes() -> void:
 	var coast := PackedByteArray()
 	var peak := PackedByteArray()
 	var ocean := PackedByteArray()
+	var abyss := PackedByteArray()
 	for ry in range(-1, REGIONS + 1):
 		for rx in range(-1, REGIONS + 1):
 			var c := _region_center(rx, ry)
@@ -486,10 +511,12 @@ func _make_biomes() -> void:
 			coast.append(tables.roll_biome("coast", temp, moist, 0, roll))
 			peak.append(tables.roll_biome("mountain", temp, moist, 0, roll))
 			ocean.append(tables.roll_biome("ocean", temp, moist, 0, roll))
+			abyss.append(tables.roll_biome("deep_ocean", temp, moist, 0, roll))
 	var warp_x := _noise(26, 45.0, 3)
 	var warp_y := _noise(27, 45.0, 3)
 	var height := _w.height
 	var beach_top := _cfg.max_height_m * 0.03
+	var deep_line := -_cfg.max_sea_depth_m * DEEP_SEA
 	var peak_line := _cfg.max_height_m * 0.6
 	var out := _parallel(func(y0: int, y1: int) -> Array:
 		var region := PackedInt32Array()
@@ -515,7 +542,9 @@ func _make_biomes() -> void:
 							best = i
 				region[o] = best
 				var h := height[y0 * n + o]
-				if h < 0.0:
+				if h < deep_line:
+					biome[o] = abyss[best]
+				elif h < 0.0:
 					biome[o] = ocean[best]
 				elif h < beach_top:
 					biome[o] = coast[best]
@@ -531,35 +560,50 @@ func _make_biomes() -> void:
 
 # --- Routes --------------------------------------------------------------------------------
 
-func _find_main_land() -> void:
+func _largest_area(mask: PackedByteArray) -> PackedByteArray:
 	var n := _n
-	var found := _label(_w.passable, n)
+	var found := _label(mask, n)
 	var labels: PackedInt32Array = found[0]
 	var main := _largest(found[1])
-	_main_land = _parallel(func(y0: int, y1: int) -> Array:
+	return _parallel(func(y0: int, y1: int) -> Array:
 		var out := PackedByteArray()
 		out.resize((y1 - y0) * n)
 		for o in out.size():
-			out[o] = 1 if labels[y0 * n + o] == main else 0
+			out[o] = 1 if main > 0 and labels[y0 * n + o] == main else 0
 		return [out])[0]
+
+
+## Travel covers land and seafloor together, because any nation can learn to cross both.
+func _find_routes() -> void:
+	var n := _n
+	_main_land = _largest_area(_w.passable)
+	_main_sea = _largest_area(_w.sea_passable)
 	# Travel grid: a tile is usable if enough of it can be walked. Cost is per map unit x 10.
 	var k := n / NAV
 	_nav_cost = _filled(NAV * NAV, 0)
+	_nav_home.clear()
+	_nav_home.resize(NAV * NAV)
 	var move: PackedFloat32Array = []
 	for b in tables.biomes:
 		move.append(maxf(float(b.get("move_cost", 1.0)), 0.1))
 	for ty in NAV:
 		for tx in NAV:
-			var open := 0
+			var dry := 0
+			var wet := 0
 			var cost := 0.0
 			for y in range(ty * k, ty * k + k):
 				for x in range(tx * k, tx * k + k):
 					var i := y * n + x
 					if _main_land[i]:
-						open += 1
+						dry += 1
 						cost += move[_w.biome[i]]
-			if open * 5 >= k * k * 2:
-				_nav_cost[ty * NAV + tx] = maxi(1, int(cost / open * 10.0))
+					elif _main_sea[i]:
+						wet += 1
+						cost += move[_w.biome[i]]
+			var need := ceili(k * k * 0.4)
+			if dry + wet >= need:
+				_nav_cost[ty * NAV + tx] = maxi(1, int(cost / (dry + wet) * 10.0))
+			_nav_home[ty * NAV + tx] = int(dry >= need) + int(wet >= need) * 2
 
 
 func _nav_tile(cell: Vector2i) -> int:
@@ -817,7 +861,8 @@ func _place_resources() -> void:
 				var roll := WGHash.combine(_seed, 50 + layer, gx, gy)
 				var p := _to_cell(Vector2(gx + 0.1 + 0.8 * WGHash.unit(roll, 1), gy + 0.1 + 0.8 * WGHash.unit(roll, 2)) * spacing)
 				var i := _w.index(p)
-				if open[i] == 0 or (layer < 0 and _w.water[i] != WGWorld.Water.NONE):
+				var seabed := layer < 0 and _w.sea_passable[i] == 1
+				if not seabed and (open[i] == 0 or (layer < 0 and _w.water[i] != WGWorld.Water.NONE)):
 					continue
 				var id := tables.roll_resource(tables.biomes[biome[i]], roll)
 				if id != "":
@@ -830,12 +875,13 @@ func _node(type: Dictionary, p: Vector2i, layer: int, roll: float) -> Dictionary
 
 
 func _place_starts() -> void:
-	var spots := _start_candidates()
+	var sea_players := mini(_cfg.sea_player_count, _cfg.player_count)
+	var spots := _match_homes(_start_candidates("land"), _start_candidates("sea"), sea_players)
 	var natural := _w.resources
 	var best := {}
 	# Lay out the starts several ways on the same land before giving up on it.
 	for layout in 6:
-		var picked := _pick_starts(spots, layout)
+		var picked := _pick_starts(spots, sea_players, layout)
 		if picked.size() < _cfg.player_count:
 			break
 		_w.resources = natural.duplicate()
@@ -851,8 +897,26 @@ func _place_starts() -> void:
 	_w.fairness = best.fairness
 
 
-## Tiles on the main landmass with plenty of open ground around them: { pos, land, quality }.
-func _start_candidates() -> Array[Dictionary]:
+func _main_area(home: String) -> PackedByteArray:
+	return _main_sea if home == "sea" else _main_land
+
+
+## Keeps only the spots of similar quality on land and in the sea, so neither side gets better ground.
+func _match_homes(land: Array[Dictionary], sea: Array[Dictionary], sea_players: int) -> Array:
+	if sea_players <= 0 or sea_players >= _cfg.player_count or land.is_empty() or sea.is_empty():
+		return [land, sea]
+	var goal := minf(land[land.size() / 4].land, sea[sea.size() / 4].land)
+	var out := []
+	for spots: Array[Dictionary] in [land, sea]:
+		var close := spots.filter(func(s): return absf(s.land - goal) < 0.07)
+		out.append(close if close.size() >= 40 else spots)
+	return out
+
+
+## Tiles in one home with plenty of open ground around them: { pos, home, land }.
+func _start_candidates(home: String) -> Array[Dictionary]:
+	var area_mask := _main_area(home)
+	var bit := 2 if home == "sea" else 1
 	var fertility := PackedFloat32Array()
 	for b in tables.biomes:
 		fertility.append(float(b.get("fertility", 0.5)))
@@ -864,7 +928,7 @@ func _start_candidates() -> Array[Dictionary]:
 	var rich := land.duplicate()
 	for y in NAV:
 		for x in NAV:
-			var use := 1.0 if _nav_cost[y * NAV + x] > 0 else 0.0
+			var use := 1.0 if _nav_home[y * NAV + x] & bit else 0.0
 			var i := (y + 1) * s + x + 1
 			var fert := use * fertility[_w.biome[(y * k + k / 2) * _n + x * k + k / 2]]
 			land[i] = use + land[i - 1] + land[i - s] - land[i - s - 1]
@@ -875,7 +939,7 @@ func _start_candidates() -> Array[Dictionary]:
 		for x in range(r, NAV - r):
 			var cell := Vector2i(x * k + k / 2, y * k + k / 2)
 			var at := _w.index(cell)
-			if _nav_cost[y * NAV + x] == 0 or _main_land[at] == 0 or _w.water[at] != WGWorld.Water.NONE \
+			if _nav_home[y * NAV + x] & bit == 0 or area_mask[at] == 0 or _w.water[at] == WGWorld.Water.FORD \
 					or fertility[_w.biome[at]] < START_FERTILITY:
 				continue
 			var a := (y - r) * s + x - r
@@ -888,25 +952,27 @@ func _start_candidates() -> Array[Dictionary]:
 			if usable >= 0.55:
 				# Land counts for how much is usable and how fertile it is.
 				var worth := (usable + fert) * 0.5
-				out.append({"pos": cell, "land": worth, "quality": worth})
-	out.sort_custom(func(a, b): return a.quality > b.quality \
-			or (a.quality == b.quality and _w.index(a.pos) < _w.index(b.pos)))
+				out.append({"pos": cell, "home": home, "land": worth})
+	out.sort_custom(func(a, b): return a.land > b.land \
+			or (a.land == b.land and _w.index(a.pos) < _w.index(b.pos)))
 	# The best half keeps every start decent without crowding them together.
 	return out.slice(0, maxi(mini(out.size(), 400), out.size() / 2))
 
 
 ## Picks well-separated starts: tries many random openings and keeps the most spread out.
-func _pick_starts(spots: Array[Dictionary], layout: int) -> Array[Dictionary]:
+func _pick_starts(homes: Array, sea_players: int, layout: int) -> Array[Dictionary]:
 	var best: Array[Dictionary] = []
 	var best_gap := 0.0
-	if spots.is_empty():
+	if (sea_players > 0 and homes[1].is_empty()) or (sea_players < _cfg.player_count and homes[0].is_empty()):
 		return best
-	var step := maxi(1, spots.size() / 300)
 	for opening in 6:
 		var roll := WGHash.combine(_seed, 60, layout, opening)
-		var picked: Array[Dictionary] = [spots[int(WGHash.unit(roll, 0) * spots.size())]]
+		var first: Array = homes[1 if sea_players > 0 else 0]
+		var picked: Array[Dictionary] = [first[int(WGHash.unit(roll, 0) * first.size())]]
 		var gap := INF
 		while picked.size() < _cfg.player_count:
+			var spots: Array = homes[1 if picked.size() < sea_players else 0]
+			var step := maxi(1, spots.size() / 300)
 			var far: Dictionary
 			var far_d := 0.0
 			for i in range(int(WGHash.unit(roll, 1) * step), spots.size(), step):
@@ -929,8 +995,10 @@ func _pick_starts(spots: Array[Dictionary], layout: int) -> Array[Dictionary]:
 func _score_layout(picked: Array[Dictionary], layout: int) -> Dictionary:
 	var starts: Array[Dictionary] = []
 	var travel: Array[PackedInt32Array] = []
+	# Land nations are numbered first.
+	picked = picked.filter(func(p): return p.home == "land") + picked.filter(func(p): return p.home == "sea")
 	for i in picked.size():
-		starts.append({"player": i, "pos": picked[i].pos, "land": picked[i].land})
+		starts.append({"player": i, "pos": picked[i].pos, "home": picked[i].home, "land": picked[i].land})
 		travel.append(_travel(picked[i].pos))
 	var rivals: Array[float] = []
 	for i in starts.size():
@@ -944,17 +1012,17 @@ func _score_layout(picked: Array[Dictionary], layout: int) -> Dictionary:
 	_give_starter_resources(starts, layout)
 	var worth: Array[float] = []
 	for s in starts:
-		s.resource_value = _resource_value(s.pos)
+		s.resource_value = _resource_value(s)
 		worth.append(s.resource_value)
 	var entrances: Array[Dictionary] = []
 	var gate: Array[float] = []
 	if not _w.underground.is_empty() and _cfg.entrance_count > 0:
-		entrances = _place_entrances(starts, travel, layout)
+		entrances = _place_entrances(starts, travel)
 		for i in starts.size():
 			var nearest := INF
 			for e in entrances:
 				var d := travel[i][_nav_tile(e.pos)]
-				if d >= 0:
+				if d >= 0 and e.home == starts[i].home:
 					nearest = minf(nearest, d)
 			starts[i].entrance_distance = nearest if nearest < INF else 0.0
 			gate.append(starts[i].entrance_distance)
@@ -974,36 +1042,40 @@ func _evenness(values: Array[float]) -> float:
 	return values.min() / values.max() if values.max() > 0.0 else 0.0
 
 
-func _resource_value(at: Vector2i) -> float:
+## Worth of the nodes a nation can gather near its start without leaving its home environment.
+func _resource_value(start: Dictionary) -> float:
+	var area := _main_area(start.home)
 	var value := {}
 	for r in tables.resources:
 		value[r.id] = float(r.get("value", 1.0)) / maxf(float(r.get("amount", [1, 1])[1]), 1.0)
 	var sum := 0.0
 	for r in _w.resources:
-		if r.layer < 0 and _units_between(r.pos, at) <= START_RADIUS:
+		if r.layer < 0 and _units_between(r.pos, start.pos) <= START_RADIUS and area[_w.index(r.pos)]:
 			sum += r.amount * value[r.id]
 	return sum
 
 
 ## Every start gets the same kit, then poorer starts get extra nodes until they catch up.
 func _give_starter_resources(starts: Array[Dictionary], layout: int) -> void:
-	var kit: Array[Dictionary] = []
+	var kits := {"land": [], "sea": []}
 	for r in tables.resources:
-		for i in int(r.get("starter", 0)):
-			kit.append(r)
-	if kit.is_empty():
-		return
+		for home: String in kits:
+			if str(r.get("home", "both")) in [home, "both"]:
+				for i in int(r.get("starter", 0)):
+					kits[home].append(r)
 	var worth: Array[float] = []
 	for s in starts:
+		var kit: Array = kits[s.home]
 		for j in kit.size():
 			_add_near(s, kit[j], j, layout, 16.0, 30.0)
-		worth.append(_resource_value(s.pos))
+		worth.append(_resource_value(s))
 	var target: float = worth.max()
 	for s in starts:
+		var kit: Array = kits[s.home]
 		for j in 40:
-			if worth[s.player] >= target * 0.95:
+			if kit.is_empty() or worth[s.player] >= target * 0.95:
 				break
-			var type := kit[j % kit.size()]
+			var type: Dictionary = kit[j % kit.size()]
 			if _add_near(s, type, 100 + j, layout, 30.0, START_RADIUS - 4.0):
 				worth[s.player] += float(type.get("value", 1.0)) * 0.75
 
@@ -1016,54 +1088,55 @@ func _add_near(start: Dictionary, type: Dictionary, salt: int, layout: int, near
 		if p.x < 0 or p.y < 0 or p.x >= _n or p.y >= _n:
 			continue
 		var i := _w.index(p)
-		if _main_land[i] == 0 or _w.water[i] != WGWorld.Water.NONE:
+		if _main_area(start.home)[i] == 0 or _w.water[i] == WGWorld.Water.FORD:
 			continue
 		_w.resources.append(_node(type, p, -1, 0.7))
 		return true
 	return false
 
 
-## One entrance at a similar travel distance from every start, then the rest spread over the map.
-func _place_entrances(starts: Array[Dictionary], travel: Array[PackedInt32Array], layout: int) -> Array[Dictionary]:
+## One entrance in each nation's own environment at a similar travel distance from its start,
+## then the rest spread over the map. The seabed only gets entrances when someone lives there.
+func _place_entrances(starts: Array[Dictionary], travel: Array[PackedInt32Array]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var open: PackedByteArray = _w.underground[0].open
-	var spots: Array[Vector2i] = []
+	var use_sea := starts.any(func(s): return s.home == "sea")
+	var spots: Array[Dictionary] = []
 	for tryout in 6000:
 		var p := _to_cell(Vector2(WGHash.unit(_seed, 80, tryout), WGHash.unit(_seed, 81, tryout)) * UNITS)
 		var i := _w.index(p)
-		if _main_land[i] and open[i] and _w.water[i] == WGWorld.Water.NONE and _nav_cost[_nav_tile(p)] > 0 \
+		var tile := _nav_tile(p)
+		var dry := _main_land[i] == 1 and _w.water[i] == WGWorld.Water.NONE
+		var wet := use_sea and _main_sea[i] == 1
+		if (dry or wet) and open[i] and _nav_cost[tile] > 0 \
 				and starts.all(func(s): return _units_between(s.pos, p) >= START_SAFE_RADIUS):
-			spots.append(p)
+			spots.append({"pos": p, "tile": tile, "home": "sea" if wet else "land"})
 	# Aim for the distance that the worst-placed start can manage.
 	var goal := 0
-	for t in travel:
+	for s in starts:
 		var nearest := 1 << 30
-		for p in spots:
-			var d := t[_nav_tile(p)]
-			if d >= 0:
+		for e in spots:
+			var d := travel[s.player][e.tile]
+			if d >= 0 and e.home == s.home:
 				nearest = mini(nearest, d)
 		if nearest < 1 << 30:
 			goal = maxi(goal, nearest)
-	for t in travel:
-		var pick := Vector2i(-1, -1)
+	# Nobody gets an entrance much closer than that.
+	spots = spots.filter(func(e): return travel.all(func(t): return t[e.tile] < 0 or t[e.tile] >= goal * 0.9))
+	for s in starts:
+		var pick := {}
 		var off := 1 << 30
-		for p in spots:
-			var d := t[_nav_tile(p)]
-			if d < 0 or absi(d - goal) >= off:
-				continue
-			# Skip spots that would sit closer to another start than its own entrance.
-			if travel.any(func(o): return o[_nav_tile(p)] >= 0 and o[_nav_tile(p)] < goal * 0.9):
-				continue
-			off = absi(d - goal)
-			pick = p
-		if pick.x >= 0 and out.all(func(e): return e.pos != pick):
-			out.append({"pos": pick, "size": "medium"})
-	for p in spots:
+		for e in spots:
+			var d := travel[s.player][e.tile]
+			if d >= 0 and e.home == s.home and absi(d - goal) < off:
+				off = absi(d - goal)
+				pick = e
+		if not pick.is_empty() and out.all(func(e): return e.pos != pick.pos):
+			out.append({"pos": pick.pos, "size": "medium", "home": pick.home})
+	for e in spots:
 		if out.size() >= _cfg.entrance_count:
 			break
-		if travel.any(func(t): return t[_nav_tile(p)] >= 0 and t[_nav_tile(p)] < goal * 0.9):
-			continue
-		if out.all(func(e): return _units_between(e.pos, p) > 60.0):
-			var roll := WGHash.unit(_seed, 82, _w.index(p))
-			out.append({"pos": p, "size": "small" if roll < 0.5 else ("medium" if roll < 0.85 else "huge")})
+		if out.all(func(o): return _units_between(o.pos, e.pos) > 60.0):
+			var roll := WGHash.unit(_seed, 82, _w.index(e.pos))
+			out.append({"pos": e.pos, "size": "small" if roll < 0.5 else ("medium" if roll < 0.85 else "huge"), "home": e.home})
 	return out

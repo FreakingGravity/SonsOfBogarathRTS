@@ -9,7 +9,7 @@ extends Resource
 ## Real-world length of one side, in metres.
 @export var world_meters: float = 16384.0
 @export var max_height_m: float = 600.0
-@export var max_sea_depth_m: float = 100.0
+@export var max_sea_depth_m: float = 240.0
 
 @export_group("Surface")
 @export_range(0.2, 0.85) var land_amount: float = 0.6
@@ -24,10 +24,12 @@ extends Resource
 @export_range(0, 3) var underground_layers: int = 2
 ## Share of the map that is open cavern on each layer.
 @export_range(0.15, 0.75) var underground_amount: float = 0.45
-@export_range(0, 80) var entrance_count: int = 24
+@export_range(0, 80) var entrance_count: int = 32
 
 @export_group("Starts")
 @export_range(2, 12) var player_count: int = 6
+## How many of those nations start under water. The rest start on land.
+@export_range(0, 12) var sea_player_count: int = 2
 ## Worlds scoring below this are rerolled, up to max_attempts.
 @export_range(0.0, 1.0) var fairness_target: float = 0.75
 @export_range(1, 10) var max_attempts: int = 4

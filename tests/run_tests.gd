@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, extremes, large. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -8,7 +8,7 @@ var _failed := 0
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "extremes", "large"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			call(group)
@@ -32,7 +32,7 @@ func build(changes := {}, tables: WGTables = null) -> WGWorld:
 
 
 func digest(w: WGWorld) -> int:
-	return [w.height, w.water, w.water_level, w.cliff, w.passable, w.biome, w.underground, w.starts,
+	return [w.height, w.water, w.water_level, w.cliff, w.passable, w.sea_passable, w.biome, w.underground, w.starts,
 		w.entrances, w.shafts, w.resources, w.fairness, w.final_seed].hash()
 
 
@@ -53,6 +53,23 @@ func basics() -> void:
 	var back := WGWorld.load_file(path)
 	ok(back != null and digest(back) == digest(a) and back.biomes == a.biomes
 			and back.config.to_dict() == a.config.to_dict(), "world loads unchanged")
+	DirAccess.remove_absolute(path)
+	# A world as version 0.1 wrote it: no seafloor grid and no homes.
+	a.save(path)
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var legacy: Dictionary = f.get_var()
+	f.close()
+	legacy.format = 1
+	legacy.erase("sea_passable")
+	legacy.config.erase("sea_player_count")
+	for place in legacy.starts + legacy.entrances:
+		place.erase("home")
+	f = FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	f.store_var(legacy)
+	f.close()
+	back = WGWorld.load_file(path)
+	ok(back != null and back.starts.all(func(s): return s.home == "land") and back.height == a.height
+			and back.sea_passable.size() == back.height.size() and WGRender.image(back, WGRender.View.ROUTES) != null, "0.1 worlds still open")
 	DirAccess.remove_absolute(path)
 	ok(WGWorld.load_file("user://missing.bgw") == null, "missing file is refused")
 	# Tables.
@@ -96,8 +113,26 @@ func worlds() -> void:
 	ok(fair[0] >= 0.75, "all 20 seeds meet the fairness target")
 
 
+## Land and sea nations must do equally well over many worlds, not just inside one.
+func homes() -> void:
+	var sums := {"land": {}, "sea": {}}
+	var count := {"land": 0, "sea": 0}
+	for s in range(200, 214):
+		var w := build({"world_seed": s, "sea_player_count": 3})
+		check_world(w, "homes seed %d" % s)
+		for start in w.starts:
+			count[start.home] += 1
+			for key in ["land", "resource_value", "rival_distance", "entrance_distance"]:
+				sums[start.home][key] = sums[start.home].get(key, 0.0) + start[key]
+	for key in sums.land:
+		var ratio: float = (sums.sea[key] / count.sea) / (sums.land[key] / count.land)
+		print("sea to land, %s: %.2f" % [key, ratio])
+		ok(absf(ratio - 1.0) < 0.1, "%s is even between land and sea (%.2f)" % [key, ratio])
+
+
 func extremes() -> void:
-	for changes: Dictionary in [{"player_count": 12}, {"player_count": 2, "size": 256}, {"land_amount": 0.2},
+	for changes: Dictionary in [{"player_count": 12}, {"player_count": 12, "sea_player_count": 6}, {"sea_player_count": 6},
+			{"sea_player_count": 0}, {"player_count": 2, "size": 256}, {"land_amount": 0.2},
 			{"land_amount": 0.85, "mountain_amount": 1.0, "cliff_amount": 1.0, "river_amount": 1.0},
 			{"underground_layers": 0}, {"underground_layers": 3, "underground_amount": 0.75},
 			{"underground_amount": 0.15}, {"entrance_count": 0}, {"river_amount": 0.0, "cliff_amount": 0.0},
@@ -123,13 +158,21 @@ func check_world(w: WGWorld, name: String, need_starts := true) -> void:
 	ok(w.starts.size() == w.config.player_count or (not need_starts and w.starts.is_empty()), name + ": every player has a start")
 	var bad := 0
 	for i in cells:
-		if w.biome[i] >= w.biomes.size() or (w.passable[i] and (w.cliff[i] or w.water[i] in [1, 2, 3])):
+		if w.biome[i] >= w.biomes.size() or (w.passable[i] and (w.cliff[i] or w.water[i] in [1, 2, 3])) \
+				or (w.sea_passable[i] and (w.cliff[i] or w.water[i] != 1)) or (w.water[i] == 1 and w.height[i] >= 0.0) or (w.water[i] == 0 and w.height[i] < 0.0):
 			bad += 1
 	ok(bad == 0, name + ": surface rules hold")
 	if not w.starts.is_empty():
-		var reached := flood(w.passable, n, w.index(w.starts[0].pos))
-		ok(w.starts.all(func(s): return reached[w.index(s.pos)] == 1), name + ": all starts can reach each other")
-		ok(w.entrances.all(func(e): return reached[w.index(e.pos)] == 1), name + ": all entrances can be reached")
+		for home in ["land", "sea"]:
+			var here := w.starts.filter(func(s): return s.home == home)
+			ok(here.size() == (w.config.sea_player_count if home == "sea" else w.config.player_count - w.config.sea_player_count),
+					name + ": right number of %s nations" % home)
+			if here.is_empty():
+				continue
+			var reached := flood(w.passable if home == "land" else w.sea_passable, n, w.index(here[0].pos))
+			ok(here.all(func(s): return reached[w.index(s.pos)] == 1), name + ": %s nations can reach each other" % home)
+			ok(w.entrances.all(func(e): return e.home != home or reached[w.index(e.pos)] == 1), name + ": %s entrances can be reached" % home)
+			ok(w.entrances.is_empty() or w.entrances.any(func(e): return e.home == home), name + ": the %s has an entrance" % home)
 		ok(w.starts.all(func(s): return w.biomes[w.biome[w.index(s.pos)]].zone != "mountain"), name + ": nobody starts on a peak")
 	for l in w.underground.size():
 		var u := w.underground[l]
@@ -147,7 +190,7 @@ func check_world(w: WGWorld, name: String, need_starts := true) -> void:
 	ok(w.underground.is_empty() or w.entrances.all(func(e): return w.underground[0].open[w.index(e.pos)] == 1), name + ": entrances open into a cavern")
 	ok(w.shafts.all(func(s): return w.underground[s.from].open[w.index(s.pos)] and w.underground[s.to].open[w.index(s.pos)]), name + ": shafts join two caverns")
 	ok(w.underground.size() < 2 or w.shafts.size() >= w.underground.size() - 1, name + ": every layer can be reached")
-	ok(w.resources.all(func(r): return (w.passable if r.layer < 0 else w.underground[r.layer].open)[w.index(r.pos)] == 1), name + ": resources can be reached")
+	ok(w.resources.all(func(r): return (w.passable[w.index(r.pos)] or w.sea_passable[w.index(r.pos)]) if r.layer < 0 else w.underground[r.layer].open[w.index(r.pos)] == 1), name + ": resources can be reached")
 
 
 func flood(mask: PackedByteArray, n: int, from: int) -> PackedByteArray:

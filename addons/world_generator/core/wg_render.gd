@@ -37,7 +37,10 @@ static func image(w: WGWorld, view: View, layer := 0) -> Image:
 				View.SURFACE:
 					var kind := w.water[i]
 					if kind == WGWorld.Water.OCEAN:
-						c = palette[w.biome[i]].darkened(clampf(-h / deep, 0.0, 1.0) * 0.5)
+						# Tint towards blue so the coast stays easy to read.
+						c = palette[w.biome[i]].lerp(Color("#235f8c"), 0.5).darkened(clampf(-h / deep, 0.0, 1.0) * 0.45) * lerpf(1.0, shade, 0.8)
+						if w.cliff[i]:
+							c = c.lerp(Color("#0d1c2b"), 0.5)
 					elif kind != WGWorld.Water.NONE:
 						c = WATER_COLORS[kind]
 					else:
@@ -54,8 +57,10 @@ static func image(w: WGWorld, view: View, layer := 0) -> Image:
 						c = Color("#ffd23f")
 					elif w.passable[i]:
 						c = Color("#5fa33a") * shade
+					elif w.sea_passable[i]:
+						c = Color("#3f8fb0") * shade
 					elif w.cliff[i]:
-						c = Color("#a03c2c")
+						c = Color("#a03c2c") if h >= 0.0 else Color("#5b3350")
 					else:
 						c = Color("#2f5f86")
 				View.UNDERGROUND:

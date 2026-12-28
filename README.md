@@ -30,13 +30,14 @@ changes one number on another, and retires a third:
 }
 ```
 
-- `zone` is `land`, `coast`, `mountain`, `ocean` or `underground`.
+- `zone` is `land`, `coast`, `mountain`, `ocean` (shallow), `deep_ocean` or `underground`.
 - `weight` is how likely the entry is against others that fit the same climate.
 - `temperature` and `moisture` run from 0 to 1. Leave them out to allow any climate.
 - `layers` limits an underground biome, for example `[1, 9]` for the second layer and deeper.
 - `resources` is a second roll table: resource id and weight, with `none` for an empty spot.
 - New resources go in a `"resources"` list with `id`, `name`, `color`, `amount`, `value` and
-  `starter` (how many each player gets near their start).
+  `starter` (how many each nation gets near its start). Set `home` to `land` or `sea` to give the
+  starter nodes only to those nations. Keep the two kits worth the same.
 
 On an old seed, a new entry only changes the regions it wins. Saved worlds never change.
 When you export the game, add `*.json` to the export preset's non-resource include filter.
@@ -50,6 +51,9 @@ var world := WGGenerator.new().generate(config)  # Blocks for seconds. Call it f
 world.save("user://campaign.bgw")
 var again := WGWorld.load_file("user://campaign.bgw")
 ```
+
+Each start and entrance has a `home` of `land` or `sea`. `passable` marks usable land and
+`sea_passable` marks usable seafloor.
 
 `addons/world_generator/core/wg_world.gd` lists everything a world holds.
 
