@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck, bogarite. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck", "bogarite"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -41,7 +41,7 @@ func build(changes := {}, tables: WGTables = null) -> WGWorld:
 
 func digest(w: WGWorld) -> int:
 	return [w.height, w.water, w.water_level, w.cliff, w.passable, w.sea_passable, w.biome, w.underground, w.starts,
-		w.entrances, w.shafts, w.resources, w.fairness, w.final_seed].hash()
+		w.entrances, w.shafts, w.resources, w.crystals, w.shrines, w.fairness, w.final_seed].hash()
 
 
 func basics() -> void:
@@ -596,6 +596,94 @@ func deck() -> void:
 		ok(WGDeckHud.picture(card.id) != null, card.id + " has a picture")
 	hud.queue_free()
 	await process_frame
+
+
+func bogarite() -> void:
+	var tables := WGTables.load_default()
+	var rules := tables.bogarite
+	var broken := WGTables.load_default()
+	broken.add_data({"bogarite": {"wild": {"power": "much"}, "sphere_power": 0}})
+	broken.validate()
+	ok(broken.errors.size() == 2 and broken.bogarite.wild.count == rules.wild.count, "mistakes in the numbers are reported (%d)" % broken.errors.size())
+	var least := 1.0
+	for s in [1, 3, 6]:
+		for changes: Dictionary in [{}, {"sea_player_count": 0, "underground_layers": 0}, {"player_count": 9, "sea_player_count": 9}, {"size": 256, "player_count": 2, "sea_player_count": 1}]:
+			var w := build({"world_seed": s}.merged(changes))
+			var name := "seed %d %s" % [s, changes]
+			ok(w.shrines.size() == w.starts.size(), name + ": every nation has a shrine")
+			for st in w.starts:
+				var at: Vector2i = w.shrines[st.player].pos
+				var grid := w.sea_passable if st.home == "sea" else w.passable
+				ok(grid[w.index(at)] == 1 and Vector2(at - st.pos).length() * w.cell_meters() < 260.0, name + ": it stands in the home base")
+				var mine := w.crystals.filter(func(c): return c.near == st.player)
+				ok(mine.filter(func(c): return c.kind == "home").size() == rules.home.count, name + ": home crystals")
+				ok(mine.all(func(c): return grid[w.index(c.pos)] == 1), name + ": in its own environment")
+			for c in w.crystals:
+				ok(c.id == w.crystals.find(c) and (c.layer < 0 or w.underground[c.layer].open[w.index(c.pos)] == 1), name + ": crystal %d is well placed" % c.id)
+			ok(w.crystals.any(func(c): return c.kind == "deep") == (w.underground.size() > 0), name + ": caves hold the rich ones")
+			if not w.starts.is_empty():
+				least = minf(least, w.fairness.bogarite)
+	ok(least > 0.8, "bogarite is shared fairly (%.2f at worst)" % least)
+	print("least even bogarite: %.2f" % least)
+	# From crystal to draw.
+	var w := build({"world_seed": 3})
+	var b := WGBogarite.new(w, tables)
+	var draws: Array[int] = []
+	b.draw_due.connect(func(p: int): draws.append(p))
+	ok(b.untouched() and not b.distill(0), "nothing to distil at first")
+	var id := b.best_crystal(0)
+	var full := b.power_of(id)
+	ok(b.gather(0, id, 1e9) == full and b.power_of(id) == 0.0 and b.gather(0, id, 5.0) == 0.0, "a crystal gives what it has")
+	b.pass_time(60.0)
+	ok(is_equal_approx(b.power_of(id), w.crystals[id].regrow), "it grows back")
+	b.pass_time(1e6)
+	ok(b.power_of(id) == full, "but never past full")
+	b.nations[0].power = rules.sphere_power * 3.0
+	for i in 3:
+		ok(b.distill(0) and not b.distill(0), "one sphere at a time")
+		b.pass_time(rules.distill_seconds * 0.5)
+		ok(b.nations[0].spheres == i, "distilling takes time")
+		b.pass_time(rules.distill_seconds * 0.6)
+	ok(b.nations[0].power == 0.0 and b.nations[0].spheres == 3, "power became spheres")
+	b.offer(0, b.pick_up(0, 2))
+	b.pass_time(1.0)
+	ok(draws.is_empty() and b.nations[0].shrine == 2, "two spheres do not draw")
+	ok(b.offer(0, b.pick_up(0, 5)) == 1 and b.offer(0) == 0, "the shrine takes three")
+	b.offer(1, 3)
+	b.pass_time(1.0)
+	ok(draws == [0] and b.nations[0].shrine == 0 and b.nations[1].shrine == 3, "a full shrine draws")
+	var again := WGBogarite.from_dict(b.to_dict(), w, tables)
+	ok(str(again.to_dict()) == str(b.to_dict()) and again.waiting == [1], "the score saves")
+	b.pass_time(rules.rest_seconds - 2.0)
+	ok(draws == [0], "the deck rests")
+	b.pass_time(5.0)
+	ok(draws == [0, 1] and b.nations[1].shrine == 0, "then the next shrine draws")
+	# Files, and worlds from before there was bogarite.
+	var path := "user://test_bogarite.bgw"
+	w.bogarite = b.to_dict()
+	w.save(path)
+	var back := WGWorld.load_file(path)
+	ok(digest(back) == digest(w) and str(back.bogarite) == str(w.bogarite), "a world with bogarite loads the same")
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var old: Dictionary = f.get_var()
+	f.close()
+	old.format = 5
+	for key in ["crystals", "shrines", "bogarite"]:
+		old.erase(key)
+	old.fairness.erase("bogarite")
+	f = FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	f.store_var(old)
+	f.close()
+	ok(digest(WGWorld.load_file(path)) == digest(w), "an older world gets the bogarite a new one would have")
+	DirAccess.remove_absolute(path)
+	# Digging one away.
+	var e := WGEditor.new(w)
+	var c: Dictionary = w.crystals.filter(func(one): return one.kind == "home" and w.passable[w.index(one.pos)])[0]
+	_stroke(e, -1, WGEditor.Tool.LOWER, Vector2(c.pos), 10.0, 200.0)
+	e.accept(e.survey(e.world))
+	ok(e.world.crystals.all(func(one): return one.id != c.id) and e.world.fairness.bogarite < w.fairness.bogarite, "a flooded crystal is gone")
+	b.use(e.world)
+	ok(b.power_of(c.id) == 0.0 and b.gather(0, c.id, 9.0) == 0.0, "and gives nothing")
 
 
 func _has_fantasy(w: WGWorld) -> bool:

@@ -12,6 +12,8 @@ const ACROSS := 10
 ## Small growth close to the camera: tile width and how far it reaches, in metres.
 const NEAR_TILE := 64.0
 const NEAR_REACH := 230.0
+## Plants keep this far from crystals and shrines, in metres.
+const CLEARING := 30.0
 ## Time per frame for filling new patches.
 const BUDGET_USEC := 4000
 
@@ -134,6 +136,12 @@ func _fill(key: Vector4i) -> Dictionary:
 	var layer := terrain.relief.layer
 	var n := world.size
 	var cave: Dictionary = world.underground[layer] if layer >= 0 else {}
+	var room := Rect2(Vector2(key.y, key.z) * spacing * ACROSS, Vector2.ONE * spacing * ACROSS).grow(CLEARING)
+	var clearings: Array[Vector2] = []
+	for c in world.crystals + (world.shrines if layer < 0 else []):
+		var spot := (Vector2(c.pos) + Vector2(0.5, 0.5)) / n * side
+		if c.get("layer", -1) == layer and room.has_point(spot):
+			clearings.append(spot)
 	for i in ACROSS * ACROSS:
 		var c := Vector2i(key.y * ACROSS + i % ACROSS, key.z * ACROSS + i / ACROSS)
 		var id := c
@@ -143,6 +151,8 @@ func _fill(key: Vector4i) -> Dictionary:
 		var fine := NEAR_TILE / ACROSS if near else side / (1 << (WGTerrain3D.LEVELS - 1)) / ACROSS
 		var salt := 200 if near else 100
 		var at := (Vector2(id) + Vector2(WGHash.unit(salt, 1, id.x, id.y), WGHash.unit(salt, 2, id.x, id.y))) * fine
+		if not clearings.is_empty() and clearings.any(func(c): return at.distance_squared_to(c) < CLEARING * CLEARING):
+			continue
 		var cell := Vector2i(at / side * n).clampi(0, n - 1)
 		var j := cell.y * n + cell.x
 		if layer >= 0:

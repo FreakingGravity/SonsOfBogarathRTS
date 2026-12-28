@@ -11,6 +11,8 @@ const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "deep_oc
 var biomes: Array[Dictionary] = []
 var resources: Array[Dictionary] = []
 var cards: Array[Dictionary] = []
+## Numbers for crystals, spheres and shrines. See 30_bogarite.json.
+var bogarite := {}
 var errors: PackedStringArray = []
 
 
@@ -54,6 +56,15 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
+	var numbers: Variant = data.get("bogarite", {})
+	if not numbers is Dictionary:
+		errors.append("%s: \"bogarite\" must be an object" % source)
+		return
+	for key: String in numbers:
+		if bogarite.get(key) is Dictionary and numbers[key] is Dictionary:
+			bogarite[key] = bogarite[key].merged(numbers[key], true)
+		else:
+			bogarite[key] = numbers[key]
 
 
 func _put(target: Array[Dictionary], entry: Dictionary) -> void:
@@ -93,6 +104,7 @@ func validate() -> void:
 		if not biomes.any(func(b): return b.get("zone") == zone and float(b.get("weight", 1.0)) > 0.0):
 			errors.append("No biome can be rolled for zone \"%s\"" % zone)
 	_check_cards()
+	_check_bogarite()
 	if biomes.size() > 255:
 		errors.append("At most 255 biomes are supported")
 
@@ -126,6 +138,30 @@ func _check_cards() -> void:
 					for one in [id, e.biomes[id]]:
 						if not known.has(str(one)):
 							errors.append("%s: unknown biome \"%s\"" % [title, one])
+
+
+func _check_bogarite() -> void:
+	if bogarite.is_empty():
+		return
+	if not Color.html_is_valid(str(bogarite.get("color", ""))):
+		errors.append("Bogarite needs a color such as \"#aabbcc\"")
+	for key in ["gather", "sphere_power", "distill_seconds", "spheres_per_draw", "rest_seconds"]:
+		_check_number(bogarite, key, "Bogarite", 1.0 if key in ["sphere_power", "spheres_per_draw"] else 0.0)
+	for kind in ["home", "wild", "deep"]:
+		if not bogarite.get(kind) is Dictionary:
+			errors.append("Bogarite: %s must be an object" % kind)
+			continue
+		for key in ["count", "power", "regrow"]:
+			_check_number(bogarite[kind], key, "Bogarite, " + kind, 0.0)
+	var home: Variant = bogarite.get("home")
+	if home is Dictionary and not (home.get("distances") is Array and not home.distances.is_empty()
+			and home.distances.all(func(d): return (d is float or d is int) and d > 0)):
+		errors.append("Bogarite, home: distances must be a list of metres")
+
+
+func _check_number(from: Dictionary, key: String, title: String, least: float) -> void:
+	if not (from.get(key) is float or from.get(key) is int) or from[key] < least:
+		errors.append("%s: %s must be a number, %d or more" % [title, key, least])
 
 
 ## Teaches a saved world the biomes that were added to the tables later, so cards can use them.

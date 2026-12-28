@@ -94,7 +94,8 @@ func _build(attempt: int) -> void:
 	var steps: Array = [["Shaping land", _make_height], ["Running rivers", _make_rivers],
 		["Finding cliffs", _make_cliffs], ["Rolling biomes", _make_biomes],
 		["Checking routes", _find_routes], ["Carving the underground", _make_underground],
-		["Placing resources", _place_resources], ["Balancing starts", _place_starts]]
+		["Placing resources", _place_resources], ["Balancing starts", _place_starts],
+		["Growing bogarite", _place_bogarite]]
 	for i in steps.size():
 		if cancelled:
 			return
@@ -1413,6 +1414,164 @@ func _add_entrance_pools() -> void:
 		_fill_caves(cave, wet, 3.0, 0)
 
 
+# --- Bogarite ------------------------------------------------------------------------------
+# Comes last and rolls its own numbers, so everything else on a seed stays as it was.
+
+## Lays out crystals and shrines on a finished world that has none.
+func add_bogarite() -> void:
+	_find_routes()
+	_place_bogarite()
+
+
+## Every nation gets a shrine, the same crystals at the same distances from home, and the same number
+## of richer ones out towards its closest rivals. The richest lie spread through the caves.
+func _place_bogarite() -> void:
+	_w.crystals.clear()
+	_w.shrines.clear()
+	_w.fairness.bogarite = 0.0
+	var rules := tables.bogarite
+	if _w.starts.is_empty() or rules.is_empty():
+		return
+	var travel: Array[PackedInt32Array] = []
+	for s in _w.starts:
+		travel.append(_travel(s.pos))
+		_w.shrines.append({"player": s.player, "pos": _shrine_spot(s)})
+	for slot in int(rules.home.count):
+		var away := float(rules.home.distances[slot % rules.home.distances.size()])
+		for s in _w.starts:
+			_add_crystal("home", _home_spot(s, travel[s.player], slot, away), -1, s.player)
+	# The same trip for everyone: half way to a rival, for the two nations closest to each other.
+	var halfway := INF
+	for s in _w.starts:
+		if s.rival_distance > 0.0:
+			halfway = minf(halfway, s.rival_distance * 0.5)
+	if halfway < INF:
+		var spots: Array[Vector2i] = []
+		for i in 9000:
+			spots.append(_to_cell(Vector2(WGHash.unit(_seed, 110, i), WGHash.unit(_seed, 111, i)) * UNITS))
+		for i in int(rules.wild.count):
+			for s in _w.starts:
+				_add_crystal("wild", _wild_spot(s, travel, spots, halfway), -1, s.player)
+	for layer in _w.underground.size():
+		for i in int(rules.deep.count) * _w.starts.size():
+			_add_crystal("deep", _deep_spot(layer, i), layer, -1)
+	_w.fairness.bogarite = _score_bogarite(_w.starts, travel)
+
+
+func _add_crystal(kind: String, at: Vector2i, layer: int, near: int) -> void:
+	if at.x < 0:
+		return
+	var type: Dictionary = tables.bogarite[kind]
+	_w.crystals.append({"id": _w.crystals.size(), "pos": at, "layer": layer, "kind": kind,
+		"power": float(type.power), "regrow": float(type.regrow), "near": near})
+
+
+## Travel cost of a distance over easy ground.
+func _easy_trip(metres: float) -> float:
+	return metres / (_cfg.world_meters / NAV) * 10.0
+
+
+func _room_for_crystal(p: Vector2i, layer: int, gap: float) -> bool:
+	return _w.crystals.all(func(c): return c.layer != layer or _units_between(c.pos, p) > gap) \
+			and (layer > 0 or _w.entrances.all(func(e): return _units_between(e.pos, p) > 9.0))
+
+
+## A level spot close to the start.
+func _shrine_spot(start: Dictionary) -> Vector2i:
+	var best: Vector2i = start.pos
+	var least := INF
+	for i in 60:
+		var way := Vector2.from_angle(WGHash.unit(_seed, 100, start.player, i) * TAU) * lerpf(6.0, 12.0, WGHash.unit(_seed, 101, start.player, i))
+		var p := _to_cell((Vector2(start.pos) + Vector2(0.5, 0.5)) * _u + way)
+		if _main_area(start.home)[_w.index(p)] == 0 or _w.water[_w.index(p)] == WGWorld.Water.FORD:
+			continue
+		var steep := absf(_w.height[_w.index(p)] - _w.height[_w.index(start.pos)])
+		for d in DIRS:
+			var q := (p + d * maxi(1, int(2.0 / _u))).clampi(0, _n - 1)
+			steep += absf(_w.height[_w.index(q)] - _w.height[_w.index(p)])
+		if steep < least:
+			least = steep
+			best = p
+	return best
+
+
+func _home_spot(start: Dictionary, trip: PackedInt32Array, slot: int, metres: float) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var least := INF
+	var goal := _easy_trip(metres)
+	var far := metres / _cfg.world_meters * UNITS
+	for i in 500:
+		var turn := WGHash.unit(_seed, 102 + slot, start.player, i) * TAU
+		var reach := far * lerpf(0.45, 1.1, WGHash.unit(_seed, 106 + slot, start.player, i))
+		var at := (Vector2(start.pos) + Vector2(0.5, 0.5)) * _u + Vector2.from_angle(turn) * reach
+		if at.x < 0.0 or at.y < 0.0 or at.x >= UNITS or at.y >= UNITS:
+			continue
+		var p := _to_cell(at)
+		var d := trip[_nav_tile(p)]
+		if d < 0 or _main_area(start.home)[_w.index(p)] == 0 or _w.water[_w.index(p)] == WGWorld.Water.FORD:
+			continue
+		# Both the trip and the plain distance count, because the travel grid is coarse up close.
+		var off := absf(d - goal) + absf(reach / far - 1.0) * goal * 0.6
+		if off < least and _room_for_crystal(p, -1, 12.0):
+			least = off
+			best = p
+	return best
+
+
+func _wild_spot(start: Dictionary, travel: Array[PackedInt32Array], spots: Array[Vector2i], halfway: float) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var least := INF
+	for p in spots:
+		var i := _w.index(p)
+		var d: int = travel[start.player][_nav_tile(p)]
+		if d < 0 or _main_area(start.home)[i] == 0 or _w.water[i] == WGWorld.Water.FORD:
+			continue
+		var rival := INF
+		for other in travel.size():
+			if other != start.player and travel[other][_nav_tile(p)] >= 0:
+				rival = minf(rival, travel[other][_nav_tile(p)])
+		if rival < d:
+			continue
+		var off := absf(d - halfway) / halfway + (rival - d) / halfway * 0.2
+		if off < least and _room_for_crystal(p, -1, 45.0):
+			least = off
+			best = p
+	return best
+
+
+## The spot furthest from the crystals already in this layer.
+func _deep_spot(layer: int, turn: int) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var most := 0.0
+	var open: PackedByteArray = _w.underground[layer].open
+	var step := maxi(1, int(2.0 / _u))
+	for i in 700:
+		var p := _to_cell(Vector2(WGHash.unit(_seed, 120 + layer, turn, i), WGHash.unit(_seed, 130 + layer, turn, i)) * UNITS)
+		if open[_w.index(p)] == 0 or DIRS.any(func(d): return open[_w.index((p + d * step).clampi(0, _n - 1))] == 0):
+			continue
+		var gap := UNITS * (0.5 + WGHash.unit(_seed, 140, i))
+		for c in _w.crystals:
+			if c.layer == layer:
+				gap = minf(gap, _units_between(c.pos, p))
+		if gap > most and _room_for_crystal(p, layer, 30.0):
+			most = gap
+			best = p
+	return best
+
+
+## How even the crystals in every nation's own environment are, counting power and the trip to it.
+func _score_bogarite(starts: Array[Dictionary], travel: Array[PackedInt32Array]) -> float:
+	var worth: Array[float] = []
+	for s in starts:
+		var sum := 0.0
+		for c in _w.crystals:
+			var d: int = travel[s.player][_nav_tile(c.pos)]
+			if c.layer < 0 and c.near == s.player and d >= 0:
+				sum += c.power / (1.0 + d / _easy_trip(1500.0))
+		worth.append(sum)
+	return _evenness(worth)
+
+
 # --- Worlds changed by hand ----------------------------------------------------------------
 
 ## A generator set up to check a finished world, with the tables that world was made from.
@@ -1420,6 +1579,7 @@ static func for_world(w: WGWorld) -> WGGenerator:
 	var t := WGTables.new()
 	t.biomes.assign(w.biomes)
 	t.resources.assign(w.resource_types)
+	t.bogarite = {}
 	var g := WGGenerator.new(t)
 	g._cfg = w.config
 	g._w = w
@@ -1478,7 +1638,11 @@ func survey(w: WGWorld, base: WGWorld) -> PackedStringArray:
 		travel.append(_travel(s.pos))
 		if _main_area(s.home)[w.index(s.pos)] == 0:
 			warnings.append("Nation %d cannot use its start" % (s.player + 1))
+		if s.player < w.shrines.size() and _main_area(s.home)[w.index(w.shrines[s.player].pos)] == 0:
+			warnings.append("Nation %d has its shrine blocked" % (s.player + 1))
+	w.crystals = base.crystals.filter(func(c): return _ground_kind(w, c.layer, w.index(c.pos)) == _ground_kind(base, c.layer, base.index(c.pos)))
 	w.fairness = _measure(starts, travel, gates)
+	w.fairness.bogarite = _score_bogarite(starts, travel)
 	w.starts = starts
 	return warnings
 

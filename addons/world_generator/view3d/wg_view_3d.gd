@@ -19,6 +19,8 @@ var camera: Camera3D
 var overlay: Control
 var scenery: WGScenery
 var car: WGCar
+## Bogarite crystals and shrines. Set its world to show them.
+var landmarks: WGLandmarks
 ## Draws like an ink drawing seen through a pixel filter, with trees and rocks.
 var sketch := false: set = _set_sketch
 var art_pixels := ART_PIXELS:
@@ -75,6 +77,9 @@ func _init() -> void:
 	scenery.terrain = terrain
 	scenery.visible = false
 	_viewport.add_child(scenery)
+	landmarks = WGLandmarks.new()
+	landmarks.terrain = terrain
+	_viewport.add_child(landmarks)
 	car = WGCar.new()
 	car.terrain = terrain
 	car.visible = false
@@ -325,7 +330,10 @@ func _finish_frame(moving: bool) -> void:
 		changed = scenery.refresh() or changed
 	if driving:
 		scenery.follow_terrain(car.material)
-	_still = 0 if changed or moving else _still + 1
+	if changed or landmarks.dirty:
+		landmarks.refresh(sketch)
+		changed = true
+	_still = 0 if changed or moving or landmarks.moving else _still + 1
 	# A few spare frames let the last change reach the screen.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	overlay.queue_redraw()

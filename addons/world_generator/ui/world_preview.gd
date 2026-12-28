@@ -41,6 +41,8 @@ var _deck: WGDeck
 var _deck_tools: WGDeckTools
 var _hud: WGDeckHud
 var _show_deck: Button
+var _bogarite: WGBogarite
+var _bogarite_tools: WGBogariteTools
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -94,16 +96,16 @@ func generate() -> void:
 	_keep_edits()
 	_set_busy(true)
 	_thread = Thread.new()
-	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}])))
+	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}])))
 
 
 func _keep_edits() -> void:
 	if _editor == null:
 		return
-	if _editor.edits.is_empty() and _deck.draws == 0:
+	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched():
 		_kept.erase(_editor.base.config.world_seed)
 	else:
-		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict()]
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict()]
 
 
 func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
@@ -114,6 +116,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 		editor = WGEditor.new(made, kept[0])
 		editor.plays.assign(kept[1].get("plays", []))
 		made.deck = kept[1]
+		made.bogarite = kept[2]
 		editor.apply_all()
 	var images := _draw_images(editor.world) if editor else {}
 	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
@@ -161,6 +164,12 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_deck = WGDeck.from_dict(editor.base.deck, tables) if editor.base.deck else WGDeck.new(tables, w.final_seed)
 	editor.base.deck = {}
 	_deck_tools.open(_deck, editor)
+	_bogarite = WGBogarite.from_dict(editor.base.bogarite, w, tables)
+	editor.base.bogarite = {}
+	_bogarite_tools.open(_bogarite, w)
+	_space.landmarks.bogarite = _bogarite
+	_space.landmarks.color = Color(str(tables.bogarite.color))
+	_space.landmarks.world = w
 	for key in images:
 		_images[key] = ImageTexture.create_from_image(images[key])
 	_dot_colors.clear()
@@ -182,8 +191,8 @@ func _describe_world() -> void:
 	var w := world
 	var f := w.fairness
 	var at_sea := w.starts.filter(func(s): return s.home == "sea").size()
-	_info.text = "Fairness %d%%\n  Land %d%%   Resources %d%%\n  Rivals %d%%   Entrances %d%%\n%d land and %d underwater nations\n%d entrances, %d shafts\n%d resource nodes" % [
-		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100,
+	_info.text = "Fairness %d%%\n  Land %d%%   Resources %d%%\n  Rivals %d%%   Entrances %d%%\n  Bogarite %d%%\n%d land and %d underwater nations\n%d entrances, %d shafts\n%d resource nodes" % [
+		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100, f.get("bogarite", 0.0) * 100,
 		w.starts.size() - at_sea, at_sea, w.entrances.size(), w.shafts.size(), w.resources.size()]
 	if not _warnings.is_empty():
 		_info.text += "\n\nCheck the map:\n" + "\n".join(_warnings)
@@ -198,6 +207,9 @@ func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> v
 		_images[key].update(_pictures[key])
 	if areas.has(_layer()):
 		_space.scenery.replant(w, areas[_layer()])
+	_bogarite.use(w)
+	_bogarite_tools.world = w
+	_space.landmarks.world = w
 	_describe_world()
 	_map.queue_redraw()
 	_space.wake()
@@ -239,6 +251,7 @@ func _refresh_view() -> void:
 	_legend.visible = not _in_3d.button_pressed
 	_edit_tools.show_layer(_layer(), _in_3d.button_pressed and _edit.button_pressed and not _space.driving)
 	_deck_tools.visible = _in_3d.button_pressed and _show_deck.button_pressed
+	_bogarite_tools.visible = _deck_tools.visible
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
@@ -323,6 +336,15 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			if p != Vector2.INF:
 				canvas.draw_circle(p, dot + 1.0, INK)
 				canvas.draw_circle(p, dot, _dot_colors[n.id])
+	# The 3D view shows the crystals themselves.
+	if canvas == _map or _show_resources.button_pressed:
+		for c in world.crystals:
+			var p: Vector2 = place.call(Vector2(c.pos) + middle) if c.layer == layer else Vector2.INF
+			if p != Vector2.INF:
+				var r: float = {"home": 4.0, "wild": 5.0, "deep": 6.0}[c.kind]
+				canvas.draw_circle(p, r + 1.5, INK)
+				canvas.draw_circle(p, r, _space.landmarks.color)
+				canvas.draw_circle(p - Vector2(r, r) * 0.3, r * 0.3, Color.WHITE)
 	for s in world.shafts:
 		if s.from == layer or s.to == layer:
 			var p: Vector2 = place.call(Vector2(s.pos) + middle)
@@ -352,17 +374,26 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			canvas.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
 			canvas.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
 			canvas.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
+			if _show_deck.button_pressed:
+				for i in int(_bogarite.rules.spheres_per_draw):
+					var pip := p + Vector2((i - (_bogarite.rules.spheres_per_draw - 1) * 0.5) * 11.0, 21.0)
+					canvas.draw_circle(pip, 5.0, INK)
+					canvas.draw_circle(pip, 3.5, _space.landmarks.color.lightened(0.2) if i < _bogarite.nations[s.player].shrine else MUTED.darkened(0.5))
 
 
 ## Shows where a card is at work.
 func _go_to(play: Dictionary) -> void:
-	var item := 0 if play.layer < 0 else 3 + int(play.layer)
+	_look_at(play.layer, play.at * world.size, clampf(play.radius * 3.2, 1500.0, 9000.0))
+
+
+func _look_at(layer: int, cell: Vector2, distance: float) -> void:
+	var item := 0 if layer < 0 else 3 + layer
 	if _view.selected != item:
 		_view.select(item)
 	_refresh_view()
 	while _relief_thread:
 		await get_tree().process_frame
-	_space.look_at_cell(play.at * world.size, clampf(play.radius * 3.2, 1500.0, 9000.0))
+	_space.look_at_cell(cell, distance)
 
 
 func _map_input(event: InputEvent) -> void:
@@ -388,6 +419,10 @@ func _describe(cell: Vector2i) -> void:
 		return
 	var i := world.index(cell)
 	var key := _view_key()
+	for c in world.crystals:
+		if c.layer == _layer() and Vector2(c.pos - cell).length() * world.cell_meters() < 45.0:
+			_hover.text = "Bogarite crystal, %d of %d power, regrows %s a minute" % [_bogarite.power_of(c.id), c.power, c.regrow]
+			return
 	if key.x == WGRender.View.UNDERGROUND:
 		var cave := world.underground[key.y]
 		if cave.flooded[i]:
@@ -424,6 +459,8 @@ func _on_file(path: String) -> void:
 			await get_tree().process_frame
 		if _deck.draws > 0:
 			world.deck = _deck.to_dict()
+		if not _bogarite.untouched():
+			world.bogarite = _bogarite.to_dict()
 		if not _editor.edits.is_empty() or not _editor.plays.is_empty():
 			world.base = _editor.base
 			world.edits = _editor.edits
@@ -431,6 +468,7 @@ func _on_file(path: String) -> void:
 		world.base = null
 		world.edits = null
 		world.deck = {}
+		world.bogarite = {}
 		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
 		return
 	_keep_edits()
@@ -446,6 +484,7 @@ func _read_file(path: String) -> void:
 	if loaded:
 		editor = WGEditor.new(loaded.base if loaded.edits else loaded, loaded.edits)
 		editor.base.deck = loaded.deck
+		editor.base.bogarite = loaded.bogarite
 		WGTables.load_default().add_new_biomes(editor.base)
 		editor.world = editor.base.copy()
 		editor.plays.assign(loaded.deck.get("plays", []))
@@ -655,6 +694,8 @@ func _build_ui() -> void:
 	right.add_child(_edit_tools)
 	_deck_tools = WGDeckTools.new()
 	right.add_child(_deck_tools)
+	_bogarite_tools = WGBogariteTools.new()
+	right.add_child(_bogarite_tools)
 	right.add_child(_map)
 	_space = WGView3D.new()
 	_space.size_flags_vertical = SIZE_EXPAND_FILL
@@ -671,6 +712,9 @@ func _build_ui() -> void:
 	add_child(_hud)
 	_deck_tools.setup(_edit_tools, _hud)
 	_deck_tools.go_to.connect(_go_to)
+	_bogarite_tools.setup(_deck_tools, _edit_tools, _hud)
+	_bogarite_tools.look_at.connect(_look_at)
+	_bogarite_tools.changed.connect(func(): _space.landmarks.dirty = true; _space.wake())
 	_edit_tools.world_changed.connect(_on_world_changed)
 	_edit_tools.warned.connect(func(warnings: PackedStringArray): _warnings = warnings; _describe_world())
 	_map.visible = false

@@ -39,6 +39,7 @@ var _time := 0.0
 var _leaving := -1.0
 var _was_paused := false
 var _note := ""
+var _caption := ""
 var _card_space := Transform2D()
 
 
@@ -52,8 +53,9 @@ func _init() -> void:
 	set_process(false)
 
 
-## Shows the draw and returns once the cards have been read.
-func present(cards: Array, shuffle := true) -> void:
+## Shows the draw and returns once the cards have been read. The caption says who set it off.
+func present(cards: Array, shuffle := true, caption := "") -> void:
+	_caption = caption
 	_cards = cards
 	_shuffles = shuffle
 	_begin()
@@ -121,6 +123,10 @@ func _draw() -> void:
 		_text_line(_note, Vector2(0, middle.y), size.x, 15 * px * 0.5, Color(PAPER, 1.0 - out))
 		return
 	var t := _time - DEAL_IN - SHUFFLE
+	if _caption != "":
+		var above := maxf(middle.y - (CARD.y * 0.5 + 9.0) * px, 24.0)
+		draw_string_outline(title_font(), Vector2(0, above), _caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, int(10 * px), 6, Color(INK, 1.0 - out))
+		draw_string(title_font(), Vector2(0, above), _caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, int(10 * px), Color(PAPER, 1.0 - out))
 	if t < 0.0:
 		_draw_shuffle(middle, px)
 		return

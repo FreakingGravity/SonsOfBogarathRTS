@@ -22,7 +22,7 @@ func setup(edits: WGEditTools, hud: WGDeckHud) -> void:
 	_edits = edits
 	_hud = hud
 	add_theme_constant_override("h_separation", 6)
-	_draw = _button("Draw 3 cards", "Pause the world, shuffle its deck and let three cards change the map", trigger)
+	_draw = _button("Draw 3 cards", "Pause the world, shuffle its deck and let three cards change the map", func(): trigger())
 	_pick = OptionButton.new()
 	add_child(_pick)
 	_play = _button("Play this card", "Try one card. It finds its own place on the map.", func(): play(_pick.get_selected_metadata()))
@@ -55,11 +55,11 @@ func open(with: WGDeck, editor: WGEditor) -> void:
 
 
 ## What a game would call on its own trigger: draw, show the cards, then let them work.
-func trigger() -> void:
+func trigger(caption := "") -> void:
 	if _hud.visible or deck == null:
 		return
 	var result := deck.trigger(_editor.world)
-	await _show(result.drawn, result.areas, true)
+	await _show(result.drawn, result.areas, true, caption)
 	if not result.plays.is_empty():
 		go_to.emit(result.plays[-1])
 
@@ -76,12 +76,12 @@ func play(id: String) -> void:
 
 
 ## The map is worked out while the cards are on show, and changes when they leave.
-func _show(cards: Array, areas: Dictionary, shuffle: bool) -> void:
+func _show(cards: Array, areas: Dictionary, shuffle: bool, caption := "") -> void:
 	_edits.hold = true
 	_finish(areas)
 	_draw.disabled = true
 	_play.disabled = true
-	await _hud.present(cards, shuffle)
+	await _hud.present(cards, shuffle, caption)
 	_edits.hold = false
 	_draw.disabled = false
 	_play.disabled = false

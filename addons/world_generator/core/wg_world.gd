@@ -4,7 +4,7 @@ extends RefCounted
 ## A finished world. Grids are row-major: index = y * size + x. Heights are metres, sea level is 0.
 ## Grids are plain arrays, so later tools can edit them at any time.
 
-const FORMAT := 5
+const FORMAT := 6
 const MAGIC := "BOGWORLD"
 enum Water { NONE, OCEAN, LAKE, RIVER, FORD }
 
@@ -38,7 +38,13 @@ var entrances: Array[Dictionary] = []
 var shafts: Array[Dictionary] = []
 ## { id: String, pos: Vector2i, layer: int, amount: int }. Layer -1 is the surface.
 var resources: Array[Dictionary] = []
-## { land, resources, rivals, entrances, total }, each 0 to 1. 1 means every player is equal.
+## Bogarite: { id: int, pos: Vector2i, layer: int, kind: "home", "wild" or "deep", power: float,
+## regrow: float (a minute), near: int }. near is the player it was laid out for, -1 in the caves.
+var crystals: Array[Dictionary] = []
+## One in every home base: { player: int, pos: Vector2i }.
+var shrines: Array[Dictionary] = []
+## { land, resources, rivals, entrances, total, bogarite }, each 0 to 1. 1 means every player is equal.
+## total leaves bogarite out, which is placed after the starts are chosen.
 var fairness: Dictionary = {}
 var timings: Dictionary = {}
 ## Only for worlds changed by hand: the world as generated, and the changes. A game that will not
@@ -47,10 +53,12 @@ var base: WGWorld
 var edits: WGEdits
 ## The world deck, as WGDeck.to_dict() made it. Its plays are the cards at work.
 var deck := {}
+## Power, spheres and shrines, as WGBogarite.to_dict() made it.
+var bogarite := {}
 
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
 	"water_level", "cliff", "passable", "sea_passable", "biome", "ice", "biomes", "resource_types", "underground",
-	"starts", "entrances", "shafts", "resources", "fairness"]
+	"starts", "entrances", "shafts", "resources", "crystals", "shrines", "fairness"]
 
 
 func index(p: Vector2i) -> int:
@@ -100,6 +108,8 @@ func save(path: String) -> Error:
 		d.edits = edits.to_dict()
 	if not deck.is_empty():
 		d.deck = deck
+	if not bogarite.is_empty():
+		d.bogarite = bogarite
 	f.store_var(d)
 	var err := f.get_error()
 	f.close()
@@ -119,6 +129,16 @@ static func load_file(path: String) -> WGWorld:
 		w.base = _from_dict(d.base, int(d.format), w.config)
 		w.edits = WGEdits.from_dict(d.edits)
 	w.deck = d.get("deck", {})
+	w.bogarite = d.get("bogarite", {})
+	if int(d.format) < 6:
+		# Worlds from before 0.9 have no bogarite yet. It is laid out as a new world would have it.
+		var g := WGGenerator.for_world(w.base if w.base else w)
+		g.tables.bogarite = WGTables.load_default().bogarite
+		g.add_bogarite()
+		if w.base:
+			w.crystals = w.base.crystals.duplicate()
+			w.shrines = w.base.shrines.duplicate()
+			w.fairness.bogarite = w.base.fairness.bogarite
 	return w
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 - 2026-12-28
+
+- **Bogarite sets off the world deck.** Nations gather power from crystals, distil it into magic spheres
+  and take three of them to the shrine in their home base. Then the world draws.
+- Crystals are placed fairly for land and sea nations: the same ones near every home, richer ones
+  towards the rivals, and the richest in the caves. The fairness list shows how even they are.
+- Crystals and shrines in the 3D view and on the flat map. The balls empty and refill with their power.
+- The World deck bar has buttons to try it, and **Let nations work** to watch it run.
+- Every number is in `30_bogarite.json`. Terrain, starts and resources of old seeds stay the same, and
+  worlds saved earlier get crystals and shrines when opened (format 6).
+
 ## 0.8.0 - 2026-12-28
 
 - **World deck:** one trigger pauses the world, shuffles its deck and draws three cards that change the

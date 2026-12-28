@@ -24,6 +24,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 8. **World deck** opens the deck's bar. **Draw 3 cards** pauses the world, shuffles and draws. You can
    also play one card, fly to a card at work, or end it. "2 left" means it ends after two more draws.
 
+9. Under the deck's bar, pick a nation and press **Gather power**, **Distill sphere** and **Take to
+   shrine**. The third sphere makes the world draw. **Let nations work** does it for every nation, 60
+   times faster than in the game. The three dots under each start show its shrine.
+
 Edits and cards come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
 
@@ -92,6 +96,21 @@ Cards go in the same files, in a `"cards"` list. The built-in ones are in
   - `pits`: shell holes, `metres` deep.
 - For a picture, add `world_cards/<id>.png`, 232 x 144 pixels.
 
+## Bogarite numbers
+
+Crystals, spheres and shrines are set in `addons/world_generator/tables/30_bogarite.json`. To change
+some, put only those in a file in `world_tables/`, for example
+`{"bogarite": {"sphere_power": 250, "wild": {"count": 3}}}`.
+
+- `home`: crystals per nation, at the same `distances` in metres. `wild`: per nation, out towards its
+  closest rival. `deep`: per nation, spread through every cave layer.
+- `power` is what a full crystal holds and `regrow` what comes back each minute.
+- `sphere_power` and `distill_seconds` make one sphere. `spheres_per_draw` fill a shrine.
+- `rest_seconds` is the shortest time between two draws. A shrine filled earlier waits its turn.
+- `gather` is the power a minute of the stand-in workers in the World tab.
+
+Counts, power and regrowth apply to newly generated worlds, the rest to every world.
+
 ## Use a world in code
 
 ```gdscript
@@ -115,7 +134,20 @@ terrain.replace_relief(terrain.relief.updated(editor.world, result.areas[-1]))
 
 `editor.survey()` then brings resources and fairness up to date. It takes longer, so do it at rest.
 
-To draw from the world deck, on whatever should set it off:
+Nations earn a draw with bogarite. Units do the gathering and carrying:
+
+```gdscript
+var bogarite := WGBogarite.new(world, WGTables.load_default())
+bogarite.draw_due.connect(func(player): draw_cards())  # The next example.
+bogarite.gather(player, crystal.id, 20.0)  # From world.crystals. Returns what there was.
+bogarite.distill(player)
+bogarite.pick_up(player)  # A unit takes a finished sphere...
+bogarite.offer(player)  # ...and has reached world.shrines[player].
+bogarite.pass_time(delta)  # Every frame.
+bogarite.use(editor.world)  # After the map changed.
+```
+
+To draw from the world deck:
 
 ```gdscript
 var deck := WGDeck.new(WGTables.load_default(), world.final_seed)
