@@ -1,0 +1,1069 @@
+@tool
+class_name WGGenerator
+extends RefCounted
+## Builds a WGWorld from a config and roll tables. Call generate() from a worker thread:
+## it blocks, and spreads the heavy passes over all CPU cores.
+##
+## Distances in this file are in "map units". The map is always 1024 units wide, so the
+## same seed keeps its layout at every grid size.
+
+signal progress(step: String, fraction: float)
+
+const UNITS := 1024.0
+const BANDS := 32
+## Coarse grid for rivers and cavern tunnels, and a smaller one for travel distances.
+const COARSE := 256
+const NAV := 128
+const REGIONS := 28
+## Height gained per map unit above which ground is a cliff.
+const CLIFF_SLOPE := 0.028
+const TERRACES := 8.0
+const START_RADIUS := 56.0
+const START_SAFE_RADIUS := 64.0
+## Nobody starts on peaks, snow or desert.
+const START_FERTILITY := 0.4
+const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+
+var tables: WGTables
+var cancelled := false
+
+var _cfg: WGConfig
+var _w: WGWorld
+var _n: int
+## Map units per cell.
+var _u: float
+var _seed: int
+var _regions: PackedInt32Array
+var _main_land: PackedByteArray
+var _nav_cost: PackedInt32Array
+var _clock: int
+
+
+func _init(roll_tables: WGTables = null) -> void:
+	tables = roll_tables if roll_tables else WGTables.load_default()
+
+
+## Returns the first world that meets the fairness target, or the fairest one found.
+## Returns null if cancelled or if the tables have errors.
+func generate(config: WGConfig) -> WGWorld:
+	if not tables.errors.is_empty():
+		return null
+	_cfg = config.duplicate()
+	var best: WGWorld = null
+	for attempt in _cfg.max_attempts:
+		_seed = _cfg.world_seed if attempt == 0 else WGHash.combine(_cfg.world_seed, attempt) & 0x7FFFFFFF
+		_build(attempt)
+		if cancelled:
+			return null
+		if best == null or _w.fairness.total > best.fairness.total:
+			best = _w
+		if _w.fairness.total >= _cfg.fairness_target:
+			break
+	best.attempts = _w.attempts
+	progress.emit("Done", 1.0)
+	return best
+
+
+func _build(attempt: int) -> void:
+	_w = WGWorld.new()
+	_w.config = _cfg
+	_w.final_seed = _seed
+	_w.attempts = attempt + 1
+	_w.size = _cfg.size
+	_w.biomes = tables.biomes.duplicate(true)
+	_w.resource_types = tables.resources.duplicate(true)
+	_n = _cfg.size
+	_u = UNITS / _n
+	var steps: Array = [["Shaping land", _make_height], ["Running rivers", _make_rivers],
+		["Finding cliffs", _make_cliffs], ["Rolling biomes", _make_biomes],
+		["Checking routes", _find_main_land], ["Carving the underground", _make_underground],
+		["Placing resources", _place_resources], ["Balancing starts", _place_starts]]
+	for i in steps.size():
+		if cancelled:
+			return
+		var prefix := "" if attempt == 0 else "Reroll %d: " % attempt
+		progress.emit(prefix + steps[i][0], float(i) / steps.size())
+		_clock = Time.get_ticks_msec()
+		steps[i][1].call()
+		_w.timings[steps[i][0]] = Time.get_ticks_msec() - _clock
+
+
+# --- Helpers -------------------------------------------------------------------------------
+
+## Runs work(first_row, end_row) -> Array of packed arrays on every core and joins the bands.
+func _parallel(work: Callable) -> Array:
+	var parts := []
+	parts.resize(BANDS)
+	var n := _n
+	var task := WorkerThreadPool.add_group_task(func(i: int) -> void:
+		parts[i] = work.call(n * i / BANDS, n * (i + 1) / BANDS), BANDS, -1, true, "World generation")
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	var out: Array = parts[0]
+	for i in range(1, BANDS):
+		for k in out.size():
+			out[k].append_array(parts[i][k])
+	return out
+
+
+func _noise(salt: int, wavelength: float, octaves: int, ridged := false) -> FastNoiseLite:
+	var f := FastNoiseLite.new()
+	f.seed = WGHash.combine(_seed, salt) & 0x7FFFFFFF
+	f.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	f.frequency = 1.0 / wavelength
+	f.fractal_type = FastNoiseLite.FRACTAL_RIDGED if ridged else FastNoiseLite.FRACTAL_FBM
+	f.fractal_octaves = octaves
+	return f
+
+
+## The value that the given share of the grid lies below.
+func _quantile(values: PackedFloat32Array, share: float) -> float:
+	var sample := PackedFloat32Array()
+	var step := maxi(1, values.size() / 40000) | 1
+	for i in range(0, values.size(), step):
+		sample.append(values[i])
+	sample.sort()
+	return sample[clampi(int(share * sample.size()), 0, sample.size() - 1)]
+
+
+func _filled(count: int, value: int) -> PackedInt32Array:
+	var a := PackedInt32Array()
+	a.resize(count)
+	a.fill(value)
+	return a
+
+
+## Labels the 4-connected areas of a mask. Returns [labels, sizes]; label 0 is outside the mask.
+func _label(mask: PackedByteArray, n: int) -> Array:
+	var labels := _filled(n * n, 0)
+	var sizes := PackedInt32Array([0])
+	var queue := _filled(n * n, 0)
+	for s in n * n:
+		if mask[s] == 0 or labels[s] != 0:
+			continue
+		var id := sizes.size()
+		var head := 0
+		var tail := 1
+		queue[0] = s
+		labels[s] = id
+		while head < tail:
+			var c := queue[head]
+			head += 1
+			var x := c % n
+			if x > 0 and mask[c - 1] and labels[c - 1] == 0:
+				labels[c - 1] = id
+				queue[tail] = c - 1
+				tail += 1
+			if x < n - 1 and mask[c + 1] and labels[c + 1] == 0:
+				labels[c + 1] = id
+				queue[tail] = c + 1
+				tail += 1
+			if c >= n and mask[c - n] and labels[c - n] == 0:
+				labels[c - n] = id
+				queue[tail] = c - n
+				tail += 1
+			if c < n * n - n and mask[c + n] and labels[c + n] == 0:
+				labels[c + n] = id
+				queue[tail] = c + n
+				tail += 1
+		sizes.append(tail)
+	return [labels, sizes]
+
+
+func _largest(sizes: PackedInt32Array) -> int:
+	var best := 0
+	for i in range(1, sizes.size()):
+		if best == 0 or sizes[i] > sizes[best]:
+			best = i
+	return best
+
+
+func _to_cell(units: Vector2) -> Vector2i:
+	return Vector2i(units / _u).clamp(Vector2i.ZERO, Vector2i(_n - 1, _n - 1))
+
+
+func _units_between(a: Vector2i, b: Vector2i) -> float:
+	return Vector2(a - b).length() * _u
+
+
+# --- Surface -------------------------------------------------------------------------------
+
+func _make_height() -> void:
+	var n := _n
+	var u := _u
+	var warp_x := _noise(1, 260.0, 2)
+	var warp_y := _noise(2, 260.0, 2)
+	var land := _noise(3, 420.0, 5)
+	var base: PackedFloat32Array = _parallel(func(y0: int, y1: int) -> Array:
+		var out := PackedFloat32Array()
+		out.resize((y1 - y0) * n)
+		var o := 0
+		for y in range(y0, y1):
+			var py := (y + 0.5) * u
+			var ey := pow(absf(py / 512.0 - 1.0), 3.0)
+			for x in n:
+				var px := (x + 0.5) * u
+				var v := land.get_noise_2d(px + warp_x.get_noise_2d(px, py) * 90.0,
+						py + warp_y.get_noise_2d(px, py) * 90.0)
+				# A rounded falloff that starts early, so noise shapes the coast, not the map border.
+				var edge := pow(pow(absf(px / 512.0 - 1.0), 3.0) + ey, 1.0 / 3.0)
+				out[o] = v - smoothstep(0.45, 1.05, edge) * 0.95 - smoothstep(0.88, 1.0, edge) * 0.6
+				o += 1
+		return [out])[0]
+	var sea := _quantile(base, 1.0 - _cfg.land_amount)
+	var ridges := _noise(4, 210.0, 5, true)
+	var ranges := _noise(5, 300.0, 2)
+	var rough := _noise(6, 60.0, 4)
+	var cliffs := _noise(7, 110.0, 2)
+	var range_cut := 0.45 - _cfg.mountain_amount * 0.9
+	var cliff_cut := 0.55 - _cfg.cliff_amount * 1.1
+	var top := _cfg.max_height_m
+	var deep := _cfg.max_sea_depth_m
+	_w.height = _parallel(func(y0: int, y1: int) -> Array:
+		var out := base.slice(y0 * n, y1 * n)
+		var o := 0
+		for y in range(y0, y1):
+			var py := (y + 0.5) * u
+			for x in n:
+				var px := (x + 0.5) * u
+				var l := out[o] - sea
+				if l <= 0.0:
+					out[o] = maxf(l * 2.5, -1.0) * deep - 0.5
+				else:
+					var inland := smoothstep(0.0, 0.16, l)
+					var h := 0.012 + (1.0 - exp(-l * 1.5)) * 0.42 \
+							+ rough.get_noise_2d(px, py) * 0.09 * inland
+					var r := ranges.get_noise_2d(px, py)
+					if r > range_cut:
+						var ridge := ridges.get_noise_2d(px, py) * 0.5 + 0.5
+						h += smoothstep(range_cut, range_cut + 0.35, r) * inland * ridge * ridge * 0.75
+					# Terraces make flat plateaus with cliffs. Where the terraces fade out,
+					# the slope stays gentle and works as a ramp.
+					var t := smoothstep(cliff_cut, cliff_cut + 0.12, cliffs.get_noise_2d(px, py))
+					if t > 0.0:
+						var level := floorf(h * TERRACES)
+						var stepped := (level + smoothstep(0.42, 0.58, h * TERRACES - level)) / TERRACES
+						h = lerpf(h, maxf(stepped, 0.012), t)
+					out[o] = clampf(h, 0.004, 1.0) * top
+				o += 1
+		return [out])[0]
+
+
+## Floods the land inward from the sea, which gives every cell a downhill route and finds lakes.
+func _make_rivers() -> void:
+	var n := _n
+	var g := mini(COARSE, n)
+	var k := n / g
+	var gg := g * g
+	var h := PackedFloat32Array()
+	h.resize(gg)
+	for y in g:
+		for x in g:
+			h[y * g + x] = _w.height[(y * k + k / 2) * n + x * k + k / 2]
+	var top := _cfg.max_height_m
+	var buckets: Array[PackedInt32Array] = []
+	buckets.resize(2049)
+	var level := PackedFloat32Array(h)
+	var parent := _filled(gg, -2)
+	for i in gg:
+		if h[i] < 0.0:
+			level[i] = 0.0
+			parent[i] = -1
+			buckets[0].append(i)
+		elif i % g == 0 or i % g == g - 1 or i < g or i >= gg - g:
+			parent[i] = -1
+			buckets[int(h[i] / top * 2048.0)].append(i)
+	var order := PackedInt32Array()
+	for b in buckets.size():
+		var at := 0
+		while at < buckets[b].size():
+			var c := buckets[b][at]
+			at += 1
+			order.append(c)
+			var cx := c % g
+			var cy := c / g
+			for d in DIRS:
+				var x := cx + d.x
+				var y := cy + d.y
+				if x < 0 or y < 0 or x >= g or y >= g:
+					continue
+				var i := y * g + x
+				if parent[i] != -2:
+					continue
+				parent[i] = c
+				level[i] = maxf(h[i], level[c])
+				buckets[maxi(b, int(level[i] / top * 2048.0))].append(i)
+	var flow := PackedFloat32Array()
+	flow.resize(gg)
+	flow.fill(1.0)
+	for j in range(order.size() - 1, -1, -1):
+		var c := order[j]
+		if parent[c] >= 0:
+			flow[parent[c]] += flow[c]
+	_w.water.resize(n * n)
+	_w.water_level.resize(n * n)
+	for i in n * n:
+		if _w.height[i] < 0.0:
+			_w.water[i] = WGWorld.Water.OCEAN
+	_fill_lakes(h, level, g, k)
+	if _cfg.river_amount <= 0.0:
+		return
+	# Flow is counted in coarse cells, so scale the threshold with the coarse grid.
+	var need := lerpf(520.0, 60.0, _cfg.river_amount) * gg / float(COARSE * COARSE)
+	var along := _filled(gg, 0)
+	for c in order:
+		var p := parent[c]
+		if p < 0:
+			continue
+		along[c] = along[p] + 1
+		if flow[c] < need or h[c] < 0.0:
+			continue
+		var a := _river_point(c, g)
+		var b := _river_point(p, g)
+		var width := clampf(1.3 + sqrt(flow[c] / need) * 0.8, 1.5, 6.0)
+		_draw_river(a, b, level[c], level[p], width, along[c] % 16 >= 14)
+
+
+func _river_point(c: int, g: int) -> Vector2:
+	var s := UNITS / g
+	return Vector2(c % g + 0.2 + 0.6 * WGHash.unit(_seed, 11, c), c / g + 0.2 + 0.6 * WGHash.unit(_seed, 12, c)) * s
+
+
+func _draw_river(a: Vector2, b: Vector2, level_a: float, level_b: float, width: float, ford: bool) -> void:
+	# At least one full cell plus its corners, so nothing slips through diagonally.
+	var r := maxf(width * 0.5 / _u, 0.75)
+	var pa := a / _u
+	var pb := b / _u
+	var ab := pb - pa
+	var lo := Vector2i((pa.min(pb) - Vector2(r, r)).floor()).clampi(0, _n - 1)
+	var hi := Vector2i((pa.max(pb) + Vector2(r, r)).ceil()).clampi(0, _n - 1)
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			var p := Vector2(x + 0.5, y + 0.5)
+			var t := clampf((p - pa).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+			if p.distance_to(pa + ab * t) > r:
+				continue
+			var i := y * _n + x
+			var kind := _w.water[i]
+			if kind == WGWorld.Water.OCEAN or kind == WGWorld.Water.LAKE:
+				continue
+			var surface := lerpf(level_a, level_b, t)
+			if kind == WGWorld.Water.NONE:
+				_w.water_level[i] = surface
+			else:
+				_w.water_level[i] = minf(_w.water_level[i], surface)
+			_w.water[i] = WGWorld.Water.FORD if ford else WGWorld.Water.RIVER
+			_w.height[i] = minf(_w.height[i], _w.water_level[i] - (0.5 if ford else 4.0))
+
+
+func _fill_lakes(h: PackedFloat32Array, level: PackedFloat32Array, g: int, k: int) -> void:
+	var shallow := _cfg.max_height_m * 0.004
+	var deep_enough := _cfg.max_height_m * 0.03
+	var mask := PackedByteArray()
+	mask.resize(g * g)
+	for i in g * g:
+		mask[i] = 1 if h[i] >= 0.0 and level[i] - h[i] > shallow else 0
+	var found := _label(mask, g)
+	var labels: PackedInt32Array = found[0]
+	var depth := PackedFloat32Array()
+	depth.resize(found[1].size())
+	for i in g * g:
+		depth[labels[i]] = maxf(depth[labels[i]], level[i] - h[i])
+	var min_size := 14.0 * g * g / float(COARSE * COARSE)
+	# Spread from the middle of each coarse tile so the shore follows the detailed terrain.
+	var queue := PackedInt32Array()
+	for i in g * g:
+		if mask[i] == 0 or found[1][labels[i]] < min_size or depth[labels[i]] < deep_enough:
+			continue
+		var j := (i / g * k + k / 2) * _n + i % g * k + k / 2
+		_w.water[j] = WGWorld.Water.LAKE
+		_w.water_level[j] = level[i]
+		queue.append(j)
+	var at := 0
+	var ring_end := queue.size()
+	for ring in k * 3:
+		while at < ring_end:
+			var c := queue[at]
+			at += 1
+			for d in 4:
+				var x := c % _n + DIRS[d].x
+				var y := c / _n + DIRS[d].y
+				if x < 0 or y < 0 or x >= _n or y >= _n:
+					continue
+				var j := y * _n + x
+				if _w.water[j] == WGWorld.Water.NONE and _w.height[j] < _w.water_level[c] - 0.5:
+					_w.water[j] = WGWorld.Water.LAKE
+					_w.water_level[j] = _w.water_level[c]
+					queue.append(j)
+		ring_end = queue.size()
+
+
+func _make_cliffs() -> void:
+	var n := _n
+	var height := _w.height
+	var water := _w.water
+	var limit := CLIFF_SLOPE * _u * _cfg.max_height_m * 2.0
+	var out := _parallel(func(y0: int, y1: int) -> Array:
+		var cliff := PackedByteArray()
+		cliff.resize((y1 - y0) * n)
+		var open := cliff.duplicate()
+		var o := 0
+		for y in range(y0, y1):
+			var up := -n if y > 0 else 0
+			var down := n if y < n - 1 else 0
+			for x in n:
+				var i := y * n + x
+				var kind := water[i]
+				if kind == WGWorld.Water.NONE:
+					var dx := height[i + (1 if x < n - 1 else 0)] - height[i - (1 if x > 0 else 0)]
+					var dy := height[i + down] - height[i + up]
+					if dx * dx + dy * dy > limit * limit:
+						cliff[o] = 1
+					else:
+						open[o] = 1
+				elif kind == WGWorld.Water.FORD:
+					open[o] = 1
+				o += 1
+		return [cliff, open])
+	_w.cliff = out[0]
+	_w.passable = out[1]
+	# Clear the banks beside each ford, or carved gorges would seal the crossing.
+	var reach := maxi(1, int(3.0 / _u))
+	for i in n * n:
+		if water[i] != WGWorld.Water.FORD:
+			continue
+		var cx := i % n
+		var cy := i / n
+		for y in range(maxi(cy - reach, 0), mini(cy + reach + 1, n)):
+			for x in range(maxi(cx - reach, 0), mini(cx + reach + 1, n)):
+				var j := y * n + x
+				if _w.cliff[j]:
+					_w.cliff[j] = 0
+					_w.passable[j] = 1
+
+
+# --- Biomes --------------------------------------------------------------------------------
+
+func _region_center(rx: int, ry: int) -> Vector2:
+	return Vector2(rx + 0.15 + 0.7 * WGHash.unit(_seed, 21, rx, ry),
+			ry + 0.15 + 0.7 * WGHash.unit(_seed, 22, rx, ry)) * UNITS / REGIONS
+
+
+## Most regions share their roll with neighbours, so the same biome wins across wide areas
+## wherever the climate allows it. The rest roll alone and add variety.
+func _region_roll(salt: int, rx: int, ry: int) -> int:
+	if WGHash.unit(_seed, salt + 1000, rx, ry) < 0.18:
+		return WGHash.combine(_seed, salt, rx, ry)
+	var gx := floori((rx + WGHash.unit(_seed, salt + 1001, rx, ry) * 1.6) / 4.0)
+	var gy := floori((ry + WGHash.unit(_seed, salt + 1002, rx, ry) * 1.6) / 4.0)
+	return WGHash.combine(_seed, salt + 1003, gx, gy)
+
+
+func _make_biomes() -> void:
+	var n := _n
+	var u := _u
+	var heat := _noise(23, 380.0, 3)
+	var wet := _noise(24, 260.0, 3)
+	var span := UNITS / REGIONS
+	var stride := REGIONS + 2
+	var centers := PackedVector2Array()
+	var land := PackedByteArray()
+	var coast := PackedByteArray()
+	var peak := PackedByteArray()
+	var ocean := PackedByteArray()
+	for ry in range(-1, REGIONS + 1):
+		for rx in range(-1, REGIONS + 1):
+			var c := _region_center(rx, ry)
+			centers.append(c)
+			var cell := _to_cell(c)
+			var ground := maxf(_w.height[_w.index(cell)] / _cfg.max_height_m, 0.0)
+			# North is cold and south is hot.
+			var temp := clampf(c.y / UNITS * 0.9 + 0.05 + heat.get_noise_2dv(c) * 0.35
+					- ground * 0.45 + _cfg.temperature_shift, 0.0, 1.0)
+			var moist := clampf(0.5 + wet.get_noise_2dv(c) * 1.1 + _cfg.moisture_shift, 0.0, 1.0)
+			var roll := _region_roll(25, rx, ry)
+			land.append(tables.roll_biome("land", temp, moist, 0, roll))
+			coast.append(tables.roll_biome("coast", temp, moist, 0, roll))
+			peak.append(tables.roll_biome("mountain", temp, moist, 0, roll))
+			ocean.append(tables.roll_biome("ocean", temp, moist, 0, roll))
+	var warp_x := _noise(26, 45.0, 3)
+	var warp_y := _noise(27, 45.0, 3)
+	var height := _w.height
+	var beach_top := _cfg.max_height_m * 0.03
+	var peak_line := _cfg.max_height_m * 0.6
+	var out := _parallel(func(y0: int, y1: int) -> Array:
+		var region := PackedInt32Array()
+		region.resize((y1 - y0) * n)
+		var biome := PackedByteArray()
+		biome.resize((y1 - y0) * n)
+		var o := 0
+		for y in range(y0, y1):
+			for x in n:
+				var px := (x + 0.5) * u
+				var py := (y + 0.5) * u
+				var p := Vector2(px + warp_x.get_noise_2d(px, py) * 26.0,
+						py + warp_y.get_noise_2d(px, py) * 26.0)
+				var rx := clampi(int(p.x / span), 0, REGIONS - 1)
+				var ry := clampi(int(p.y / span), 0, REGIONS - 1)
+				var best := 0
+				var best_d := INF
+				for r in range(ry * stride, (ry + 3) * stride, stride):
+					for i in range(r + rx, r + rx + 3):
+						var d := p.distance_squared_to(centers[i])
+						if d < best_d:
+							best_d = d
+							best = i
+				region[o] = best
+				var h := height[y0 * n + o]
+				if h < 0.0:
+					biome[o] = ocean[best]
+				elif h < beach_top:
+					biome[o] = coast[best]
+				elif h > peak_line:
+					biome[o] = peak[best]
+				else:
+					biome[o] = land[best]
+				o += 1
+		return [region, biome])
+	_regions = out[0]
+	_w.biome = out[1]
+
+
+# --- Routes --------------------------------------------------------------------------------
+
+func _find_main_land() -> void:
+	var n := _n
+	var found := _label(_w.passable, n)
+	var labels: PackedInt32Array = found[0]
+	var main := _largest(found[1])
+	_main_land = _parallel(func(y0: int, y1: int) -> Array:
+		var out := PackedByteArray()
+		out.resize((y1 - y0) * n)
+		for o in out.size():
+			out[o] = 1 if labels[y0 * n + o] == main else 0
+		return [out])[0]
+	# Travel grid: a tile is usable if enough of it can be walked. Cost is per map unit x 10.
+	var k := n / NAV
+	_nav_cost = _filled(NAV * NAV, 0)
+	var move: PackedFloat32Array = []
+	for b in tables.biomes:
+		move.append(maxf(float(b.get("move_cost", 1.0)), 0.1))
+	for ty in NAV:
+		for tx in NAV:
+			var open := 0
+			var cost := 0.0
+			for y in range(ty * k, ty * k + k):
+				for x in range(tx * k, tx * k + k):
+					var i := y * n + x
+					if _main_land[i]:
+						open += 1
+						cost += move[_w.biome[i]]
+			if open * 5 >= k * k * 2:
+				_nav_cost[ty * NAV + tx] = maxi(1, int(cost / open * 10.0))
+
+
+func _nav_tile(cell: Vector2i) -> int:
+	var k := _n / NAV
+	return cell.y / k * NAV + cell.x / k
+
+
+## Travel cost from a cell to every tile, or -1 where it cannot be reached.
+func _travel(from: Vector2i) -> PackedInt32Array:
+	var dist := _filled(NAV * NAV, -1)
+	var done := PackedByteArray()
+	done.resize(NAV * NAV)
+	var buckets: Array[PackedInt32Array] = [PackedInt32Array([_nav_tile(from)])]
+	dist[_nav_tile(from)] = 0
+	var b := 0
+	while b < buckets.size():
+		var at := 0
+		while at < buckets[b].size():
+			var c := buckets[b][at]
+			at += 1
+			if done[c]:
+				continue
+			done[c] = 1
+			var cx := c % NAV
+			var cy := c / NAV
+			for j in 8:
+				var x := cx + DIRS[j].x
+				var y := cy + DIRS[j].y
+				if x < 0 or y < 0 or x >= NAV or y >= NAV:
+					continue
+				var i := y * NAV + x
+				if _nav_cost[i] == 0 or done[i]:
+					continue
+				# No cutting across blocked corners.
+				if j >= 4 and (_nav_cost[cy * NAV + x] == 0 or _nav_cost[y * NAV + cx] == 0):
+					continue
+				var d := dist[c] + _nav_cost[i] * (14 if j >= 4 else 10) / 10
+				if dist[i] < 0 or d < dist[i]:
+					dist[i] = d
+					while buckets.size() <= d:
+						buckets.append(PackedInt32Array())
+					buckets[d].append(i)
+		b += 1
+	return dist
+
+
+# --- Underground ---------------------------------------------------------------------------
+
+func _make_underground() -> void:
+	var n := _n
+	var u := _u
+	for layer in _cfg.underground_layers:
+		if cancelled:
+			return
+		var salt := 40 + layer * 10
+		var warp := _noise(salt, 130.0, 2)
+		var halls := _noise(salt + 1, 230.0, 4)
+		var field: PackedFloat32Array = _parallel(func(y0: int, y1: int) -> Array:
+			var out := PackedFloat32Array()
+			out.resize((y1 - y0) * n)
+			var o := 0
+			for y in range(y0, y1):
+				var py := (y + 0.5) * u
+				for x in n:
+					var px := (x + 0.5) * u
+					var v := halls.get_noise_2d(px + warp.get_noise_2d(px, py) * 60.0,
+							py + warp.get_noise_2d(py + 5000.0, px) * 60.0)
+					var edge := maxf(absf(px / 512.0 - 1.0), absf(py / 512.0 - 1.0))
+					var ragged := edge + warp.get_noise_2d(px * 2.0, py * 2.0 + 900.0) * 0.22
+					out[o] = v - smoothstep(0.78, 0.98, ragged) * 0.8 - (2.0 if edge > 0.97 else 0.0)
+					o += 1
+			return [out])[0]
+		# Pillars take back about a tenth of the open space.
+		var cut := _quantile(field, 1.0 - _cfg.underground_amount * 1.09)
+		# Rock pillars and spurs break up the largest halls.
+		var pillars := _noise(salt + 2, 34.0, 2)
+		var open: PackedByteArray = _parallel(func(y0: int, y1: int) -> Array:
+			var out := PackedByteArray()
+			out.resize((y1 - y0) * n)
+			for o in out.size():
+				var v := field[y0 * n + o] - cut
+				if v > 0.0 and (v < 0.05 or pillars.get_noise_2d((o % n + 0.5) * u, (y0 + o / n + 0.5) * u) < 0.42):
+					out[o] = 1
+			return [out])[0]
+		open = _join_caverns(open)
+		_w.underground.append(_shape_layer(layer, open, field, cut, salt))
+	_place_shafts()
+
+
+## Links every sizable cavern with tunnels, then seals whatever is still cut off.
+func _join_caverns(open: PackedByteArray) -> PackedByteArray:
+	var n := _n
+	var g := mini(COARSE, n)
+	var k := n / g
+	# Label at full detail, then sample, so a thin wall between two caverns is not missed.
+	var found := _label(open, n)
+	var sizes: PackedInt32Array = found[1]
+	var owner := _filled(g * g, 0)
+	for i in g * g:
+		owner[i] = found[0][(i / g * k + k / 2) * n + i % g * k + k / 2]
+	var min_size := 24.0 * n * n / float(COARSE * COARSE)
+	var from := _filled(g * g, -1)
+	var steps := _filled(g * g, 0)
+	var queue := PackedInt32Array()
+	for i in g * g:
+		if owner[i] > 0 and sizes[owner[i]] >= min_size:
+			queue.append(i)
+		else:
+			owner[i] = 0
+	# Grow all caverns outward at once. Where two meet is a short tunnel between them.
+	var links := {}
+	var at := 0
+	while at < queue.size():
+		var c := queue[at]
+		at += 1
+		for j in 4:
+			var x := c % g + DIRS[j].x
+			var y := c / g + DIRS[j].y
+			if x < 2 or y < 2 or x >= g - 2 or y >= g - 2:
+				continue
+			var i := y * g + x
+			if owner[i] == 0:
+				owner[i] = owner[c]
+				from[i] = c
+				steps[i] = steps[c] + 1
+				queue.append(i)
+			elif owner[i] != owner[c]:
+				var key := Vector2i(mini(owner[i], owner[c]), maxi(owner[i], owner[c]))
+				var length := steps[i] + steps[c]
+				if not links.has(key) or length < links[key][0]:
+					links[key] = [length, c, i]
+	var sorted := links.values()
+	sorted.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	var root := PackedInt32Array(range(sizes.size()))
+	for link in sorted:
+		var a := owner[link[1]]
+		var b := owner[link[2]]
+		while root[a] != a:
+			a = root[a]
+		while root[b] != b:
+			b = root[b]
+		# A few extra links make loops, so the underground is not one long corridor.
+		if a == b and WGHash.unit(_seed, 31, link[1]) > 0.2:
+			continue
+		root[a] = b
+		var path := PackedInt32Array()
+		var c: int = link[1]
+		while c >= 0:
+			path.append(c)
+			c = from[c]
+		path.reverse()
+		c = link[2]
+		while c >= 0:
+			path.append(c)
+			c = from[c]
+		_carve_tunnel(open, path, g)
+	var full := _label(open, n)
+	var labels: PackedInt32Array = full[0]
+	var main := _largest(full[1])
+	for i in n * n:
+		if open[i] and labels[i] != main:
+			open[i] = 0
+	return open
+
+
+## Follows a grid path as a smooth, wandering tunnel that starts and ends inside the caverns.
+func _carve_tunnel(open: PackedByteArray, path: PackedInt32Array, g: int) -> void:
+	var step := UNITS / g
+	var wander := _noise(35, 55.0, 2)
+	var points := PackedVector2Array()
+	for c in path:
+		points.append(Vector2(c % g + 0.5, c / g + 0.5) * step)
+	for smoothing in 14:
+		var old := points.duplicate()
+		for i in range(1, points.size() - 1):
+			points[i] = (old[i - 1] + old[i] * 2.0 + old[i + 1]) * 0.25
+	for i in points.size():
+		var p := points[i]
+		var sway := sin(PI * i / maxf(points.size() - 1, 1.0)) * 22.0
+		points[i] = p + Vector2(wander.get_noise_2dv(p), wander.get_noise_2d(p.y + 900.0, p.x)) * sway
+	for i in points.size() - 1:
+		var pieces := ceili(points[i].distance_to(points[i + 1]) / _u) + 1
+		for j in pieces + 1:
+			var p := points[i].lerp(points[i + 1], float(j) / pieces)
+			_carve(open, p / _u, maxf((4.5 + wander.get_noise_2d(p.x, p.y + 3000.0) * 3.0) / _u, 1.5))
+
+
+func _carve(open: PackedByteArray, at: Vector2, r: float) -> void:
+	for y in range(maxi(int(at.y - r), 1), mini(int(at.y + r) + 2, _n - 1)):
+		for x in range(maxi(int(at.x - r), 1), mini(int(at.x + r) + 2, _n - 1)):
+			if at.distance_squared_to(Vector2(x + 0.5, y + 0.5)) <= r * r:
+				open[y * _n + x] = 1
+
+
+func _shape_layer(layer: int, open: PackedByteArray, field: PackedFloat32Array, cut: float, salt: int) -> Dictionary:
+	var n := _n
+	var u := _u
+	var rolls := PackedByteArray()
+	for r in (REGIONS + 2) * (REGIONS + 2):
+		rolls.append(tables.roll_biome("underground", 0.5, 0.5, layer,
+				_region_roll(32 + layer, r % (REGIONS + 2), r / (REGIONS + 2))))
+	var hills := _noise(salt + 3, 90.0, 3)
+	var regions := _regions
+	# The layer above, which this one must stay below.
+	var above: PackedFloat32Array = _w.height if layer == 0 else _w.underground[layer - 1].floor
+	var bed := -(_cfg.max_sea_depth_m + 80.0) - layer * 160.0
+	var last := n * n - 1
+	var out := _parallel(func(y0: int, y1: int) -> Array:
+		var floors := PackedFloat32Array()
+		floors.resize((y1 - y0) * n)
+		var ceilings := floors.duplicate()
+		var biome := PackedByteArray()
+		biome.resize(floors.size())
+		for o in floors.size():
+			var i := y0 * n + o
+			var f := bed + hills.get_noise_2d((i % n + 0.5) * u, (i / n + 0.5) * u) * 30.0
+			# Halls get taller away from their walls. Tunnels stay low.
+			var c := f + 12.0 + smoothstep(0.0, 0.25, field[i] - cut) * 80.0
+			c = minf(c, above[i] - 15.0)
+			floors[o] = minf(f, c - 12.0)
+			ceilings[o] = c
+			# Read the region map backwards so caverns do not line up with surface biomes.
+			biome[o] = rolls[regions[last - i]]
+		return [floors, ceilings, biome])
+	return {"open": open, "floor": out[0], "ceiling": out[1], "biome": out[2]}
+
+
+func _place_shafts() -> void:
+	for layer in _w.underground.size() - 1:
+		var a: PackedByteArray = _w.underground[layer].open
+		var b: PackedByteArray = _w.underground[layer + 1].open
+		var spots: Array[Vector2i] = []
+		for tryout in 4000:
+			if spots.size() >= 12:
+				break
+			var p := _to_cell(Vector2(WGHash.unit(_seed, 33, tryout, layer), WGHash.unit(_seed, 34, tryout, layer)) * UNITS)
+			if a[_w.index(p)] and b[_w.index(p)] and spots.all(func(s): return _units_between(s, p) > 110.0):
+				spots.append(p)
+				_w.shafts.append({"pos": p, "from": layer, "to": layer + 1})
+
+
+# --- Resources, starts and entrances -------------------------------------------------------
+
+func _place_resources() -> void:
+	var by_id := {}
+	for r in tables.resources:
+		by_id[r.id] = r
+	var spacing := 18.0
+	var across := int(UNITS / spacing)
+	for layer in range(-1, _w.underground.size()):
+		var open: PackedByteArray = _w.passable if layer < 0 else _w.underground[layer].open
+		var biome: PackedByteArray = _w.biome if layer < 0 else _w.underground[layer].biome
+		for gy in across:
+			for gx in across:
+				var roll := WGHash.combine(_seed, 50 + layer, gx, gy)
+				var p := _to_cell(Vector2(gx + 0.1 + 0.8 * WGHash.unit(roll, 1), gy + 0.1 + 0.8 * WGHash.unit(roll, 2)) * spacing)
+				var i := _w.index(p)
+				if open[i] == 0 or (layer < 0 and _w.water[i] != WGWorld.Water.NONE):
+					continue
+				var id := tables.roll_resource(tables.biomes[biome[i]], roll)
+				if id != "":
+					_w.resources.append(_node(by_id[id], p, layer, WGHash.unit(roll, 3)))
+
+
+func _node(type: Dictionary, p: Vector2i, layer: int, roll: float) -> Dictionary:
+	var amount: Array = type.get("amount", [500, 500])
+	return {"id": type.id, "pos": p, "layer": layer, "amount": int(lerpf(amount[0], amount[1], roll))}
+
+
+func _place_starts() -> void:
+	var spots := _start_candidates()
+	var natural := _w.resources
+	var best := {}
+	# Lay out the starts several ways on the same land before giving up on it.
+	for layout in 6:
+		var picked := _pick_starts(spots, layout)
+		if picked.size() < _cfg.player_count:
+			break
+		_w.resources = natural.duplicate()
+		var result := _score_layout(picked, layout)
+		if best.is_empty() or result.fairness.total > best.fairness.total:
+			best = result
+	if best.is_empty():
+		_w.fairness = {"land": 0.0, "resources": 0.0, "rivals": 0.0, "entrances": 0.0, "total": 0.0}
+		return
+	_w.starts.assign(best.starts)
+	_w.entrances.assign(best.entrances)
+	_w.resources = best.resources
+	_w.fairness = best.fairness
+
+
+## Tiles on the main landmass with plenty of open ground around them: { pos, land, quality }.
+func _start_candidates() -> Array[Dictionary]:
+	var fertility := PackedFloat32Array()
+	for b in tables.biomes:
+		fertility.append(float(b.get("fertility", 0.5)))
+	var k := _n / NAV
+	# Summed-area tables of usable ground and fertility.
+	var s := NAV + 1
+	var land := PackedFloat32Array()
+	land.resize(s * s)
+	var rich := land.duplicate()
+	for y in NAV:
+		for x in NAV:
+			var use := 1.0 if _nav_cost[y * NAV + x] > 0 else 0.0
+			var i := (y + 1) * s + x + 1
+			var fert := use * fertility[_w.biome[(y * k + k / 2) * _n + x * k + k / 2]]
+			land[i] = use + land[i - 1] + land[i - s] - land[i - s - 1]
+			rich[i] = fert + rich[i - 1] + rich[i - s] - rich[i - s - 1]
+	var r := int(START_RADIUS / UNITS * NAV)
+	var out: Array[Dictionary] = []
+	for y in range(r, NAV - r):
+		for x in range(r, NAV - r):
+			var cell := Vector2i(x * k + k / 2, y * k + k / 2)
+			var at := _w.index(cell)
+			if _nav_cost[y * NAV + x] == 0 or _main_land[at] == 0 or _w.water[at] != WGWorld.Water.NONE \
+					or fertility[_w.biome[at]] < START_FERTILITY:
+				continue
+			var a := (y - r) * s + x - r
+			var b := (y - r) * s + x + r + 1
+			var c := (y + r + 1) * s + x - r
+			var d := (y + r + 1) * s + x + r + 1
+			var area := float((2 * r + 1) * (2 * r + 1))
+			var usable := (land[d] - land[b] - land[c] + land[a]) / area
+			var fert := (rich[d] - rich[b] - rich[c] + rich[a]) / area
+			if usable >= 0.55:
+				# Land counts for how much is usable and how fertile it is.
+				var worth := (usable + fert) * 0.5
+				out.append({"pos": cell, "land": worth, "quality": worth})
+	out.sort_custom(func(a, b): return a.quality > b.quality \
+			or (a.quality == b.quality and _w.index(a.pos) < _w.index(b.pos)))
+	# The best half keeps every start decent without crowding them together.
+	return out.slice(0, maxi(mini(out.size(), 400), out.size() / 2))
+
+
+## Picks well-separated starts: tries many random openings and keeps the most spread out.
+func _pick_starts(spots: Array[Dictionary], layout: int) -> Array[Dictionary]:
+	var best: Array[Dictionary] = []
+	var best_gap := 0.0
+	if spots.is_empty():
+		return best
+	var step := maxi(1, spots.size() / 300)
+	for opening in 6:
+		var roll := WGHash.combine(_seed, 60, layout, opening)
+		var picked: Array[Dictionary] = [spots[int(WGHash.unit(roll, 0) * spots.size())]]
+		var gap := INF
+		while picked.size() < _cfg.player_count:
+			var far: Dictionary
+			var far_d := 0.0
+			for i in range(int(WGHash.unit(roll, 1) * step), spots.size(), step):
+				var d := INF
+				for p in picked:
+					d = minf(d, _units_between(p.pos, spots[i].pos))
+				if d > far_d:
+					far_d = d
+					far = spots[i]
+			if far_d < START_RADIUS * 1.5:
+				break
+			gap = minf(gap, far_d)
+			picked.append(far)
+		if picked.size() == _cfg.player_count and gap > best_gap:
+			best_gap = gap
+			best = picked
+	return best
+
+
+func _score_layout(picked: Array[Dictionary], layout: int) -> Dictionary:
+	var starts: Array[Dictionary] = []
+	var travel: Array[PackedInt32Array] = []
+	for i in picked.size():
+		starts.append({"player": i, "pos": picked[i].pos, "land": picked[i].land})
+		travel.append(_travel(picked[i].pos))
+	var rivals: Array[float] = []
+	for i in starts.size():
+		var nearest := INF
+		for j in starts.size():
+			if i != j:
+				var d := travel[i][_nav_tile(starts[j].pos)]
+				nearest = minf(nearest, d if d >= 0 else 0.0)
+		starts[i].rival_distance = nearest
+		rivals.append(nearest)
+	_give_starter_resources(starts, layout)
+	var worth: Array[float] = []
+	for s in starts:
+		s.resource_value = _resource_value(s.pos)
+		worth.append(s.resource_value)
+	var entrances: Array[Dictionary] = []
+	var gate: Array[float] = []
+	if not _w.underground.is_empty() and _cfg.entrance_count > 0:
+		entrances = _place_entrances(starts, travel, layout)
+		for i in starts.size():
+			var nearest := INF
+			for e in entrances:
+				var d := travel[i][_nav_tile(e.pos)]
+				if d >= 0:
+					nearest = minf(nearest, d)
+			starts[i].entrance_distance = nearest if nearest < INF else 0.0
+			gate.append(starts[i].entrance_distance)
+	var lands: Array[float] = []
+	for s in starts:
+		lands.append(s.land)
+	var f := {"land": _evenness(lands), "resources": _evenness(worth), "rivals": _evenness(rivals),
+		"entrances": _evenness(gate) if not gate.is_empty() else 1.0}
+	f.total = f.land * 0.25 + f.resources * 0.25 + f.rivals * 0.3 + f.entrances * 0.2
+	# One badly unfair part cannot hide behind a good average.
+	f.total = minf(f.total, minf(minf(f.land, f.resources), minf(f.rivals, f.entrances)) + 0.25)
+	return {"starts": starts, "entrances": entrances, "resources": _w.resources, "fairness": f}
+
+
+## Worst value as a share of the best. 1 means all are equal.
+func _evenness(values: Array[float]) -> float:
+	return values.min() / values.max() if values.max() > 0.0 else 0.0
+
+
+func _resource_value(at: Vector2i) -> float:
+	var value := {}
+	for r in tables.resources:
+		value[r.id] = float(r.get("value", 1.0)) / maxf(float(r.get("amount", [1, 1])[1]), 1.0)
+	var sum := 0.0
+	for r in _w.resources:
+		if r.layer < 0 and _units_between(r.pos, at) <= START_RADIUS:
+			sum += r.amount * value[r.id]
+	return sum
+
+
+## Every start gets the same kit, then poorer starts get extra nodes until they catch up.
+func _give_starter_resources(starts: Array[Dictionary], layout: int) -> void:
+	var kit: Array[Dictionary] = []
+	for r in tables.resources:
+		for i in int(r.get("starter", 0)):
+			kit.append(r)
+	if kit.is_empty():
+		return
+	var worth: Array[float] = []
+	for s in starts:
+		for j in kit.size():
+			_add_near(s, kit[j], j, layout, 16.0, 30.0)
+		worth.append(_resource_value(s.pos))
+	var target: float = worth.max()
+	for s in starts:
+		for j in 40:
+			if worth[s.player] >= target * 0.95:
+				break
+			var type := kit[j % kit.size()]
+			if _add_near(s, type, 100 + j, layout, 30.0, START_RADIUS - 4.0):
+				worth[s.player] += float(type.get("value", 1.0)) * 0.75
+
+
+func _add_near(start: Dictionary, type: Dictionary, salt: int, layout: int, near: float, far: float) -> bool:
+	for tryout in 40:
+		var roll := WGHash.combine(_seed, 70 + layout, start.player * 1000 + salt, tryout)
+		var way := Vector2.from_angle(WGHash.unit(roll, 1) * TAU) * lerpf(near, far, WGHash.unit(roll, 2))
+		var p: Vector2i = start.pos + Vector2i(way / _u)
+		if p.x < 0 or p.y < 0 or p.x >= _n or p.y >= _n:
+			continue
+		var i := _w.index(p)
+		if _main_land[i] == 0 or _w.water[i] != WGWorld.Water.NONE:
+			continue
+		_w.resources.append(_node(type, p, -1, 0.7))
+		return true
+	return false
+
+
+## One entrance at a similar travel distance from every start, then the rest spread over the map.
+func _place_entrances(starts: Array[Dictionary], travel: Array[PackedInt32Array], layout: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var open: PackedByteArray = _w.underground[0].open
+	var spots: Array[Vector2i] = []
+	for tryout in 6000:
+		var p := _to_cell(Vector2(WGHash.unit(_seed, 80, tryout), WGHash.unit(_seed, 81, tryout)) * UNITS)
+		var i := _w.index(p)
+		if _main_land[i] and open[i] and _w.water[i] == WGWorld.Water.NONE and _nav_cost[_nav_tile(p)] > 0 \
+				and starts.all(func(s): return _units_between(s.pos, p) >= START_SAFE_RADIUS):
+			spots.append(p)
+	# Aim for the distance that the worst-placed start can manage.
+	var goal := 0
+	for t in travel:
+		var nearest := 1 << 30
+		for p in spots:
+			var d := t[_nav_tile(p)]
+			if d >= 0:
+				nearest = mini(nearest, d)
+		if nearest < 1 << 30:
+			goal = maxi(goal, nearest)
+	for t in travel:
+		var pick := Vector2i(-1, -1)
+		var off := 1 << 30
+		for p in spots:
+			var d := t[_nav_tile(p)]
+			if d < 0 or absi(d - goal) >= off:
+				continue
+			# Skip spots that would sit closer to another start than its own entrance.
+			if travel.any(func(o): return o[_nav_tile(p)] >= 0 and o[_nav_tile(p)] < goal * 0.9):
+				continue
+			off = absi(d - goal)
+			pick = p
+		if pick.x >= 0 and out.all(func(e): return e.pos != pick):
+			out.append({"pos": pick, "size": "medium"})
+	for p in spots:
+		if out.size() >= _cfg.entrance_count:
+			break
+		if travel.any(func(t): return t[_nav_tile(p)] >= 0 and t[_nav_tile(p)] < goal * 0.9):
+			continue
+		if out.all(func(e): return _units_between(e.pos, p) > 60.0):
+			var roll := WGHash.unit(_seed, 82, _w.index(p))
+			out.append({"pos": p, "size": "small" if roll < 0.5 else ("medium" if roll < 0.85 else "huge")})
+	return out

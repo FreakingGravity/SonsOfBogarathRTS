@@ -1,0 +1,59 @@
+# Bogarath World Generator
+
+Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4.8.
+
+## Use it
+
+1. Open `project.godot` in Godot 4.8.
+2. Click the **World** tab at the top of the editor, set the sliders and press **Generate world**.
+3. Scroll to zoom, drag to move, and hover to read a spot. The menu at the top left switches between
+   the surface, height, routes and each underground layer.
+
+Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
+`addons/world_generator` there and enable it in Project Settings > Plugins.
+
+## Add to the roll tables
+
+Put a `.json` file in `world_tables/`. Files load in name order after the built-in
+`addons/world_generator/tables/00_base.json`, and later files win. This example adds a biome,
+changes one number on another, and retires a third:
+
+```json
+{
+	"biomes": [
+		{"id": "salt_flat", "name": "Salt Flat", "zone": "land", "weight": 5, "color": "#e8e2d8",
+		 "temperature": [0.6, 1.0], "moisture": [0.0, 0.3], "move_cost": 1.0, "fertility": 0.0,
+		 "resources": {"none": 8, "stone": 2}},
+		{"id": "swamp", "weight": 9},
+		{"id": "badlands", "weight": 0}
+	]
+}
+```
+
+- `zone` is `land`, `coast`, `mountain`, `ocean` or `underground`.
+- `weight` is how likely the entry is against others that fit the same climate.
+- `temperature` and `moisture` run from 0 to 1. Leave them out to allow any climate.
+- `layers` limits an underground biome, for example `[1, 9]` for the second layer and deeper.
+- `resources` is a second roll table: resource id and weight, with `none` for an empty spot.
+- New resources go in a `"resources"` list with `id`, `name`, `color`, `amount`, `value` and
+  `starter` (how many each player gets near their start).
+
+On an old seed, a new entry only changes the regions it wins. Saved worlds never change.
+When you export the game, add `*.json` to the export preset's non-resource include filter.
+
+## Use a world in code
+
+```gdscript
+var config := WGConfig.new()
+config.world_seed = 42
+var world := WGGenerator.new().generate(config)  # Blocks for seconds. Call it from a Thread.
+world.save("user://campaign.bgw")
+var again := WGWorld.load_file("user://campaign.bgw")
+```
+
+`addons/world_generator/core/wg_world.gd` lists everything a world holds.
+
+## Test
+
+`godot --headless --path . --import` once, then
+`godot --headless --path . -s res://tests/run_tests.gd`

@@ -1,0 +1,147 @@
+@tool
+class_name WGTables
+extends RefCounted
+## Loads the biome and resource roll tables from every .json file in the table folders.
+## Later files win, so an update can add an entry, replace one by id, or retire it with weight 0.
+
+const BUILT_IN := "res://addons/world_generator/tables"
+const GAME := "res://world_tables"
+const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "underground"]
+
+var biomes: Array[Dictionary] = []
+var resources: Array[Dictionary] = []
+var errors: PackedStringArray = []
+
+
+static func load_default() -> WGTables:
+	return load_from([BUILT_IN, GAME])
+
+
+static func load_from(folders: Array) -> WGTables:
+	var t := WGTables.new()
+	for folder: String in folders:
+		if not DirAccess.dir_exists_absolute(folder):
+			continue
+		var files := DirAccess.get_files_at(folder)
+		files.sort()
+		for f in files:
+			if f.get_extension().to_lower() == "json":
+				t._add_file(folder.path_join(f))
+	t.validate()
+	return t
+
+
+func _add_file(path: String) -> void:
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK:
+		errors.append("%s line %d: %s" % [path, json.get_error_line() + 1, json.get_error_message()])
+		return
+	if not json.data is Dictionary:
+		errors.append("%s: the top level must be an object" % path)
+		return
+	add_data(json.data, path)
+
+
+func add_data(data: Dictionary, source := "data") -> void:
+	for pair in [["biomes", biomes], ["resources", resources]]:
+		var list: Variant = data.get(pair[0], [])
+		if not list is Array:
+			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
+			continue
+		for e in list:
+			if not e is Dictionary or not e.get("id") is String or e.id == "":
+				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
+				continue
+			_put(pair[1], e)
+
+
+func _put(target: Array[Dictionary], entry: Dictionary) -> void:
+	for i in target.size():
+		if target[i].id == entry.id:
+			# Only the listed fields change, so an update can tweak a single number.
+			target[i] = target[i].merged(entry, true)
+			return
+	target.append(entry.duplicate(true))
+
+
+func validate() -> void:
+	var known := {}
+	for r in resources:
+		known[r.id] = true
+		if not Color.html_is_valid(str(r.get("color", ""))):
+			errors.append("Resource \"%s\" needs a color such as \"#aabbcc\"" % r.id)
+		if not _is_range(r.get("amount", [1, 1])):
+			errors.append("Resource \"%s\": amount must be [low, high]" % r.id)
+	for b in biomes:
+		if not str(b.get("zone", "")) in ZONES:
+			errors.append("Biome \"%s\": zone must be one of %s" % [b.id, ", ".join(ZONES)])
+		if not Color.html_is_valid(str(b.get("color", ""))):
+			errors.append("Biome \"%s\" needs a color such as \"#aabbcc\"" % b.id)
+		for key in ["temperature", "moisture", "layers"]:
+			if b.has(key) and not _is_range(b[key]):
+				errors.append("Biome \"%s\": %s must be [low, high]" % [b.id, key])
+		if not b.get("resources", {}) is Dictionary:
+			errors.append("Biome \"%s\": resources must be an object of id and weight" % b.id)
+			continue
+		for r in b.get("resources", {}):
+			if r != "none" and not known.has(r):
+				errors.append("Biome \"%s\" lists unknown resource \"%s\"" % [b.id, r])
+	for zone in ZONES:
+		if not biomes.any(func(b): return b.get("zone") == zone and float(b.get("weight", 1.0)) > 0.0):
+			errors.append("No biome can be rolled for zone \"%s\"" % zone)
+	if biomes.size() > 255:
+		errors.append("At most 255 biomes are supported")
+
+
+func _is_range(v: Variant) -> bool:
+	return v is Array and v.size() == 2 and (v[0] is float or v[0] is int) \
+			and (v[1] is float or v[1] is int) and v[0] <= v[1]
+
+
+## Rolls one biome. Every candidate draws its own number, so adding an entry only changes
+## the regions the new entry wins. The rest of an existing seed keeps its biomes.
+func roll_biome(zone: String, temp: float, moist: float, layer: int, roll_seed: int) -> int:
+	var best := -1
+	var best_score := INF
+	# If no entry fits the climate, take the closest one.
+	var nearest := -1
+	var nearest_gap := INF
+	for i in biomes.size():
+		var b := biomes[i]
+		var w := float(b.get("weight", 1.0))
+		if b.zone != zone or w <= 0.0:
+			continue
+		var gap := _gap(b.get("temperature"), temp) + _gap(b.get("moisture"), moist) \
+				+ _gap(b.get("layers"), layer)
+		if gap > 0.0:
+			if gap < nearest_gap:
+				nearest_gap = gap
+				nearest = i
+			continue
+		var score := -log(maxf(WGHash.unit(roll_seed, String(b.id).hash()), 1e-12)) / w
+		if score < best_score:
+			best_score = score
+			best = i
+	return best if best >= 0 else nearest
+
+
+func _gap(limits: Variant, v: float) -> float:
+	if limits == null:
+		return 0.0
+	return maxf(maxf(float(limits[0]) - v, v - float(limits[1])), 0.0)
+
+
+## Rolls a resource id for a biome, or "" for nothing.
+func roll_resource(biome: Dictionary, roll_seed: int) -> String:
+	var best := ""
+	var best_score := INF
+	var table: Dictionary = biome.get("resources", {})
+	for id: String in table:
+		var w := float(table[id])
+		if w <= 0.0:
+			continue
+		var score := -log(maxf(WGHash.unit(roll_seed, id.hash()), 1e-12)) / w
+		if score < best_score:
+			best_score = score
+			best = id
+	return "" if best == "none" else best

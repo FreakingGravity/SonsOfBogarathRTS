@@ -1,0 +1,72 @@
+@tool
+class_name WGRender
+## Turns a world into flat map images.
+
+enum View { SURFACE, HEIGHT, ROUTES, UNDERGROUND }
+
+const WATER_COLORS := {WGWorld.Water.LAKE: Color("#3f7fa6"), WGWorld.Water.RIVER: Color("#4a90ba"),
+	WGWorld.Water.FORD: Color("#c9b88a")}
+
+
+static func image(w: WGWorld, view: View, layer := 0) -> Image:
+	var n := w.size
+	var top := w.config.max_height_m
+	var deep := w.config.max_sea_depth_m
+	var palette := PackedColorArray()
+	for b in w.biomes:
+		palette.append(Color(str(b.color)))
+	var cave: Dictionary = w.underground[layer] if view == View.UNDERGROUND else {}
+	var ground: PackedFloat32Array = cave.floor if view == View.UNDERGROUND else w.height
+	var relief := 5.0 / (top * 1024.0 / n) if view != View.UNDERGROUND else 0.02
+	var parts := []
+	parts.resize(16)
+	var task := WorkerThreadPool.add_group_task(func(part: int) -> void:
+		var y0 := n * part / 16
+		var y1 := n * (part + 1) / 16
+		var out := PackedByteArray()
+		out.resize((y1 - y0) * n * 3)
+		var o := 0
+		for i in range(y0 * n, y1 * n):
+			var c: Color
+			var h := ground[i]
+			# Light from the upper left.
+			var shade := 1.0
+			if i > n and i % n > 0:
+				shade = clampf(1.0 + (h * 2.0 - ground[i - 1] - ground[i - n]) * relief, 0.55, 1.35)
+			match view:
+				View.SURFACE:
+					var kind := w.water[i]
+					if kind == WGWorld.Water.OCEAN:
+						c = palette[w.biome[i]].darkened(clampf(-h / deep, 0.0, 1.0) * 0.5)
+					elif kind != WGWorld.Water.NONE:
+						c = WATER_COLORS[kind]
+					else:
+						c = palette[w.biome[i]] * shade
+						if w.cliff[i]:
+							c = c.lerp(Color("#3a3029"), 0.55)
+				View.HEIGHT:
+					if h < 0.0:
+						c = Color("#5f93b5").darkened(clampf(-h / deep, 0.0, 1.0) * 0.7)
+					else:
+						c = Color("#33402f").lerp(Color("#f4efe2"), h / top)
+				View.ROUTES:
+					if w.water[i] == WGWorld.Water.FORD:
+						c = Color("#ffd23f")
+					elif w.passable[i]:
+						c = Color("#5fa33a") * shade
+					elif w.cliff[i]:
+						c = Color("#a03c2c")
+					else:
+						c = Color("#2f5f86")
+				View.UNDERGROUND:
+					c = palette[cave.biome[i]] * shade if cave.open[i] else Color("#151715")
+			out[o] = clampi(int(c.r * 255.0), 0, 255)
+			out[o + 1] = clampi(int(c.g * 255.0), 0, 255)
+			out[o + 2] = clampi(int(c.b * 255.0), 0, 255)
+			o += 3
+		parts[part] = out, 16, -1, true)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	var bytes: PackedByteArray = parts[0]
+	for p in range(1, 16):
+		bytes.append_array(parts[p])
+	return Image.create_from_data(n, n, false, Image.FORMAT_RGB8, bytes)

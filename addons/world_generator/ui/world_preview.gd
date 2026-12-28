@@ -1,0 +1,398 @@
+@tool
+extends Control
+## The World tab in the editor. Also runs on its own as the project's main scene.
+
+const PLAYER_COLORS: Array[Color] = [Color("#e0483b"), Color("#3f7fe0"), Color("#f0c02f"),
+	Color("#9a55d8"), Color("#f08a2f"), Color("#32c7c0"), Color("#e873b5"), Color("#ffffff"),
+	Color("#8a5a2b"), Color("#9be04a"), Color("#2f3f8f"), Color("#7a7a7a")]
+const PANEL := Color("#2b2e2b")
+const INK := Color("#151715")
+const TEXT := Color("#d8dcd0")
+const MUTED := Color("#8f978a")
+
+var world: WGWorld
+
+var _config := WGConfig.new()
+var _generator: WGGenerator
+var _thread: Thread
+var _images := {}
+var _fields := {}
+var _fields_size: OptionButton
+var _map: Control
+var _view: OptionButton
+var _status: Label
+var _bar: ProgressBar
+var _info: Label
+var _hover: Label
+var _build: Button
+var _save: Button
+var _open: Button
+var _show_resources: CheckBox
+var _dialog: FileDialog
+var _zoom := 1.0
+var _center := Vector2(0.5, 0.5)
+var _dot_colors := {}
+
+
+func _ready() -> void:
+	# The editor instantiates this scene to edit it too. Only build the interface when it is used.
+	if Engine.is_editor_hint() and get_tree().edited_scene_root == self:
+		return
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clip_contents = true
+	_build_ui()
+	if not Engine.is_editor_hint():
+		generate()
+
+
+func _exit_tree() -> void:
+	if _generator:
+		_generator.cancelled = true
+	if _thread and _thread.is_started():
+		_thread.wait_to_finish()
+
+
+func generate() -> void:
+	if _thread and _thread.is_started():
+		return
+	var tables := WGTables.load_default()
+	if not tables.errors.is_empty():
+		_status.text = "Fix the roll tables first:\n" + "\n".join(tables.errors)
+		return
+	for key in _fields:
+		_config.set(key, _fields[key].value)
+	_config.size = _fields_size.get_selected_id()
+	_generator = WGGenerator.new(tables)
+	_generator.progress.connect(_on_progress, CONNECT_DEFERRED)
+	_set_busy(true)
+	_thread = Thread.new()
+	_thread.start(_work.bind(_config.duplicate(), _generator))
+
+
+func _work(config: WGConfig, generator: WGGenerator) -> void:
+	var t := Time.get_ticks_msec()
+	var made := generator.generate(config)
+	var images := _draw_images(made) if made else {}
+	_finish.call_deferred(made, images, (Time.get_ticks_msec() - t) / 1000.0)
+
+
+func _draw_images(w: WGWorld) -> Dictionary:
+	var images := {}
+	for view in [WGRender.View.SURFACE, WGRender.View.HEIGHT, WGRender.View.ROUTES]:
+		images[Vector2i(view, 0)] = WGRender.image(w, view)
+	for layer in w.underground.size():
+		images[Vector2i(WGRender.View.UNDERGROUND, layer)] = WGRender.image(w, WGRender.View.UNDERGROUND, layer)
+	return images
+
+
+func _finish(made: WGWorld, images: Dictionary, seconds: float) -> void:
+	_thread.wait_to_finish()
+	_set_busy(false)
+	if made == null:
+		_status.text = "Stopped."
+		return
+	show_world(made, images)
+	_status.text = "Built in %.1f s" % seconds
+	if made.attempts > 1:
+		_status.text += " after %d rerolls" % (made.attempts - 1)
+	if made.starts.is_empty():
+		_status.text += "\nNo room for %d fair starts. Use fewer players or more land." % made.config.player_count
+	elif made.fairness.total < made.config.fairness_target:
+		_status.text += "\nBelow the fairness target. This is the fairest map found."
+
+
+func show_world(w: WGWorld, images: Dictionary) -> void:
+	world = w
+	_images.clear()
+	for key in images:
+		_images[key] = ImageTexture.create_from_image(images[key])
+	_dot_colors.clear()
+	for r in w.resource_types:
+		_dot_colors[r.id] = Color(str(r.color))
+	var chosen := maxi(_view.selected, 0)
+	_view.clear()
+	for title in ["Surface", "Height", "Routes and cliffs"]:
+		_view.add_item(title)
+	for layer in w.underground.size():
+		_view.add_item("Underground %d" % (layer + 1))
+	_view.select(mini(chosen, _view.item_count - 1))
+	var f := w.fairness
+	_info.text = "Fairness %d%%\n  Land %d%%   Resources %d%%\n  Rivals %d%%   Entrances %d%%\n%d starts, %d entrances, %d shafts\n%d resource nodes" % [
+		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100,
+		w.starts.size(), w.entrances.size(), w.shafts.size(), w.resources.size()]
+	_save.disabled = false
+	_map.queue_redraw()
+
+
+func _on_progress(step: String, fraction: float) -> void:
+	_status.text = step
+	_bar.value = fraction
+
+
+func _set_busy(busy: bool) -> void:
+	_build.disabled = busy
+	_open.disabled = busy
+	_bar.visible = busy
+	if busy:
+		_save.disabled = true
+	else:
+		_save.disabled = world == null
+
+
+# --- Map -----------------------------------------------------------------------------------
+
+func _view_key() -> Vector2i:
+	var i := maxi(_view.selected, 0)
+	return Vector2i(i, 0) if i < 3 else Vector2i(WGRender.View.UNDERGROUND, i - 3)
+
+
+func _map_rect() -> Rect2:
+	var side := minf(_map.size.x, _map.size.y) * _zoom
+	return Rect2(_map.size * 0.5 - _center * side, Vector2(side, side))
+
+
+func _draw_map() -> void:
+	_map.draw_rect(Rect2(Vector2.ZERO, _map.size), INK)
+	if world == null or not _images.has(_view_key()):
+		return
+	var rect := _map_rect()
+	_map.draw_texture_rect(_images[_view_key()], rect, false)
+	var key := _view_key()
+	var layer := key.y if key.x == WGRender.View.UNDERGROUND else -1
+	var scale_px := rect.size.x / world.size
+	var font := get_theme_default_font()
+	var bounds := Rect2(Vector2.ZERO, _map.size).grow(20.0)
+	if _show_resources.button_pressed:
+		var r := clampf(_zoom * 1.6, 2.0, 6.0)
+		for n in world.resources:
+			var p := rect.position + (Vector2(n.pos) + Vector2(0.5, 0.5)) * scale_px
+			if n.layer == layer and bounds.has_point(p):
+				_map.draw_circle(p, r + 1.0, INK)
+				_map.draw_circle(p, r, _dot_colors[n.id])
+	for s in world.shafts:
+		if s.from == layer or s.to == layer:
+			var p := rect.position + (Vector2(s.pos) + Vector2(0.5, 0.5)) * scale_px
+			_map.draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), INK)
+			_map.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color("#ffd23f"))
+	if layer <= 0:
+		for e in world.entrances:
+			var p := rect.position + (Vector2(e.pos) + Vector2(0.5, 0.5)) * scale_px
+			var r: float = {"small": 5.0, "medium": 7.0, "huge": 10.0}[e.size]
+			_map.draw_circle(p, r + 2.0, Color("#e0662b"))
+			_map.draw_circle(p, r, INK)
+	if layer < 0:
+		for s in world.starts:
+			var p := rect.position + (Vector2(s.pos) + Vector2(0.5, 0.5)) * scale_px
+			_map.draw_circle(p, 13.0, INK)
+			_map.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
+			_map.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
+			_map.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
+
+
+func _map_input(event: InputEvent) -> void:
+	if world == null:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var before: Vector2 = (event.position - _map_rect().position) / _map_rect().size
+		_zoom = clampf(_zoom * (1.2 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.2), 1.0, 16.0)
+		# Keep the point under the cursor still.
+		var after: Vector2 = (event.position - _map_rect().position) / _map_rect().size
+		_center = (_center + before - after).clamp(Vector2.ZERO, Vector2.ONE)
+		_map.accept_event()
+	elif event is InputEventMouseMotion:
+		if event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_MIDDLE):
+			_center = (_center - event.relative / _map_rect().size).clamp(Vector2.ZERO, Vector2.ONE)
+		_describe(event.position)
+	_map.queue_redraw()
+
+
+func _describe(at: Vector2) -> void:
+	var cell := Vector2i(((at - _map_rect().position) / _map_rect().size * world.size).floor())
+	if cell.x < 0 or cell.y < 0 or cell.x >= world.size or cell.y >= world.size:
+		_hover.text = ""
+		return
+	var i := world.index(cell)
+	var key := _view_key()
+	if key.x == WGRender.View.UNDERGROUND:
+		var cave := world.underground[key.y]
+		_hover.text = "%s, floor %d m, ceiling %d m" % [world.biomes[cave.biome[i]].name, cave.floor[i], cave.ceiling[i]] \
+				if cave.open[i] else "Solid rock"
+		return
+	var text := "%s, %d m" % [world.biomes[world.biome[i]].name, world.height[i]]
+	match world.water[i]:
+		WGWorld.Water.LAKE: text = "Lake, bed %d m" % world.height[i]
+		WGWorld.Water.RIVER: text = "River, bed %d m" % world.height[i]
+		WGWorld.Water.FORD: text = "River ford"
+	if world.cliff[i]:
+		text += ", cliff"
+	_hover.text = text
+
+
+# --- Files ---------------------------------------------------------------------------------
+
+func _ask_file(mode: FileDialog.FileMode) -> void:
+	_dialog.file_mode = mode
+	if mode == FileDialog.FILE_MODE_SAVE_FILE:
+		_dialog.current_file = "world_%d.bgw" % world.config.world_seed
+	_dialog.popup_centered_ratio(0.6)
+
+
+func _on_file(path: String) -> void:
+	if _dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE:
+		var err := world.save(path)
+		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
+		return
+	var loaded := WGWorld.load_file(path)
+	if loaded == null:
+		_status.text = "That file is not a saved world."
+		return
+	show_world(loaded, _draw_images(loaded))
+	for key in _fields:
+		_fields[key].value = loaded.config.get(key)
+	_fields_size.select(_fields_size.get_item_index(loaded.size))
+	_status.text = "Opened %s" % path.get_file()
+
+
+# --- Interface -----------------------------------------------------------------------------
+
+func _build_ui() -> void:
+	set_anchors_preset(PRESET_FULL_RECT)
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(PRESET_FULL_RECT)
+	row.add_theme_constant_override("separation", 0)
+	add_child(row)
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = PANEL
+	style.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.custom_minimum_size.x = 320
+	row.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = SIZE_EXPAND_FILL
+	scroll.add_child(box)
+
+	var seed_row := HBoxContainer.new()
+	box.add_child(_label("Seed"))
+	box.add_child(seed_row)
+	var seed_box := SpinBox.new()
+	seed_box.max_value = 2147483647
+	seed_box.value = _config.world_seed
+	seed_box.size_flags_horizontal = SIZE_EXPAND_FILL
+	seed_row.add_child(seed_box)
+	_fields["world_seed"] = seed_box
+	var dice := Button.new()
+	dice.text = "Random"
+	dice.pressed.connect(func(): seed_box.value = randi() & 0x7FFFFFFF; generate())
+	seed_row.add_child(dice)
+
+	box.add_child(_label("Detail"))
+	_fields_size = OptionButton.new()
+	for s in [256, 512, 1024, 2048]:
+		_fields_size.add_item("%d x %d cells" % [s, s], s)
+	_fields_size.select(2)
+	box.add_child(_fields_size)
+	_slider(box, "Land", "land_amount", 0.2, 0.85)
+	_slider(box, "Mountains", "mountain_amount", 0.0, 1.0)
+	_slider(box, "Cliffs", "cliff_amount", 0.0, 1.0)
+	_slider(box, "Rivers", "river_amount", 0.0, 1.0)
+	_slider(box, "Temperature", "temperature_shift", -0.5, 0.5)
+	_slider(box, "Rainfall", "moisture_shift", -0.5, 0.5)
+	_slider(box, "Underground size", "underground_amount", 0.15, 0.75)
+	_slider(box, "Underground layers", "underground_layers", 0, 3, 1)
+	_slider(box, "Entrances", "entrance_count", 0, 80, 1)
+	_slider(box, "Players", "player_count", 2, 12, 1)
+	_slider(box, "Fairness target", "fairness_target", 0.0, 1.0)
+
+	_build = Button.new()
+	_build.text = "Generate world"
+	_build.pressed.connect(generate)
+	box.add_child(_build)
+	_bar = ProgressBar.new()
+	_bar.max_value = 1.0
+	_bar.visible = false
+	box.add_child(_bar)
+	_status = _label("Choose settings, then generate.", TEXT)
+	box.add_child(_status)
+	_info = _label("", TEXT)
+	box.add_child(_info)
+	var files := HBoxContainer.new()
+	box.add_child(files)
+	_save = Button.new()
+	_save.text = "Save world"
+	_save.disabled = true
+	_save.pressed.connect(_ask_file.bind(FileDialog.FILE_MODE_SAVE_FILE))
+	files.add_child(_save)
+	_open = Button.new()
+	_open.text = "Open world"
+	_open.pressed.connect(_ask_file.bind(FileDialog.FILE_MODE_OPEN_FILE))
+	files.add_child(_open)
+
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 0)
+	row.add_child(right)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	right.add_child(top)
+	_view = OptionButton.new()
+	_view.add_item("Surface")
+	_view.item_selected.connect(func(_i): _map.queue_redraw())
+	top.add_child(_view)
+	_show_resources = CheckBox.new()
+	_show_resources.text = "Resources"
+	_show_resources.toggled.connect(func(_on): _map.queue_redraw())
+	top.add_child(_show_resources)
+	var legend := _label("Numbers: starts    Orange rings: entrances    Yellow squares: shafts", MUTED, false)
+	legend.size_flags_horizontal = SIZE_EXPAND_FILL
+	# Shorten instead of pushing the map under the editor's side docks.
+	legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	top.add_child(legend)
+	_map = Control.new()
+	_map.size_flags_vertical = SIZE_EXPAND_FILL
+	_map.clip_contents = true
+	_map.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_map.draw.connect(_draw_map)
+	_map.gui_input.connect(_map_input)
+	right.add_child(_map)
+	_hover = _label("", TEXT, false)
+	_hover.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	right.add_child(_hover)
+
+	_dialog = FileDialog.new()
+	_dialog.access = FileDialog.ACCESS_RESOURCES if Engine.is_editor_hint() else FileDialog.ACCESS_USERDATA
+	_dialog.add_filter("*.bgw", "Generated world")
+	_dialog.file_selected.connect(_on_file)
+	add_child(_dialog)
+
+
+func _label(text: String, color := MUTED, wrap := true) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", color)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _slider(box: Control, title: String, key: String, low: float, high: float, step := 0.01) -> void:
+	var head := HBoxContainer.new()
+	var name_label := _label(title, MUTED, false)
+	name_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	var value := _label("", TEXT, false)
+	head.add_child(value)
+	box.add_child(head)
+	var s := HSlider.new()
+	s.min_value = low
+	s.max_value = high
+	s.step = step
+	s.value_changed.connect(func(v: float): value.text = str(int(v)) if step >= 1.0 else "%.2f" % v)
+	s.value = _config.get(key)
+	s.value_changed.emit(s.value)
+	box.add_child(s)
+	_fields[key] = s
