@@ -31,6 +31,8 @@ var art_pixels := ART_PIXELS:
 var driving := false
 ## While editing, the left mouse button belongs to the brush.
 var editing := false
+## The same while a player picks the place for a card.
+var aiming := false
 ## While true, direct() places the camera and the mouse and keys rest. Cutscenes use it.
 var directed := false
 
@@ -453,7 +455,7 @@ func _on_input(event: InputEvent) -> void:
 			else:
 				_zoom_by(pow(0.84 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.84, turns), event.position)
 			overlay.accept_event()
-		elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click and not driving and not editing:
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click and not driving and not editing and not aiming:
 			var p := _pick(event.position)
 			if p != Vector3.INF:
 				look_at_cell(terrain.to_cell(p), _distance_to * 0.35)
@@ -467,7 +469,7 @@ func _on_input(event: InputEvent) -> void:
 			_yaw_to -= event.relative.x * 0.006
 			_pitch_to = clampf(_pitch_to + event.relative.y * 0.005, 0.12, 1.5)
 			wake()
-		elif event.button_mask & (MOUSE_BUTTON_MASK_MIDDLE | (0 if editing else MOUSE_BUTTON_MASK_LEFT)):
+		elif event.button_mask & (MOUSE_BUTTON_MASK_MIDDLE | (0 if editing or aiming else MOUSE_BUTTON_MASK_LEFT)):
 			_drag(event.position - event.relative, event.position)
 			wake()
 		else:

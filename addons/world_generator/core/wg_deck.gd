@@ -11,6 +11,11 @@ const CARDS_PER_DRAW := 3
 ## Room left between a card's edge and any start, in metres.
 const START_ROOM := 350.0
 
+## What refusal() says for each place a card can ask for.
+const PLACES := {"land": "Needs open land", "sea": "Needs the shallow sea", "deep": "Needs the deep sea", "river": "Needs a river or lake",
+	"coast": "Needs a low coast", "mountain": "Needs mountains", "forest": "Needs a forest", "dry": "Needs dry or ruined land",
+	"cave": "Needs a dry cave floor", "flooded_cave": "Needs a flooded cave"}
+
 var cards := {}
 var draw_pile: PackedStringArray = []
 var discards: PackedStringArray = []
@@ -18,6 +23,8 @@ var discards: PackedStringArray = []
 ## The rules are copied from the card, so a saved world never changes when the tables do.
 var plays: Array[Dictionary] = []
 var draws := 0
+## Cards keep this rule wherever they land, by chance or by hand. Switch it off to let them hit home bases.
+var spare_starts := true
 var deck_seed := 0
 
 
@@ -147,7 +154,7 @@ func place(card: Dictionary, world: WGWorld, layer := -2, cell := Vector2.INF) -
 		if not _suits(where, world, layer, i):
 			continue
 		var clear := true
-		if layer < 0:
+		if layer < 0 and spare_starts:
 			for s in world.starts:
 				if at.distance_to((Vector2(s.pos) + Vector2(0.5, 0.5)) / n) * side < radius * ease + START_ROOM:
 					clear = false
@@ -158,6 +165,66 @@ func place(card: Dictionary, world: WGWorld, layer := -2, cell := Vector2.INF) -
 			play.at = at
 			return play
 	return {}
+
+
+## Why a card may not go to a cell, or "" if it may. For players who pick the place themselves.
+func refusal(play: Dictionary, world: WGWorld, cell: Vector2) -> String:
+	var at := Vector2i(cell.floor())
+	if not Rect2i(0, 0, world.size, world.size).has_point(at):
+		return "Off the map"
+	var where := str(cards[play.card].get("where", "land"))
+	if not _suits(where, world, play.layer, world.index(at)):
+		return PLACES.get(where, "Needs " + where.replace("_", " "))
+	if play.layer < 0 and spare_starts:
+		var room := _start_room(play, world)
+		for s in world.starts:
+			if cell.distance_to(Vector2(s.pos) + Vector2(0.5, 0.5)) * world.cell_meters() < room:
+				return "Too close to the home of nation %d" % (s.player + 1)
+	return ""
+
+
+## Moves a card that was just drawn to a cell. Returns false and leaves it alone if it may not go there.
+## Do this before its effects are worked out.
+func move(play: Dictionary, world: WGWorld, cell: Vector2) -> bool:
+	if refusal(play, world, cell) != "":
+		return false
+	play.at = cell / world.size
+	return true
+
+
+## How far a card stays from every start. Where the map was so full that the deck itself had to go
+## closer, players may as well.
+func _start_room(play: Dictionary, world: WGWorld) -> float:
+	var room: float = play.radius + START_ROOM
+	for s in world.starts:
+		room = minf(room, play.at.distance_to((Vector2(s.pos) + Vector2(0.5, 0.5)) / world.size) * world.config.world_meters)
+	return room
+
+
+## A small picture of the map, white where refusal() lets a card go.
+func allowed_map(play: Dictionary, world: WGWorld, across := 192) -> Image:
+	var where := str(cards[play.card].get("where", "land"))
+	var out := PackedByteArray()
+	out.resize(across * across)
+	var step := float(world.size) / across
+	var room := _start_room(play, world) / world.cell_meters()
+	var homes := PackedVector2Array()
+	if play.layer < 0 and spare_starts:
+		for s in world.starts:
+			homes.append(Vector2(s.pos) + Vector2(0.5, 0.5))
+	for y in across:
+		for x in across:
+			var cell := Vector2(x + 0.5, y + 0.5) * step
+			if not _suits(where, world, play.layer, world.index(Vector2i(cell))):
+				continue
+			var clear := true
+			for h in homes:
+				if cell.distance_squared_to(h) < room * room:
+					clear = false
+					break
+			if clear:
+				out[y * across + x] = 255
+	return Image.create_from_data(across, across, false, Image.FORMAT_R8, out)
 
 
 func _suits(where: String, w: WGWorld, layer: int, i: int) -> bool:
@@ -190,7 +257,7 @@ func _suits(where: String, w: WGWorld, layer: int, i: int) -> bool:
 
 
 func to_dict() -> Dictionary:
-	return {"draw_pile": draw_pile, "discards": discards, "plays": plays, "draws": draws, "seed": deck_seed}
+	return {"draw_pile": draw_pile, "discards": discards, "plays": plays, "draws": draws, "seed": deck_seed, "spare_starts": spare_starts}
 
 
 ## Goes on with a saved deck. Cards added to the tables since then are shuffled in.
@@ -199,6 +266,7 @@ static func from_dict(d: Dictionary, tables: WGTables) -> WGDeck:
 	out._learn(tables)
 	out.deck_seed = d.seed
 	out.draws = d.draws
+	out.spare_starts = d.get("spare_starts", true)
 	out.plays.assign(d.plays)
 	var seen := {}
 	for p in out.plays:

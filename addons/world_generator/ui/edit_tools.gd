@@ -193,6 +193,9 @@ func begin_steps(steps: Array[Dictionary]) -> void:
 	_lift()
 	_steps.clear()
 	_steps_left = steps.size()
+	# The step before may still be closing down.
+	while _thread:
+		await get_tree().process_frame
 	_thread = Thread.new()
 	_thread.start(_work_steps.bind(editor, editor.edits.copy(), steps, reliefs.duplicate()))
 
@@ -204,8 +207,8 @@ func next_step() -> Dictionary:
 	return _steps.pop_front()
 
 
-## Puts a finished step on the map.
-func take_step(step: Dictionary) -> void:
+## Puts a finished step on the map. more is true if another begin_steps() follows right away.
+func take_step(step: Dictionary, more := false) -> void:
 	_steps_left -= 1
 	editor.accept(step.made)
 	for l: int in step.fresh:
@@ -214,7 +217,7 @@ func take_step(step: Dictionary) -> void:
 	if step.fresh.has(_layer) and _space.terrain.relief != step.fresh[_layer]:
 		_space.terrain.replace_relief(step.fresh[_layer])
 		_space.wake()
-	if _steps_left == 0:
+	if _steps_left == 0 and not more:
 		_survey_due = REST_SECONDS
 		set_process(true)
 
@@ -250,7 +253,7 @@ func _on_steps_done() -> void:
 
 
 func _on_input(event: InputEvent) -> void:
-	if not visible or editor == null or _space.driving or _space.terrain.relief == null:
+	if not visible or _space.aiming or editor == null or _space.driving or _space.terrain.relief == null:
 		return
 	if event is InputEventMouseMotion:
 		_pointer = _space.cell_under(event.position)

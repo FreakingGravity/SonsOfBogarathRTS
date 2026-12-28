@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode unshaded, world_vertex_coords, fog_disabled;
 
 #include "sketch.gdshaderinc"
+#include "aim.gdshaderinc"
 
 uniform sampler2D shape_map : filter_linear, repeat_disable;
 uniform sampler2D light_map : filter_linear_mipmap_anisotropic, repeat_disable;
@@ -169,5 +170,7 @@ void fragment() {
 		result = mix(result, vec3(0.02), 0.6 * (1.0 - smoothstep(width * 1.2, width * 1.9, band)));
 		result = mix(result, vec3(0.95, 0.85, 0.55), 1.0 - smoothstep(width * 0.5, width * 0.9, band));
 	}
+	vec4 mark = aim_mark(at.xz, uv, pixel, FRAGCOORD.xy, TIME, OUTPUT_IS_SRGB);
+	result = mix(result, mark.rgb, mark.a);
 	ALBEDO = finish(result, FRAGCOORD.xy, sketch, OUTPUT_IS_SRGB);
 }

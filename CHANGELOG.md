@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0 - 2026-12-28
+
+- **Choose where cards land.** After the draw, each card's area follows the mouse over the 3D map. Places
+  it can't go are darkened, the area turns red there, and a line says why. A click sets it down and its
+  cutscene plays. Works for draws and for **Play this card**.
+- The area shows its size now, the size it grows to, and the line a rift will split along.
+- Enter lets the world pick the place, Esc lets it pick all that are left, and **Choose places** turns it off.
+- When a shrine sets off the draw, that nation picks. While **Let nations work** runs, the world does.
+- **Spare home bases** keeps cards away from starts, as before. Switch it off to allow hits on them.
+- A world generated or opened while cards are in play waits until they are done.
+
 ## 0.11.0 - 2026-12-28
 
 - **Extraction towers** stand over the crystals and draw power by themselves. Four tiers: Basic, Refined,

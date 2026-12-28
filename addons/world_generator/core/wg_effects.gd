@@ -13,10 +13,20 @@ const SHAPES: PackedStringArray = ["rift", "volcano", "crater", "island", "hill"
 
 ## How far a card reaches right now, in metres.
 static func reach(play: Dictionary) -> float:
-	var widest := 1.0
+	return play.radius * widest(play) * grown(play)
+
+
+## Size of a card's largest effect against its radius.
+static func widest(play: Dictionary) -> float:
+	var most := 1.0
 	for e in play.effects:
-		widest = maxf(widest, float(e.get("size", 1.0)))
-	return play.radius * widest * grown(play)
+		most = maxf(most, float(e.get("size", 1.0)))
+	return most
+
+
+## The direction a rift runs in, or zero for cards without one.
+static func rift_way(play: Dictionary) -> Vector2:
+	return Vector2.from_angle(WGHash.unit(play.seed, 7) * TAU) if play.effects.any(func(e): return e.get("shape", "") == "rift") else Vector2.ZERO
 
 
 static func grown(play: Dictionary) -> float:

@@ -47,6 +47,10 @@ var _stays := false
 ## The card whose cutscene is on, and the part of the screen it plays in.
 var _scene := {}
 var _stage := Rect2()
+## While a place is picked: what is wrong with the spot under the cursor, and who picks.
+var _aiming := false
+var _refusal := ""
+var _chooser := ""
 var _card_space := Transform2D()
 
 
@@ -73,13 +77,34 @@ func present(cards: Array, shuffle := true, caption := "", stay := false) -> voi
 ## Frames the cutscene of one card. Call it after present() with stay, and close() after the last one.
 ## stage is where the 3D view lies on the screen. An empty card leaves the frame open.
 func narrate(card: Dictionary, stage: Rect2) -> void:
+	_aiming = false
 	_scene = card
 	_stage = Rect2(stage.position - global_position, stage.size)
 	_time = 0.0
 	queue_redraw()
 
 
+## Asks for the place of a card. The 3D view below gets the mouse until narrate() or close().
+func ask_place(card: Dictionary, stage: Rect2, chooser := "") -> void:
+	narrate(card, stage)
+	_aiming = true
+	_refusal = ""
+	_chooser = chooser
+
+
+## Says why the spot under the cursor will not do, or "" if it will.
+func judge(refusal: String) -> void:
+	if refusal != _refusal:
+		_refusal = refusal
+		queue_redraw()
+
+
+func _has_point(point: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, size).has_point(point) and not (_aiming and _stage.has_point(point))
+
+
 func close() -> void:
+	_aiming = false
 	_stage = Rect2()
 	_scene = {}
 	_stays = false
@@ -106,6 +131,7 @@ func say(text: String) -> void:
 func _begin() -> void:
 	_time = 0.0 if _shuffles and not _cards.is_empty() else DEAL_IN + SHUFFLE
 	_leaving = -1.0
+	_aiming = false
 	_stage = Rect2()
 	visible = true
 	grab_focus()
@@ -119,7 +145,7 @@ func _gui_input(event: InputEvent) -> void:
 	var pressed: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
 	pressed = pressed or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_ESCAPE])
 	if _stage.has_area():
-		if pressed:
+		if pressed and not _aiming:
 			skipped.emit(event is InputEventKey and event.keycode == KEY_ESCAPE)
 		accept_event()
 		return
@@ -179,8 +205,16 @@ func _draw_scene() -> void:
 	while big > 10 and font.get_string_size(_scene.name, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > s.size.x - 24.0:
 		big -= 1
 	draw_string(font, Vector2(s.position.x, s.end.y - low + 25.0 * tall), _scene.name, HORIZONTAL_ALIGNMENT_CENTER, s.size.x, big, Color(color, shown))
-	draw_string(text_font(), Vector2(s.position.x, s.end.y - low + 44.0 * tall), str(_scene.get("rule", "")), HORIZONTAL_ALIGNMENT_CENTER, s.size.x, int(15.0 * tall), Color(PAPER, 0.85 * shown))
-	draw_string(text_font(), Vector2(s.position.x, s.position.y + top * 0.5 + 5.0), "Click: next    Esc: skip all", HORIZONTAL_ALIGNMENT_RIGHT, s.size.x - 12.0, 14, Color(PAPER, 0.55 * shown))
+	var line := str(_scene.get("rule", ""))
+	var line_color := PAPER
+	if _aiming and _refusal != "":
+		line = _refusal
+		line_color = Color("#ff8a6a")
+	draw_string(text_font(), Vector2(s.position.x, s.end.y - low + 44.0 * tall), line, HORIZONTAL_ALIGNMENT_CENTER, s.size.x, int(15.0 * tall), Color(line_color, 0.85 * shown))
+	if _chooser != "" and _aiming:
+		draw_string(text_font(), Vector2(s.position.x + 12.0, s.position.y + top * 0.5 + 5.0), _chooser, HORIZONTAL_ALIGNMENT_LEFT, s.size.x * 0.4, 14, Color(PAPER, 0.8 * shown))
+	var keys := "Click: place it    Enter: the world picks    Esc: the world picks all    Right mouse, WASD, wheel: look around" if _aiming else "Click: next    Esc: skip all"
+	draw_string(text_font(), Vector2(s.position.x, s.position.y + top * 0.5 + 5.0), keys, HORIZONTAL_ALIGNMENT_RIGHT, s.size.x - 12.0, 14, Color(PAPER, 0.55 * shown))
 
 
 func _draw() -> void:

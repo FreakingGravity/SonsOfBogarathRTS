@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode unshaded, world_vertex_coords, cull_disabled, depth_draw_never, fog_disabled;
 
 #include "sketch.gdshaderinc"
+#include "aim.gdshaderinc"
 
 uniform sampler2D shape_map : filter_linear, repeat_disable;
 // Its alpha is 0 where the water is frozen.
@@ -88,6 +89,9 @@ void fragment() {
 		float reach = max(world_size * 0.55, eye.y * 3.2);
 		color = mix(color, colour_in(haze, OUTPUT_IS_SRGB), underground ? 0.0 : (1.0 - exp(-pow(far / reach, 2.0))) * 0.42);
 	}
+	vec4 mark = submerged ? vec4(0.0) : aim_mark(at.xz, uv, pixel, FRAGCOORD.xy, TIME, OUTPUT_IS_SRGB);
+	color = mix(color, mark.rgb, mark.a);
+	cover = max(cover, mark.a);
 	ALBEDO = finish(color, FRAGCOORD.xy, sketch, OUTPUT_IS_SRGB);
 	ALPHA = clamp(cover, 0.0, 1.0) * smoothstep(-0.1, 0.25, depth);
 }

@@ -122,6 +122,13 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
 
 
+## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
+func _cards_done() -> void:
+	while _hud.visible:
+		_status.text = "The new world waits for the cards."
+		await get_tree().process_frame
+
+
 func _draw_images(w: WGWorld) -> Dictionary:
 	var images := {}
 	for view in [WGRender.View.SURFACE, WGRender.View.HEIGHT, WGRender.View.ROUTES]:
@@ -132,6 +139,7 @@ func _draw_images(w: WGWorld) -> Dictionary:
 
 
 func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
+	await _cards_done()
 	_thread.wait_to_finish()
 	_set_busy(false)
 	if editor == null:
@@ -505,6 +513,7 @@ func _read_file(path: String) -> void:
 
 
 func _on_opened(editor: WGEditor, images: Dictionary, path: String) -> void:
+	await _cards_done()
 	_thread.wait_to_finish()
 	_set_busy(false)
 	if editor == null:

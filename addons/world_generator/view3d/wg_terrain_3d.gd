@@ -148,6 +148,23 @@ func show_ring(cell: Vector2, radius: float) -> void:
 	_moved = true
 
 
+## Draws the area of a card that waits for its place. cell INF shows only where it may go, and an empty
+## play takes all of it away. allowed is a picture of the map, white where the card may go.
+func show_zone(play: Dictionary, cell := Vector2.INF, color := Color.WHITE, allowed: Texture2D = null) -> void:
+	var zone := Vector4.ZERO
+	if not play.is_empty():
+		zone.w = 1.0
+		if cell != Vector2.INF:
+			var p := (cell / relief.size - Vector2(0.5, 0.5)) * relief.world_meters
+			zone = Vector4(p.x, p.y, WGEffects.reach(play), 1.0)
+		_share("aim_grown", play.radius * WGEffects.widest(play) if WGEffects.grown(play) < 1.0 else 0.0)
+		_share("aim_line", WGEffects.rift_way(play))
+		_share("aim_color", color)
+		_share("aim_map", allowed)
+	_share("aim_zone", zone)
+	_moved = true
+
+
 ## Shows a flat map picture on the terrain instead of the painted ground. Null goes back.
 func set_overlay(picture: Texture2D) -> void:
 	_material.set_shader_parameter("overlay", picture)

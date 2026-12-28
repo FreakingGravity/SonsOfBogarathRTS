@@ -151,7 +151,8 @@ func _see_shrine() -> void:
 
 func _on_draw_due(player: int) -> void:
 	_drawing = true
-	await _deck.trigger("Nation %d filled its shrine" % (player + 1))
+	# While the nations work by themselves, the world picks the places.
+	await _deck.trigger("Nation %d filled its shrine" % (player + 1), "Nation %d picks the place" % (player + 1), _work.button_pressed)
 	_drawing = false
 	_tell()
 

@@ -22,6 +22,14 @@ var _scenes: CheckBox
 var _space: WGView3D
 var _cutscene: WGCutscene
 var _skip_all := false
+var _choose: CheckBox
+var _spare: CheckBox
+## While a place is picked: the card, and the answer, INF for wherever the world would put it.
+var _placing := {}
+var _allowed: ImageTexture
+var _world_picks := false
+
+signal _placed(cell: Vector2)
 
 
 func setup(edits: WGEditTools, hud: WGDeckHud, space: WGView3D) -> void:
@@ -47,6 +55,18 @@ func setup(edits: WGEditTools, hud: WGDeckHud, space: WGView3D) -> void:
 	_scenes.button_pressed = true
 	_scenes.tooltip_text = "Fly to every card and watch it happen"
 	add_child(_scenes)
+	_choose = CheckBox.new()
+	_choose.text = "Choose places"
+	_choose.button_pressed = true
+	_choose.tooltip_text = "Pick where each card lands. Off lets the world decide."
+	add_child(_choose)
+	_spare = CheckBox.new()
+	_spare.text = "Spare home bases"
+	_spare.button_pressed = true
+	_spare.tooltip_text = "Cards stay away from where nations start"
+	_spare.toggled.connect(func(on): if deck: deck.spare_starts = on)
+	add_child(_spare)
+	space.overlay.gui_input.connect(_on_view_input)
 	visible = false
 
 
@@ -63,6 +83,7 @@ func open(with: WGDeck, editor: WGEditor) -> void:
 	deck = with
 	_editor = editor
 	_editor.plays = deck.plays
+	_spare.set_pressed_no_signal(deck.spare_starts)
 	_pick.clear()
 	for id: String in deck.cards:
 		_pick.add_item(deck.cards[id].name)
@@ -71,12 +92,14 @@ func open(with: WGDeck, editor: WGEditor) -> void:
 
 
 ## What a game would call on its own trigger: draw, show the cards, then let them work.
-func trigger(caption := "") -> void:
+## chooser says whose turn it is to pick the places. by_world leaves that to the world this once.
+func trigger(caption := "", chooser := "", by_world := false) -> void:
 	if _hud.visible or deck == null:
 		return
 	var result := deck.trigger(_editor.world)
-	if _scenes.button_pressed and _space.is_visible_in_tree():
-		await _show_scenes(result.drawn, result.plays, result.passed, true, caption)
+	var choose := _choose.button_pressed and not by_world
+	if (_scenes.button_pressed or choose) and _space.is_visible_in_tree():
+		await _show_scenes(result.drawn, result.plays, result.passed, true, choose, caption, chooser)
 		return
 	await _show(result.drawn, result.areas, true, caption)
 	if not result.plays.is_empty():
@@ -90,43 +113,51 @@ func play(id: String) -> void:
 	if result.play.is_empty():
 		_hud.say("%s finds no room on this map." % deck.cards[id].name)
 		return
-	if _scenes.button_pressed and _space.is_visible_in_tree():
-		await _show_scenes([deck.cards[id]], [result.play], {}, false)
+	if (_scenes.button_pressed or _choose.button_pressed) and _space.is_visible_in_tree():
+		await _show_scenes([deck.cards[id]], [result.play], {}, false, _choose.button_pressed)
 		return
 	await _show([deck.cards[id]], result.areas, false)
 	go_to.emit(result.play)
 
 
-## The same, with a cutscene for every card. The first step settles the older cards, and each card
-## then adds its own change to the one before.
-func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool, caption := "") -> void:
+## The same, but every card gets its own turn: a player picks its place, and a cutscene shows it. The
+## first step settles the older cards, and each card then adds its own change to the one before.
+func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool, choose: bool, caption := "", chooser := "") -> void:
 	_draw.disabled = true
 	_play.disabled = true
-	_skip_all = false
+	_skip_all = not _scenes.button_pressed
+	_world_picks = not choose
 	var so_far: Array[Dictionary] = deck.plays.filter(func(p): return not plays.has(p))
 	var steps: Array[Dictionary] = [{"areas": passed, "plays": so_far.duplicate()}]
-	for p in plays:
-		so_far.append(p)
-		steps.append({"areas": {p.layer: WGEffects.area_of(p, _editor.world.config.world_meters, _editor.world.size)},
-				"plays": so_far.duplicate(), "layer": p.layer})
+	if not choose:
+		for p in plays:
+			steps.append(_step_of(p, so_far))
 	_start_steps(steps)
 	await _hud.present(cards, shuffle, caption, true)
 	_hud.narrate({}, _space.get_global_rect())
-	for i in steps.size():
+	# The map shows a card only once it has landed.
+	_editor.plays = so_far.duplicate() if choose else deck.plays
+	_edits.take_step(await _edits.next_step(), not plays.is_empty())
+	for i in plays.size():
+		var play: Dictionary = plays[i]
+		# A card that found no room has no play, so go by the play.
+		var card: Dictionary = deck.cards[play.card]
+		if choose:
+			if not _world_picks:
+				var cell: Vector2 = await _ask_place(card, play, chooser)
+				if cell != Vector2.INF:
+					deck.move(play, _editor.world, cell)
+				_hud.narrate({}, _space.get_global_rect())
+			_edits.begin_steps([_step_of(play, so_far)] as Array[Dictionary])
 		var step: Dictionary = await _edits.next_step()
-		if i == 0:
-			_edits.take_step(step)
-			continue
-		var play: Dictionary = plays[i - 1]
 		if not _skip_all:
 			if not _edits.reliefs.has(play.layer):
 				_edits.reliefs[play.layer] = step.before
 			await show_layer.call(play.layer)
-			# A card that found no room has no play, so go by the play.
-			var card: Dictionary = deck.cards[play.card]
 			_hud.narrate(card, _space.get_global_rect())
 			await _cutscene.show_card(card, play, step.bridge, step.fresh[play.layer], step.made.world, step.made.areas.get(play.layer, Rect2i()))
-		_edits.take_step(step)
+		_editor.plays = so_far.duplicate() if choose else deck.plays
+		_edits.take_step(step, i < plays.size() - 1)
 	_hud.close()
 	_editor.plays = deck.plays
 	_list()
@@ -134,6 +165,60 @@ func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool,
 	_play.disabled = false
 	if _skip_all and not plays.is_empty():
 		go_to.emit(plays[-1])
+
+
+func _step_of(play: Dictionary, so_far: Array[Dictionary]) -> Dictionary:
+	so_far.append(play)
+	return {"areas": {play.layer: WGEffects.area_of(play, _editor.world.config.world_meters, _editor.world.size)},
+			"plays": so_far.duplicate(), "layer": play.layer}
+
+
+## Lets a player pick the place of a card in the 3D view. Returns a cell, or INF to leave it to the world.
+func _ask_place(card: Dictionary, play: Dictionary, chooser: String) -> Vector2:
+	_space.stop_driving()
+	await show_layer.call(play.layer)
+	_allowed = ImageTexture.create_from_image(deck.allowed_map(play, _editor.world))
+	_placing = play
+	_space.aiming = true
+	# High enough to see where it could go, and tilted enough to see the land.
+	_space.look_at_cell(play.at * _editor.world.size, maxf(_editor.world.config.world_meters * 0.62, play.radius * 4.0))
+	_hud.ask_place(card, _space.get_global_rect(), chooser)
+	_space.overlay.grab_focus()
+	_show_zone(Vector2.INF)
+	var cell: Vector2 = await _placed
+	_placing = {}
+	_space.aiming = false
+	_space.terrain.show_zone({})
+	_space.wake()
+	_hud.grab_focus()
+	return cell
+
+
+## Draws the card's area under the cursor, in its own color or in red.
+func _show_zone(cell: Vector2) -> void:
+	var refusal := deck.refusal(_placing, _editor.world, cell) if cell != Vector2.INF else ""
+	_hud.judge(refusal)
+	var color := Color(str(_placing.color))
+	# Dark cards would drown in the ground.
+	color = color.lightened(clampf(0.75 - color.get_luminance() * 1.5, 0.08, 0.5)) if refusal == "" else Color("#d8412f")
+	_space.terrain.show_zone(_placing, cell, color, _allowed)
+	_space.wake()
+
+
+func _on_view_input(event: InputEvent) -> void:
+	if _placing.is_empty():
+		return
+	if event is InputEventMouseMotion:
+		_show_zone(_space.cell_under(event.position))
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var cell := _space.cell_under(event.position)
+		_show_zone(cell)
+		if cell != Vector2.INF and deck.refusal(_placing, _editor.world, cell) == "":
+			_placed.emit(cell)
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+		_world_picks = event.keycode == KEY_ESCAPE
+		_space.overlay.accept_event()
+		_placed.emit(Vector2.INF)
 
 
 func _start_steps(steps: Array[Dictionary]) -> void:

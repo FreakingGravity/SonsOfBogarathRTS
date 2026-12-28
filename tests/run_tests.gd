@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck, scenes, bogarite. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, water, edits, deck, scenes, waiting, bogarite. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck", "scenes", "bogarite"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "water", "edits", "deck", "scenes", "waiting", "bogarite"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -582,6 +582,35 @@ func deck() -> void:
 	again.plays.assign(loaded.deck.plays)
 	again.apply_all()
 	check_world(again.world, "cards at more detail", true, true)
+	# Picking places by hand.
+	var hand := WGDeck.new(tables, 21)
+	for id: String in hand.cards:
+		var play := hand.place(hand.cards[id], made)
+		if play.is_empty():
+			continue
+		ok(hand.refusal(play, made, play.at * made.size) == "", id + " may go where the world puts it")
+		var map := hand.allowed_map(play, made, 64)
+		var agree := 0
+		var free := 0
+		for i in 64 * 64:
+			var cell := Vector2(i % 64 + 0.5, i / 64 + 0.5) * made.size / 64.0
+			var may := hand.refusal(play, made, cell) == ""
+			free += int(may)
+			agree += int(may == (map.get_pixel(i % 64, i / 64).r > 0.5))
+		ok(agree == 64 * 64 and free < 64 * 64, "%s: the map shows where it may go (%d)" % [id, free])
+		if play.layer < 0:
+			var home := Vector2(made.starts[0].pos) + Vector2(0.5, 0.5)
+			var was: Vector2 = play.at
+			ok(not hand.move(play, made, home) and play.at == was, id + " can't be put on a home base")
+		ok(hand.refusal(play, made, Vector2(-3, 5)) != "", id + " can't leave the map")
+	var star := hand.place(hand.cards.ricochet, made)
+	var base: Dictionary = made.starts.filter(func(s): return s.home != "sea")[0]
+	hand.spare_starts = false
+	var hits := 0
+	for y in range(-20, 21):
+		for x in range(-20, 21):
+			hits += int(hand.refusal(star, made, Vector2(base.pos) + Vector2(x, y)) == "")
+	ok(hits > 0 and not WGDeck.from_dict(hand.to_dict(), tables).spare_starts, "unless that rule is off, which is saved")
 	# The HUD pauses the game and hands it back.
 	root.size = Vector2i(1280, 720)
 	var hud := WGDeckHud.new()
@@ -734,6 +763,7 @@ func scenes() -> void:
 	tab._show_deck.button_pressed = true
 	tab._hud.reading_seconds = 0.01
 	var tools: WGDeckTools = tab._deck_tools
+	tools._choose.button_pressed = false
 	var scene: WGCutscene = tools._cutscene
 	var view: WGView3D = tab._space
 	var all: Array = tools.deck.cards.keys()
@@ -783,6 +813,49 @@ func scenes() -> void:
 	once.plays = tools.deck.plays
 	once.apply_all()
 	ok(digest(once.world) == digest(tab.world) and once.world.ice == tab.world.ice, "cards one by one and all at once make the same world")
+	# A player picks the places: by click, not where it is refused, and Enter and Esc leave it to the world.
+	tools._choose.button_pressed = true
+	tools._scenes.button_pressed = false
+	tools.trigger("", "Nation 1 picks")
+	while tools._placing.is_empty():
+		await process_frame
+	var first := tools._placing
+	ok(paused and view.aiming and tab._hud._aiming and not tab._hud._has_point(tab._hud._stage.get_center()), "the map waits for a click")
+	ok(not tools._editor.plays.has(first), "a card is not on the map before it lands")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	var good := Vector2.INF
+	var bad := Vector2.INF
+	for i in 900:
+		var at := Vector2(i % 30 + 0.5, i / 30 + 0.5) / 30.0 * view.size
+		var cell := view.cell_under(at)
+		if cell == Vector2.INF or tools.deck.refusal(first, tab.world, cell) != "":
+			bad = at
+		elif good == Vector2.INF or i % 7 == 0:
+			good = at
+	press.position = bad
+	view.overlay.gui_input.emit(press)
+	ok(tools._placing == first, "a click on a wrong place does nothing")
+	press.position = good
+	var spot := view.cell_under(good)
+	view.overlay.gui_input.emit(press)
+	ok(first.at.is_equal_approx(spot / tab.world.size), "a click places the card")
+	while tools._placing.is_empty():
+		await process_frame
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ESCAPE
+	enter.pressed = true
+	view.overlay.gui_input.emit(enter)
+	while tab._hud.visible:
+		await process_frame
+	ok(not paused and not view.aiming and tools._placing.is_empty(), "Esc leaves the rest to the world")
+	ok(view.terrain.shared("aim_zone") == Vector4.ZERO, "the marks are gone")
+	await rest.call()
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world), "placed cards make the same world")
+	tools._choose.button_pressed = false
 	# Without cutscenes the old way still works.
 	tools._scenes.button_pressed = false
 	tools.trigger()
@@ -792,6 +865,43 @@ func scenes() -> void:
 	once.plays = tools.deck.plays
 	once.apply_all()
 	ok(digest(once.world) == digest(tab.world), "draws without cutscenes match too")
+	tab.queue_free()
+	await process_frame
+
+
+## A world made while cards are being placed takes over only once they are done.
+func waiting() -> void:
+	root.size = Vector2i(1280, 720)
+	var tab: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	tab._config.size = 512
+	tab._config.world_seed = 3
+	root.add_child(tab)
+	while tab.world == null or tab._relief_thread or tab._edit_tools.busy():
+		await process_frame
+	tab._show_deck.button_pressed = true
+	tab._hud.reading_seconds = 0.01
+	var tools: WGDeckTools = tab._deck_tools
+	var old := tools.deck
+	tools._scenes.button_pressed = false
+	tools.trigger()
+	tab.generate()
+	while tools._placing.is_empty() or tab._thread.is_alive():
+		await process_frame
+	for i in 5:
+		await process_frame
+	ok(tools.deck == old and tab._thread.is_started(), "a new world waits for the cards")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	tab._space.overlay.gui_input.emit(esc)
+	while tab._thread.is_started() or tab._relief_thread or tab._edit_tools.busy():
+		await process_frame
+	ok(old.plays.size() == 3 and not paused, "the cards finish first")
+	ok(tools.deck != old, "then the new world takes over")
+	var once := WGEditor.new(tab._editor.base, tab._editor.edits)
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world), "and it matches its cards")
 	tab.queue_free()
 	await process_frame
 

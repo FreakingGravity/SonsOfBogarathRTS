@@ -23,6 +23,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 
 8. **World deck** opens the deck's bar. **Draw 3 cards** pauses the world, shuffles and draws. You can
    also play one card, fly to a card at work, or end it. "2 left" means it ends after two more draws.
+   With **Choose places** on, you pick where each card lands. Its area follows the mouse, the darker parts
+   of the map are not allowed, and the line at the bottom says why. Dashes show how far it will grow.
+   Click to place it, press Enter to let the world pick, or Esc to let it pick them all. **Spare home
+   bases** keeps cards away from where nations start.
    With **Cutscenes** on, the camera flies to every card and you watch it happen. A click goes on to the
    next card and Esc skips them all.
 
@@ -180,7 +184,16 @@ await cutscene.show_card(deck.cards[play.card], play, WGRelief.bridge(before, af
 editor.accept(made)
 ```
 
-`WGDeckTools` does this for three cards in a row and works out each change while the one before plays.
+To let a player pick the place, do this before the card's change is worked out:
+
+```gdscript
+var why := deck.refusal(play, editor.world, cell)  # "" if it may go there.
+view.terrain.show_zone(play, cell, Color.RED if why else Color.GOLD, ImageTexture.create_from_image(deck.allowed_map(play, editor.world)))
+if deck.move(play, editor.world, cell):  # Send the cell to the other players.
+	view.terrain.show_zone({})
+```
+
+`deck.spare_starts = false` lets cards hit home bases. `WGDeckTools` does this for three cards in a row and works out each change while the one before plays.
 
 In a match with several players, let the host decide when to go on, for example by setting
 `reading_seconds` the same for everyone.
