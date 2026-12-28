@@ -55,6 +55,8 @@ var edits: WGEdits
 var deck := {}
 ## Power, spheres and shrines, as WGBogarite.to_dict() made it.
 var bogarite := {}
+## What WGCreatures keeps: the bodies, cards and finished creatures of the nations.
+var creatures := {}
 
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
 	"water_level", "cliff", "passable", "sea_passable", "biome", "ice", "biomes", "resource_types", "underground",
@@ -110,6 +112,8 @@ func save(path: String) -> Error:
 		d.deck = deck
 	if not bogarite.is_empty():
 		d.bogarite = bogarite
+	if not creatures.is_empty():
+		d.creatures = creatures
 	f.store_var(d)
 	var err := f.get_error()
 	f.close()
@@ -130,6 +134,7 @@ static func load_file(path: String) -> WGWorld:
 		w.edits = WGEdits.from_dict(d.edits)
 	w.deck = d.get("deck", {})
 	w.bogarite = d.get("bogarite", {})
+	w.creatures = d.get("creatures", {})
 	if int(d.format) < 6:
 		# Worlds from before 0.9 have no bogarite yet. It is laid out as a new world would have it.
 		var g := WGGenerator.for_world(w.base if w.base else w)

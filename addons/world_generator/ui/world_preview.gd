@@ -43,6 +43,10 @@ var _hud: WGDeckHud
 var _show_deck: Button
 var _bogarite: WGBogarite
 var _bogarite_tools: WGBogariteTools
+var _creatures: WGCreatures
+var _creature_tools: WGCreatureTools
+var _creature_hud: WGCreatureHud
+var _show_creatures: Button
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -96,16 +100,16 @@ func generate() -> void:
 	_keep_edits()
 	_set_busy(true)
 	_thread = Thread.new()
-	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}])))
+	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}])))
 
 
 func _keep_edits() -> void:
 	if _editor == null:
 		return
-	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched():
+	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched():
 		_kept.erase(_editor.base.config.world_seed)
 	else:
-		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict()]
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict()]
 
 
 func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
@@ -117,6 +121,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 		editor.plays.assign(kept[1].get("plays", []))
 		made.deck = kept[1]
 		made.bogarite = kept[2]
+		made.creatures = kept[3]
 		editor.apply_all()
 	var images := _draw_images(editor.world) if editor else {}
 	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
@@ -124,7 +129,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 
 ## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
 func _cards_done() -> void:
-	while _hud.visible:
+	while _hud.visible or _creature_hud.visible:
 		_status.text = "The new world waits for the cards."
 		await get_tree().process_frame
 
@@ -175,6 +180,11 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_bogarite = WGBogarite.from_dict(editor.base.bogarite, w, tables)
 	editor.base.bogarite = {}
 	_bogarite_tools.open(_bogarite, w)
+	_creatures = WGCreatures.from_dict(editor.base.creatures, w, tables)
+	editor.base.creatures = {}
+	_space.herds.creatures = _creatures
+	_space.herds.show_world(w)
+	_creature_tools.open(_creatures, w)
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.color = Color(str(tables.bogarite.color))
 	_space.landmarks.world = w
@@ -217,6 +227,9 @@ func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> v
 		_space.scenery.replant(w, areas[_layer()])
 	_bogarite.use(w)
 	_bogarite_tools.world = w
+	_creatures.use(w)
+	_creature_tools.world = w
+	_space.herds.show_world(w)
 	_space.landmarks.world = w
 	_describe_world()
 	_map.queue_redraw()
@@ -260,6 +273,7 @@ func _refresh_view() -> void:
 	_edit_tools.show_layer(_layer(), _in_3d.button_pressed and _edit.button_pressed and not _space.driving)
 	_deck_tools.visible = _in_3d.button_pressed and _show_deck.button_pressed
 	_bogarite_tools.visible = _deck_tools.visible
+	_creature_tools.visible = _in_3d.button_pressed and _show_creatures.button_pressed
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
@@ -470,6 +484,10 @@ func _describe(cell: Vector2i) -> void:
 				var tower := _bogarite.tower_rules(c.id)
 				_hover.text += ". %s of nation %d, gathers %s a minute" % [tower.name, _bogarite.towers[c.id].player + 1, tower.gather]
 			return
+	var herd := _space.herds.herd_at(Vector2(cell), _layer(), 50.0) if _space.herds.visible and not _space.driving else {}
+	if herd:
+		_hover.text = _describe_herd(herd)
+		return
 	if key.x == WGRender.View.UNDERGROUND:
 		var cave := world.underground[key.y]
 		if cave.flooded[i]:
@@ -490,6 +508,19 @@ func _describe(cell: Vector2i) -> void:
 	_hover.text = text
 
 
+func _describe_herd(herd: Dictionary) -> String:
+	var kind := _creatures.kind_of(herd)
+	var words := WGCreatures.describe(kind)
+	var text := "%s, %d in the herd" % [kind.name, herd.count]
+	if herd.animal == "":
+		text = "%s of nation %d, %d in the herd" % [kind.name, herd.player + 1, herd.count]
+	else:
+		for r in world.resource_types:
+			if r.id == world.resources[herd.near].id:
+				text += ", near %s" % str(r.get("name", r.id)).to_lower()
+	return text + (". " + words if words else "")
+
+
 # --- Files ---------------------------------------------------------------------------------
 
 func _ask_file(mode: FileDialog.FileMode) -> void:
@@ -508,6 +539,8 @@ func _on_file(path: String) -> void:
 			world.deck = _deck.to_dict()
 		if not _bogarite.untouched():
 			world.bogarite = _bogarite.to_dict()
+		if not _creatures.untouched():
+			world.creatures = _creatures.to_dict()
 		if not _editor.edits.is_empty() or not _editor.plays.is_empty():
 			world.base = _editor.base
 			world.edits = _editor.edits
@@ -516,6 +549,7 @@ func _on_file(path: String) -> void:
 		world.edits = null
 		world.deck = {}
 		world.bogarite = {}
+		world.creatures = {}
 		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
 		return
 	_keep_edits()
@@ -532,6 +566,7 @@ func _read_file(path: String) -> void:
 		editor = WGEditor.new(loaded.base if loaded.edits else loaded, loaded.edits)
 		editor.base.deck = loaded.deck
 		editor.base.bogarite = loaded.bogarite
+		editor.base.creatures = loaded.creatures
 		WGTables.load_default().add_new_biomes(editor.base)
 		editor.world = editor.base.copy()
 		editor.plays.assign(loaded.deck.get("plays", []))
@@ -670,6 +705,11 @@ func _build_ui() -> void:
 	water.button_pressed = true
 	water.toggled.connect(func(on: bool): _space.terrain.show_water = on; _space.wake())
 	_tools_3d.add_child(water)
+	var wild := CheckBox.new()
+	wild.text = "Animals"
+	wild.button_pressed = true
+	wild.toggled.connect(func(on: bool): _space.herds.visible = on; _space.herds.dirty = true; _space.herds.moving = false; _space.wake())
+	_tools_3d.add_child(wild)
 	_tools_3d.add_child(_label("Height", MUTED, false))
 	var tall := HSlider.new()
 	tall.min_value = 1.0
@@ -716,6 +756,12 @@ func _build_ui() -> void:
 	_show_deck.tooltip_text = "Draw cards that change the world"
 	_show_deck.toggled.connect(func(_on): _refresh_view())
 	_tools_3d.add_child(_show_deck)
+	_show_creatures = Button.new()
+	_show_creatures.text = "Creatures"
+	_show_creatures.toggle_mode = true
+	_show_creatures.tooltip_text = "Choose a body, draw cards and make a creature for each nation"
+	_show_creatures.toggled.connect(func(_on): _refresh_view())
+	_tools_3d.add_child(_show_creatures)
 	_drive = Button.new()
 	_drive.text = "Drive"
 	_drive.toggle_mode = true
@@ -744,6 +790,8 @@ func _build_ui() -> void:
 	right.add_child(_deck_tools)
 	_bogarite_tools = WGBogariteTools.new()
 	right.add_child(_bogarite_tools)
+	_creature_tools = WGCreatureTools.new()
+	right.add_child(_creature_tools)
 	right.add_child(_map)
 	_space = WGView3D.new()
 	_space.size_flags_vertical = SIZE_EXPAND_FILL
@@ -758,6 +806,12 @@ func _build_ui() -> void:
 	_edit_tools.reliefs = _reliefs
 	_hud = WGDeckHud.new()
 	add_child(_hud)
+	_creature_hud = WGCreatureHud.new()
+	add_child(_creature_hud)
+	_creature_tools.setup(_creature_hud)
+	_creature_tools.look_at.connect(_look_at)
+	_creature_tools.changed.connect(func(): _space.herds.show_world(world); _space.wake())
+	_space.herds.built.connect(_space.wake)
 	_deck_tools.setup(_edit_tools, _hud, _space)
 	_deck_tools.show_layer = _show_layer
 	_deck_tools.go_to.connect(_go_to)

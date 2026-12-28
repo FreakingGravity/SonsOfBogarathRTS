@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.0 - 2026-12-28
+
+- **Creature creator.** Press **Creatures**, then **Make creature**. Each nation chooses one of six bodies, draws
+  a hand of creature cards and plays some of them on it. The creature on the table changes with every card.
+  Then it is let loose beside the nation's home base.
+- A body sets how many cards it draws and plays. Seven and three are the standard. Winged draws 5, many-legged 6,
+  serpent and swimmer 8.
+- **40 creature cards** in eight kinds: size, skin, head, back, limbs, tail, element and behavior. One of each kind
+  fits on a creature.
+- **24 base animals** live near the resource they belong with, on land, in the sea and in caves. They wander,
+  swim and fly when you come close. **Animals** in the toolbar hides them.
+- **Practice** tries cards on any body or animal. **Let the rest choose** gives every other nation a creature.
+- Bodies, animals and cards are data in `40_creatures.json`. Traits such as speed are numbers for the game to
+  use later. Nothing fights yet.
+
 ## 0.13.0 - 2026-12-28
 
 - **The car is a spy car now.** Key 2 folds out wings and a jet, 3 blows up floaties for racing over water,

@@ -11,6 +11,10 @@ const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "deep_oc
 var biomes: Array[Dictionary] = []
 var resources: Array[Dictionary] = []
 var cards: Array[Dictionary] = []
+## Bodies, base animals and the cards that change them. See WGCreatures and 40_creatures.json.
+var bodies: Array[Dictionary] = []
+var animals: Array[Dictionary] = []
+var creature_cards: Array[Dictionary] = []
 ## Numbers for crystals, spheres and shrines. See 30_bogarite.json.
 var bogarite := {}
 var errors: PackedStringArray = []
@@ -46,7 +50,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -105,6 +109,7 @@ func validate() -> void:
 			errors.append("No biome can be rolled for zone \"%s\"" % zone)
 	_check_cards()
 	_check_bogarite()
+	_check_creatures(known)
 	if biomes.size() > 255:
 		errors.append("At most 255 biomes are supported")
 
@@ -170,6 +175,129 @@ func _check_bogarite() -> void:
 	if home is Dictionary and not (home.get("distances") is Array and not home.distances.is_empty()
 			and home.distances.all(func(d): return (d is float or d is int) and d > 0)):
 		errors.append("Bogarite, home: distances must be a list of metres")
+
+
+func _check_creatures(resource_ids: Dictionary) -> void:
+	var known := {}
+	for b in bodies:
+		known[b.id] = true
+		var title := "Body \"%s\"" % b.id
+		if str(b.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		_check_number(b, "draw", title, 0.0)
+		_check_number(b, "play", title, 0.0)
+		for key in ["shape", "at_sea", "on_land"]:
+			_check_shape(b.get(key, {}), title)
+		for m in b.get("moves", ["land"]):
+			if not m in WGCreatures.MOVES:
+				errors.append("%s: moves must be among %s" % [title, ", ".join(WGCreatures.MOVES)])
+		_check_paint(b.get("paint", {}), title)
+		_check_traits(b.get("traits", {}), title)
+	for a in animals:
+		var title := "Animal \"%s\"" % a.id
+		if str(a.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if not known.has(a.get("body")):
+			errors.append("%s: unknown body \"%s\"" % [title, a.get("body", "")])
+		for r in a.get("near", []):
+			if not resource_ids.has(r):
+				errors.append("%s: unknown resource \"%s\"" % [title, r])
+		for h in a.get("home", []):
+			if not h in WGCreatures.HOMES:
+				errors.append("%s: home must be among %s" % [title, ", ".join(WGCreatures.HOMES)])
+		if not _is_range(a.get("herd", [3, 5])):
+			errors.append(title + ": herd must be [low, high]")
+		for m in a.get("moves", []):
+			if not m in WGCreatures.MOVES:
+				errors.append("%s: moves must be among %s" % [title, ", ".join(WGCreatures.MOVES)])
+		if not str(a.get("mind", "graze")) in WGCreatures.MINDS:
+			errors.append("%s: mind must be one of %s" % [title, ", ".join(WGCreatures.MINDS)])
+		_check_shape(a.get("shape", {}), title)
+		_check_paint(a.get("paint", {}), title)
+		_check_traits(a.get("traits", {}), title)
+		for p in a.get("parts", []):
+			_check_part(p, title)
+	for c in creature_cards:
+		var title := "Creature card \"%s\"" % c.id
+		if str(c.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if not str(c.get("slot", "")) in WGCreatures.SLOTS:
+			errors.append("%s: slot must be one of %s" % [title, ", ".join(WGCreatures.SLOTS)])
+		if not c.get("effects") is Array or c.effects.is_empty():
+			errors.append(title + " needs a list of effects")
+			continue
+		for e in c.effects:
+			if not e is Dictionary or not str(e.get("do", "")) in WGCreatures.EFFECTS:
+				errors.append("%s: \"do\" must be one of %s" % [title, ", ".join(WGCreatures.EFFECTS)])
+				continue
+			match e.do:
+				"part":
+					_check_part(e, title)
+				"shape":
+					for key in ["set", "add", "times"]:
+						_check_shape(e.get(key, {}), title, key != "set")
+				"most":
+					var values: Dictionary = e.duplicate()
+					values.erase("do")
+					_check_shape(values, title, true)
+				"paint":
+					_check_paint(e, title)
+				"trait":
+					_check_traits(e, title)
+				"moves":
+					if not str(e.get("add", "")) in WGCreatures.MOVES:
+						errors.append("%s: moves must add one of %s" % [title, ", ".join(WGCreatures.MOVES)])
+				"mind":
+					if not str(e.get("mind", "")) in WGCreatures.MINDS:
+						errors.append("%s: mind must be one of %s" % [title, ", ".join(WGCreatures.MINDS)])
+				"size", "herd":
+					_check_number(e, "times", title, 0.0)
+				"element":
+					if not e.get("element") is String:
+						errors.append(title + ": element needs a name")
+
+
+func _check_part(p: Variant, title: String) -> void:
+	if not p is Dictionary or not str(p.get("part", "")) in WGCreatures.PARTS:
+		errors.append("%s: part must be one of %s" % [title, ", ".join(WGCreatures.PARTS)])
+	elif p.has("color") and not Color.html_is_valid(str(p.color)):
+		errors.append(title + ": a part's color must look like \"#aabbcc\"")
+
+
+func _check_shape(shape: Variant, title: String, numbers := false) -> void:
+	if not shape is Dictionary:
+		errors.append(title + ": a shape must be an object")
+		return
+	for key in shape:
+		if not WGCreatureMesh.SHAPE.has(key):
+			errors.append("%s: a shape has no \"%s\"" % [title, key])
+		elif (WGCreatureMesh.SHAPE[key] is String) != (shape[key] is String) or (numbers and shape[key] is String):
+			errors.append("%s: wrong kind of value for \"%s\"" % [title, key])
+
+
+func _check_paint(paint: Variant, title: String) -> void:
+	if not paint is Dictionary:
+		errors.append(title + ": paint must be an object")
+		return
+	for key in paint:
+		if key in ["do", "mix"]:
+			continue
+		if not WGCreatureMesh.PAINT.has(key):
+			errors.append("%s: paint has no \"%s\"" % [title, key])
+		elif key == "pattern":
+			if not str(paint[key]) in WGCreatures.PATTERNS:
+				errors.append("%s: pattern must be one of %s" % [title, ", ".join(WGCreatures.PATTERNS)])
+		elif not Color.html_is_valid(str(paint[key])):
+			errors.append("%s: %s must be a color such as \"#aabbcc\"" % [title, key])
+
+
+func _check_traits(traits: Variant, title: String) -> void:
+	if not traits is Dictionary:
+		errors.append(title + ": traits must be an object")
+		return
+	for key in traits:
+		if key != "do" and (not key in WGCreatures.TRAITS or not (traits[key] is float or traits[key] is int)):
+			errors.append("%s: traits must be numbers for %s" % [title, ", ".join(WGCreatures.TRAITS)])
 
 
 func _check_number(from: Dictionary, key: String, title: String, least: float) -> void:

@@ -41,7 +41,14 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    tower** makes it better, and **Gather power** takes what is left by hand. The third sphere makes the world draw. **Let nations work** does it for every nation, 60
    times faster than in the game. The three dots under each start show its shrine.
 
-Edits and cards come back when you generate the same seed again, also with other sliders or detail, until Godot
+10. **Creatures** opens the row for them. **Make creature** lets the chosen nation pick a body, draws its
+   cards and lays them out. Click a card, or drop it on the creature, to play it. Click a played card to take
+   it back. **Let it loose!** puts the creature beside the nation's home base, and **Visit** goes there.
+   **Practice** tries any body or animal with new cards every time, and belongs to nobody.
+   Wild animals live near the resources all over the map. Zoom in to see them move, and hover to read what
+   they are. **Animals** hides them.
+
+Edits, cards and creatures come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
 
 Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
@@ -112,6 +119,39 @@ Cards go in the same files, in a `"cards"` list. The built-in ones are in
   `snow`, `fire`, `spores`, `golden_rain`, `moon` or `growth`.
   Without it, the card gets one that fits its effects.
 
+## Add bodies, animals and creature cards
+
+They are in `addons/world_generator/tables/40_creatures.json`. Add your own in a file in `world_tables/`, or
+change one by writing its `id` again with everything in it. A card's `copies` 0 takes it out of the deck.
+
+```json
+{
+"bodies": [{"id": "blob", "name": "Blob", "text": "Shown on the card.", "draw": 9, "play": 4, "size": 2.0,
+	"moves": ["land"], "traits": {"speed": 0.6}, "shape": {"length": 0.4, "waist": 0.4, "pairs": 0}, "paint": {"main": "#7fae24"}}],
+"animals": [{"id": "gate_goat", "name": "Gate Goat", "body": "four_legged", "text": "Shown on the card.",
+	"near": ["wood", "food"], "home": ["land"], "size": 1.8, "herd": [3, 6], "mind": "roam",
+	"shape": {"leg": 0.4, "foot": "hoof"}, "paint": {"main": "#d8c9a4", "pattern": "patches"}, "parts": [{"part": "horn"}]}],
+"creature_cards": [{"id": "tall_story", "name": "A Tall Story", "slot": "head", "word": "Long-Necked", "color": "#c49a62",
+	"text": "Shown on the card.", "rule": "What it does, in short.",
+	"effects": [{"do": "shape", "times": {"neck": 2.5}}, {"do": "trait", "sight": 1.5}]}]
+}
+```
+
+- `draw` and `play` balance a body: how many cards it gets, and how many it may play.
+- `near` lists resources, and `home` is `land`, `sea`, `cave` or `flooded`. Every resource should keep at least
+  one animal in each place it is found, and the tests check that.
+- `slot` is `size`, `skin`, `head`, `back`, `limbs`, `tail`, `element` or `mind`. One card of each fits on a
+  creature. `word` goes in front of its name, or behind it if it starts with "of".
+- `effects` can hold several of these:
+  - `shape`: `set`, `add` or `times` for anything in `SHAPE` in `view3d/wg_creature_mesh.gd`. `most` only makes larger.
+  - `part`: one of the parts in `PARTS` in `core/wg_creatures.gd`, with a `size` and a `color`.
+  - `legs`: `add` pairs of legs, or `times` their length.
+  - `paint`: `main`, `belly`, `mark`, `eye`, `glow` and `pattern`, mixed in by `mix`.
+  - `trait`: multiplies `speed`, `strength`, `toughness`, `sight` or `stealth`, or sets `healing`.
+  - `moves`: `add` `land`, `sea` or `air`. `size` and `herd`: by `times`. `element`: a name. `mind`: `graze`,
+    `shy`, `guard`, `roam`, `hunt` or `hide`, which sets how it wanders.
+- For a picture, add `world_cards/<id>.png`, or `world_cards/body_<id>.png` for a body or an animal.
+
 ## Bogarite numbers
 
 Crystals, spheres and shrines are set in `addons/world_generator/tables/30_bogarite.json`. To change
@@ -165,6 +205,20 @@ bogarite.offer(player)  # ...and has reached world.shrines[player].
 bogarite.pass_time(delta)  # Every frame.
 bogarite.use(editor.world)  # After the map changed.
 ```
+
+Each nation makes its creature at the start of a match:
+
+```gdscript
+var creatures := WGCreatures.new(world, WGTables.load_default())
+await $Hud/WGCreatureHud.choose(creatures, player)  # Or choose_for(player) for a nation without a player.
+var made := creatures.creature(player)  # name, traits, moves, mind, element, size, and what it looks like.
+view.herds.creatures = creatures
+view.herds.show_world(world)  # Wild herds, and the finished creatures beside their home bases.
+world.creatures = creatures.to_dict()  # Before world.save(). WGCreatures.from_dict() reads it.
+```
+
+The same seed gives every nation the same hand for a body, and herds move by `view.herds.clock` alone. Give all
+players the same clock and they see the same animals in the same places.
 
 To draw from the world deck:
 

@@ -340,9 +340,9 @@ func _draw_face(card: Dictionary) -> void:
 	draw_rect(Rect2(10, 153, 110, 1), PAPER_SHADE)
 	_paragraph(str(card.get("rule", "")), text_font(), 8, Rect2(10, 155, 110, 18), 2, false, HORIZONTAL_ALIGNMENT_LEFT, RULE)
 	draw_rect(Rect2(10, 174, 110, 1), PAPER_SHADE)
-	_small(KINDS.get(card.get("kind", ""), "Card"), HORIZONTAL_ALIGNMENT_LEFT)
+	_small(card.get("label", KINDS.get(card.get("kind", ""), "Card")), HORIZONTAL_ALIGNMENT_LEFT)
 	var lasts := int(card.get("lasts", 0))
-	_small("Stays" if lasts == 0 else ("Lasts 1 draw" if lasts == 1 else "Lasts %d draws" % lasts), HORIZONTAL_ALIGNMENT_RIGHT)
+	_small(card.corner if card.has("corner") else "Stays" if lasts == 0 else ("Lasts 1 draw" if lasts == 1 else "Lasts %d draws" % lasts), HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Text is laid out at four times the size, so letters stay sharp when a card is large.

@@ -22,6 +22,8 @@ var scenery: WGScenery
 var car: WGCar
 ## Bogarite crystals and shrines. Set its world to show them.
 var landmarks: WGLandmarks
+## Wild animals and the creatures of the nations.
+var herds: WGHerds
 ## Draws like an ink drawing seen through a pixel filter, with trees and rocks.
 var sketch := false: set = _set_sketch
 var art_pixels := ART_PIXELS:
@@ -85,6 +87,9 @@ func _init() -> void:
 	landmarks = WGLandmarks.new()
 	landmarks.terrain = terrain
 	_viewport.add_child(landmarks)
+	herds = WGHerds.new()
+	herds.terrain = terrain
+	_viewport.add_child(herds)
 	car = WGCar.new()
 	car.terrain = terrain
 	car.visible = false
@@ -294,6 +299,7 @@ func _aims_through() -> bool:
 
 func _process(delta: float) -> void:
 	landmarks.clock += minf(delta, 0.1)
+	herds.clock += minf(delta, 0.1)
 	if terrain.relief == null or not is_visible_in_tree():
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		set_process(false)
@@ -350,7 +356,9 @@ func _finish_frame(moving: bool) -> void:
 		changed = true
 	elif landmarks.working:
 		landmarks.refresh(sketch)
-	_still = 0 if changed or moving or landmarks.moving else _still + 1
+	if changed or herds.dirty or herds.moving:
+		herds.refresh(sketch)
+	_still = 0 if changed or moving or landmarks.moving or herds.moving else _still + 1
 	# A few spare frames let the last change reach the screen.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	overlay.queue_redraw()
@@ -410,7 +418,7 @@ func aim() -> Dictionary:
 func materials() -> Array[ShaderMaterial]:
 	var out := terrain.materials()
 	out.append_array(landmarks.materials())
-	out.append_array([scenery.material, car.material, _sky_material])
+	out.append_array([herds.material, scenery.material, car.material, _sky_material])
 	return out
 
 

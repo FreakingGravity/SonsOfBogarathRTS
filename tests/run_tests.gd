@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -1208,3 +1208,184 @@ func flood(mask: PackedByteArray, n: int, from: int) -> PackedByteArray:
 				seen[next] = 1
 				queue.append(next)
 	return seen
+
+
+## Bodies, creature cards, wild herds and the screen where a nation makes its creature.
+func creatures() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "creature tables are valid")
+	var bad := "\n".join(WGTables.load_from(["res://tests/broken_tables"]).errors)
+	for word in ["wheels", "nope", "cheese", "land, sea, cave", "herd", "slot", "\"do\"", "part must", "draw"]:
+		ok(bad.contains(word), "a broken creature table is reported (%s)" % word)
+	var w := build({"world_seed": 5, "sea_player_count": 2})
+	var before := digest(w)
+	var c := WGCreatures.new(w, tables)
+	ok(digest(w) == before, "animals leave the world itself alone")
+	# Every body and animal, and every card on every body, gives a proper shape.
+	var slow := 0
+	for base: String in c.bodies.keys() + c.animals.keys():
+		for home in ["land", "sea"]:
+			var t := Time.get_ticks_msec()
+			_check_model(WGCreatureMesh.arrays(c.make(base, [], home), 24), "%s on %s" % [base, home])
+			slow = maxi(slow, Time.get_ticks_msec() - t)
+	for id: String in c.cards:
+		var plain := {}
+		for base: String in c.bodies:
+			var made := c.make(base, [id])
+			plain = c.make(base, [])
+			ok(made.name != plain.name and (made.shape != plain.shape or made.paint != plain.paint or made.parts != plain.parts
+					or made.traits != plain.traits or made.herd != plain.herd), "%s changes a %s" % [id, base])
+			_check_model(WGCreatureMesh.arrays(made, 15), "%s with %s" % [base, id])
+	print("slowest animal model: %d ms" % slow)
+	# Any mix a player can end up with.
+	for i in 60:
+		var played: Array = []
+		for slot in WGCreatures.SLOTS:
+			var fits := c.cards.keys().filter(func(id): return c.cards[id].slot == slot)
+			if WGHash.unit(61, i, slot.hash()) < 0.6:
+				played.append(fits[int(WGHash.unit(62, i, slot.hash()) * fits.size())])
+		var ids: Array = c.bodies.keys() + c.animals.keys()
+		_check_model(WGCreatureMesh.arrays(c.make(ids[i % ids.size()], played), 15), "mix %d" % i)
+	# Drawing and playing.
+	for id: String in c.bodies:
+		ok(c.choose_body(0, id) and c.nations[0].hand.size() == c.draws_of(id), "%s draws %d cards" % [id, c.draws_of(id)])
+		var hand: Array = c.nations[0].hand.duplicate()
+		c.choose_body(0, id)
+		ok(hand == c.nations[0].hand, "choosing %s again draws the same hand" % id)
+		var copies := {}
+		for card in hand:
+			copies[card] = copies.get(card, 0) + 1
+			ok(copies[card] <= int(c.cards[card].get("copies", 1)), "no card is drawn too often")
+	ok(c.draws_of("four_legged") == 7 and c.plays_of("four_legged") == 3 and c.draws_of("winged") < 7 and c.draws_of("serpent") > 7, "bodies draw different hands, 7 is the standard")
+	ok(not c.finish(0), "a creature needs its cards before it is let go")
+	var refused := 0
+	for id in c.nations[0].hand.duplicate():
+		var reason := c.refusal(0, id)
+		refused += int(reason != "")
+		ok(c.play(0, id) == (reason == ""), "a card is played unless there is a reason against it")
+	ok(c.nations[0].cards.size() == 3 and refused == c.nations[0].drawn - 3 and c.plays_left(0) == 0, "three cards are played")
+	var first: String = c.nations[0].cards[0]
+	ok(c.take_back(0, first) and c.nations[0].hand.has(first) and c.play(0, first), "a card can be taken back and played again")
+	ok(c.finish(0) and c.nations[0].hand.is_empty() and not c.choose_body(0, "winged") and not c.take_back(0, first), "a finished creature stays as it is")
+	for i in c.nations.size():
+		c.choose_for(i)
+		ok(c.nations[i].done and c.nations[i].cards.size() == c.plays_of(c.nations[i].body), "nation %d chooses by itself" % (i + 1))
+		if i > 0:
+			ok(c.creature(i).moves.has(w.starts[i].home), "its creature can live at home")
+	ok(c.choose_body(-1, "tar_toad") and c.practice.hand.size() == 7 and c.nations.size() == w.starts.size(), "practice starts from an animal")
+	# Herds.
+	var again := WGCreatures.new(w, tables)
+	ok(c.herds == again.herds and c.herds.size() > w.resources.size() * 0.5, "herds are the same every time (%d for %d markers)" % [c.herds.size(), w.resources.size()])
+	var lost := 0
+	var homes_seen := {}
+	for h in c.herds:
+		var r: Dictionary = w.resources[h.near]
+		var a: Dictionary = c.animals[h.animal]
+		homes_seen[h.home] = true
+		if WGCreatures.home_at(w, h.layer, Vector2i(h.cell)) != h.home or not a.home.has(h.home) or not a.near.has(r.id) or h.layer != r.layer \
+				or Vector2(r.pos).distance_to(h.cell) * w.cell_meters() > 160.0 or h.count < a.herd[0] or h.count > a.herd[1]:
+			lost += 1
+	ok(lost == 0 and homes_seen.size() == 4, "every herd lives by its resource, on land, at sea and in caves (%d lost)" % lost)
+	var alone := {}
+	for r in w.resources:
+		var home := WGCreatures.home_at(w, r.layer, r.pos)
+		if home != "" and c._roll_animal(r.id, home, 1) == "":
+			alone["%s in %s" % [r.id, home]] = true
+	ok(alone.is_empty(), "every resource has an animal (none for %s)" % ", ".join(alone.keys()))
+	var own := c.own_herds(w)
+	ok(own.size() == w.starts.size() and own.all(func(h): return Vector2(w.starts[h.player].pos).distance_to(h.cell) * w.cell_meters() < 200.0), "each nation's creatures live beside its home")
+	# Files.
+	w.creatures = c.to_dict()
+	var path := "user://test_creatures.bgw"
+	ok(w.save(path) == OK, "a world with creatures saves")
+	var back := WGWorld.load_file(path)
+	DirAccess.remove_absolute(path)
+	ok(WGCreatures.from_dict(back.creatures, back, tables).nations == c.nations, "creatures come back from a file")
+	var odd: Dictionary = c.to_dict()
+	odd.nations[0].cards = ["gone"]
+	ok(WGCreatures.from_dict(odd, w, tables).nations[0].body == "", "a card that left the tables does no harm")
+
+
+func _check_model(made: Array, what: String) -> void:
+	var points: PackedVector3Array = made[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = made[Mesh.ARRAY_NORMAL]
+	var sound: bool = points.size() > 900 and points.size() % 3 == 0 and normals.size() == points.size() \
+			and made[Mesh.ARRAY_COLOR].size() == points.size() and made[Mesh.ARRAY_TEX_UV].size() == points.size()
+	var box := AABB(points[0], Vector3.ZERO)
+	for i in points.size():
+		sound = sound and points[i].is_finite() and normals[i].is_finite()
+		box = box.expand(points[i])
+	ok(sound and box.size.length() < 12.0 and box.position.y > -0.5, "model of %s is sound" % what)
+
+
+## Herds and the making of a creature in the World tab.
+func creature_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	var space: WGView3D = ui._space
+	ui._show_creatures.button_pressed = true
+	ok(ui._creature_tools.visible and not ui._creature_tools._make.disabled, "the creature row opens")
+	var herd: Dictionary
+	for h in ui._creatures.herds:
+		if h.home == "land":
+			herd = h
+			break
+	space.look_at_cell(herd.cell, 120.0, true)
+	for i in 400:
+		await process_frame
+		space.wake()
+		if not space.herds._awake.is_empty() and space.herds._wanted == "":
+			break
+	ok(space.herds.moving and not space.herds._filled.is_empty(), "animals close by move")
+	var drawn := func() -> int:
+		var sum := 0
+		for key in space.herds._kinds:
+			for m in ["near", "far"]:
+				sum += maxi(space.herds._kinds[key][m].multimesh.visible_instance_count, 0)
+		return sum
+	space.herds.refresh(true)
+	var many: int = drawn.call()
+	for i in 40:
+		space.herds.clock += 0.02
+		space.herds.refresh(true)
+	ok(drawn.call() == many and many > 0, "the number of animals drawn stays the same (%d, then %d)" % [many, drawn.call()])
+	ui._describe(Vector2i(herd.cell))
+	ok(ui._hover.text.contains(ui._creatures.animals[herd.animal].name), "the line below names the animal")
+	var a := space.herds.stroll(herd, 0, WGHerds.WAYS.graze, 1.0)
+	var worst := 0.0
+	for i in 2000:
+		space.herds.clock += 0.05
+		var b := space.herds.stroll(herd, 0, WGHerds.WAYS.graze, 1.0)
+		worst = maxf(worst, a.at.distance_to(b.at))
+		a = b
+	ok(worst < 1.0, "animals walk without jumps (%.2f m at most)" % worst)
+	# A whole choice through the screen.
+	ui._creature_tools._make.pressed.emit()
+	var hud: WGCreatureHud = ui._creature_hud
+	await process_frame
+	ok(hud.visible, "the creature screen opens")
+	hud.press("body", "many_legged")
+	for id in ui._creatures.nations[0].hand.duplicate():
+		if ui._creatures.refusal(0, id) == "":
+			hud.press("hand", id)
+	for i in 600:
+		await process_frame
+		if hud.settled():
+			break
+	ok(hud.settled() and hud._multi.mesh != null, "the creature is sculpted")
+	hud.press("go")
+	for i in 3:
+		await process_frame
+	ok(not hud.visible and ui._creatures.nations[0].done and space.herds.herds.any(func(h): return h.animal == ""), "it is let loose on the map")
+	var kept: Array = ui._creatures.nations.duplicate(true)
+	ui._build.pressed.emit()
+	await process_frame
+	while ui._thread.is_started():
+		await process_frame
+	ok(ui._creatures.nations == kept, "generating the same world again keeps the creatures")
+	ui.queue_free()
+	await process_frame
