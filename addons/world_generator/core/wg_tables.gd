@@ -6,7 +6,7 @@ extends RefCounted
 
 const BUILT_IN := "res://addons/world_generator/tables"
 const GAME := "res://world_tables"
-const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "deep_ocean", "underground"]
+const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "deep_ocean", "underground", "flooded_cave"]
 
 var biomes: Array[Dictionary] = []
 var resources: Array[Dictionary] = []

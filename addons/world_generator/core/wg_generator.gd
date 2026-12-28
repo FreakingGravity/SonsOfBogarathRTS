@@ -15,6 +15,10 @@ const BANDS := 32
 const COARSE := 256
 const NAV := 128
 const REGIONS := 28
+## Rock left between a cavern and whatever is above it, in metres.
+const ROOF := 30.0
+## Radius of the pool below a seabed entrance.
+const POOL_RADIUS := 11.0
 ## Sea deeper than this share of the maximum rolls on the deep_ocean table.
 const DEEP_SEA := 0.5
 ## Height gained per map unit above which ground is a cliff.
@@ -44,6 +48,8 @@ var _main_sea: PackedByteArray
 var _nav_home: PackedByteArray
 var _nav_cost: PackedInt32Array
 var _clock: int
+## Pool cells by entrance position, so each spot is only checked once.
+var _pools := {}
 
 
 func _init(roll_tables: WGTables = null) -> void:
@@ -80,6 +86,7 @@ func _build(attempt: int) -> void:
 	_w.biomes = tables.biomes.duplicate(true)
 	_w.resource_types = tables.resources.duplicate(true)
 	_n = _cfg.size
+	_pools.clear()
 	_u = UNITS / _n
 	var steps: Array = [["Shaping land", _make_height], ["Running rivers", _make_rivers],
 		["Finding cliffs", _make_cliffs], ["Rolling biomes", _make_biomes],
@@ -653,44 +660,58 @@ func _travel(from: Vector2i) -> PackedInt32Array:
 # --- Underground ---------------------------------------------------------------------------
 
 func _make_underground() -> void:
-	var n := _n
-	var u := _u
+	# The layouts do not depend on each other, so each layer gets its own thread.
+	var threads: Array[Thread] = []
 	for layer in _cfg.underground_layers:
+		threads.append(Thread.new())
+		threads[layer].start(_plan_layer.bind(layer))
+	var plans := threads.map(func(t: Thread): return t.wait_to_finish())
+	for layer in plans.size():
 		if cancelled:
 			return
-		var salt := 40 + layer * 10
-		var warp := _noise(salt, 130.0, 2)
-		var halls := _noise(salt + 1, 230.0, 4)
-		var field: PackedFloat32Array = _parallel(func(y0: int, y1: int) -> Array:
-			var out := PackedFloat32Array()
-			out.resize((y1 - y0) * n)
-			var o := 0
-			for y in range(y0, y1):
-				var py := (y + 0.5) * u
-				for x in n:
-					var px := (x + 0.5) * u
-					var v := halls.get_noise_2d(px + warp.get_noise_2d(px, py) * 60.0,
-							py + warp.get_noise_2d(py + 5000.0, px) * 60.0)
-					var edge := maxf(absf(px / 512.0 - 1.0), absf(py / 512.0 - 1.0))
-					var ragged := edge + warp.get_noise_2d(px * 2.0, py * 2.0 + 900.0) * 0.22
-					out[o] = v - smoothstep(0.78, 0.98, ragged) * 0.8 - (2.0 if edge > 0.97 else 0.0)
-					o += 1
-			return [out])[0]
-		# Pillars take back about a tenth of the open space.
-		var cut := _quantile(field, 1.0 - _cfg.underground_amount * 1.09)
-		# Rock pillars and spurs break up the largest halls.
-		var pillars := _noise(salt + 2, 34.0, 2)
-		var open: PackedByteArray = _parallel(func(y0: int, y1: int) -> Array:
-			var out := PackedByteArray()
-			out.resize((y1 - y0) * n)
-			for o in out.size():
-				var v := field[y0 * n + o] - cut
-				if v > 0.0 and (v < 0.05 or pillars.get_noise_2d((o % n + 0.5) * u, (y0 + o / n + 0.5) * u) < 0.42):
-					out[o] = 1
-			return [out])[0]
-		open = _join_caverns(open)
-		_w.underground.append(_shape_layer(layer, open, field, cut, salt))
+		var plan: Dictionary = plans[layer]
+		_w.underground.append(_shape_layer(layer, plan.open, plan.field, plan.cut, 40 + layer * 10))
+		if plan.wet.has(1):
+			_fill_caves(_w.underground[layer], plan.wet, 24.0, layer)
 	_place_shafts()
+
+
+## Decides which cells of a layer are cavern and which of those are flooded.
+func _plan_layer(layer: int) -> Dictionary:
+	var n := _n
+	var u := _u
+	var salt := 40 + layer * 10
+	var warp := _noise(salt, 130.0, 2)
+	var halls := _noise(salt + 1, 230.0, 4)
+	var field: PackedFloat32Array = _parallel(func(y0: int, y1: int) -> Array:
+		var out := PackedFloat32Array()
+		out.resize((y1 - y0) * n)
+		var o := 0
+		for y in range(y0, y1):
+			var py := (y + 0.5) * u
+			for x in n:
+				var px := (x + 0.5) * u
+				var v := halls.get_noise_2d(px + warp.get_noise_2d(px, py) * 60.0,
+						py + warp.get_noise_2d(py + 5000.0, px) * 60.0)
+				var edge := maxf(absf(px / 512.0 - 1.0), absf(py / 512.0 - 1.0))
+				var ragged := edge + warp.get_noise_2d(px * 2.0, py * 2.0 + 900.0) * 0.22
+				out[o] = v - smoothstep(0.78, 0.98, ragged) * 0.8 - (2.0 if edge > 0.97 else 0.0)
+				o += 1
+		return [out])[0]
+	# Pillars take back about a tenth of the open space.
+	var cut := _quantile(field, 1.0 - _cfg.underground_amount * 1.09)
+	# Rock pillars and spurs break up the largest halls.
+	var pillars := _noise(salt + 2, 34.0, 2)
+	var open: PackedByteArray = _parallel(func(y0: int, y1: int) -> Array:
+		var out := PackedByteArray()
+		out.resize((y1 - y0) * n)
+		for o in out.size():
+			var v := field[y0 * n + o] - cut
+			if v > 0.0 and (v < 0.05 or pillars.get_noise_2d((o % n + 0.5) * u, (y0 + o / n + 0.5) * u) < 0.42):
+				out[o] = 1
+		return [out])[0]
+	open = _join_caverns(open)
+	return {"open": open, "field": field, "cut": cut, "wet": _flood_sections(layer, open, salt)}
 
 
 ## Links every sizable cavern with tunnels, then seals whatever is still cut off.
@@ -822,13 +843,173 @@ func _shape_layer(layer: int, open: PackedByteArray, field: PackedFloat32Array, 
 			var f := bed + hills.get_noise_2d((i % n + 0.5) * u, (i / n + 0.5) * u) * 30.0
 			# Halls get taller away from their walls. Tunnels stay low.
 			var c := f + 12.0 + smoothstep(0.0, 0.25, field[i] - cut) * 80.0
-			c = minf(c, above[i] - 15.0)
+			c = minf(c, above[i] - ROOF)
 			floors[o] = minf(f, c - 12.0)
 			ceilings[o] = c
 			# Read the region map backwards so caverns do not line up with surface biomes.
 			biome[o] = rolls[regions[last - i]]
 		return [floors, ceilings, biome])
-	return {"open": open, "floor": out[0], "ceiling": out[1], "biome": out[2]}
+	var flooded := PackedByteArray()
+	flooded.resize(n * n)
+	var level := PackedFloat32Array()
+	level.resize(n * n)
+	return {"open": open, "floor": out[0], "ceiling": out[1], "biome": out[2], "flooded": flooded, "water_level": level}
+
+
+## Puts a few wide sections under water, mostly below the sea, without cutting the dry caves apart.
+func _flood_sections(layer: int, open: PackedByteArray, salt: int) -> PackedByteArray:
+	var wet := PackedByteArray()
+	wet.resize(_n * _n)
+	if _cfg.flooded_amount <= 0.0:
+		return wet
+	var n := _n
+	var u := _u
+	var water := _w.water
+	var spread := _noise(salt + 4, 190.0, 2)
+	var wet_noise: PackedFloat32Array = _parallel(func(y0: int, y1: int) -> Array:
+		var out := PackedFloat32Array()
+		out.resize((y1 - y0) * n)
+		for o in out.size():
+			var i := y0 * n + o
+			out[o] = -9.0
+			if open[i]:
+				out[o] = spread.get_noise_2d((i % n + 0.5) * u, (i / n + 0.5) * u) \
+						+ (0.12 if layer == 0 and water[i] == WGWorld.Water.OCEAN else 0.0)
+		return [out])[0]
+	var share := float(open.count(1)) / open.size() * _cfg.flooded_amount
+	var cut := _quantile(wet_noise, 1.0 - share)
+	for i in n * n:
+		wet[i] = 1 if wet_noise[i] > cut else 0
+	# Puddles are not worth having.
+	var found := _label(wet, n)
+	for i in n * n:
+		if wet[i] and found[1][found[0][i]] < n * n / 1200:
+			wet[i] = 0
+	_keep_dry_connected(open, wet)
+	return wet
+
+
+## Dry pockets behind water are flooded if small. If a large part is cut off, the water that cuts
+## it off is drained instead.
+func _keep_dry_connected(open: PackedByteArray, wet: PackedByteArray) -> void:
+	var n := _n
+	var dry := open.duplicate()
+	for i in n * n:
+		if wet[i]:
+			dry[i] = 0
+	while wet.has(1):
+		var parts := _label(dry, n)
+		var labels: PackedInt32Array = parts[0]
+		var sizes: PackedInt32Array = parts[1]
+		if sizes.size() <= 2:
+			return
+		var main := _largest(sizes)
+		var pools := _label(wet, n)
+		var drain := {}
+		for i in n * n:
+			if wet[i] == 0:
+				continue
+			for j: int in [i - 1, i + 1, i - n, i + n]:
+				if labels[j] != 0 and labels[j] != main and sizes[labels[j]] > n * n / 1200:
+					drain[pools[0][i]] = true
+		for i in n * n:
+			if wet[i] and drain.has(pools[0][i]):
+				wet[i] = 0
+				dry[i] = 1
+			elif drain.is_empty() and dry[i] and labels[i] != main:
+				wet[i] = 1
+				dry[i] = 0
+
+
+## Lowers the floor of every marked area into a lake bed with one flat water surface.
+func _fill_caves(cave: Dictionary, wet: PackedByteArray, depth: float, layer: int) -> void:
+	var n := _n
+	var pools := _label(wet, n)
+	var labels: PackedInt32Array = pools[0]
+	var floors: PackedFloat32Array = cave.floor
+	var open: PackedByteArray = cave.open
+	var level := PackedFloat32Array()
+	level.resize(pools[1].size())
+	level.fill(INF)
+	var ring := PackedInt32Array()
+	var steps := _filled(n * n, -1)
+	for i in n * n:
+		if wet[i] and (not wet[i - 1] or not wet[i + 1] or not wet[i - n] or not wet[i + n]):
+			ring.append(i)
+			steps[i] = 0
+			level[labels[i]] = minf(level[labels[i]], floors[i] - 0.5)
+			# The water also has to stay below the dry ground around it.
+			for j: int in [i - 1, i + 1, i - n, i + n]:
+				if open[j] and not wet[j]:
+					level[labels[i]] = minf(level[labels[i]], floors[j] - 0.5)
+	var at := 0
+	while at < ring.size():
+		var c := ring[at]
+		at += 1
+		for j: int in [c - 1, c + 1, c - n, c + n]:
+			if wet[j] and steps[j] < 0:
+				steps[j] = steps[c] + 1
+				ring.append(j)
+	var rolls := PackedByteArray()
+	for r in (REGIONS + 2) * (REGIONS + 2):
+		rolls.append(tables.roll_biome("flooded_cave", 0.5, 0.5, layer,
+				_region_roll(36 + layer, r % (REGIONS + 2), r / (REGIONS + 2))))
+	for i in ring:
+		var surface := level[labels[i]]
+		cave.flooded[i] = 1
+		cave.water_level[i] = surface
+		cave.floor[i] = minf(floors[i], surface - 1.5 - depth * smoothstep(0.0, 12.0, steps[i] * _u))
+		cave.biome[i] = rolls[_regions[n * n - 1 - i]]
+
+
+## The pool cells below a seabed entrance, as large as the cave allows. Empty if none fits.
+func _pool_at(p: Vector2i) -> PackedInt32Array:
+	if not _pools.has(p):
+		_pools[p] = PackedInt32Array()
+		for share: float in [1.0, 0.6, 0.35]:
+			var pool := _pool_of_radius(p, maxf(POOL_RADIUS * share / _u, 1.5))
+			if not pool.is_empty():
+				_pools[p] = pool
+				break
+	return _pools[p]
+
+
+## A pool of one size, or an empty list where it would block the cave, drown a shaft or touch
+## other water.
+func _pool_of_radius(p: Vector2i, r: float) -> PackedInt32Array:
+	var none := PackedInt32Array()
+	var out := PackedInt32Array()
+	var cave := _w.underground[0]
+	var reach := ceili(r) + 2
+	if p.x <= reach or p.y <= reach or p.x >= _n - reach - 1 or p.y >= _n - reach - 1:
+		return none
+	for s in _w.shafts:
+		if s.from == 0 and Vector2(s.pos - p).length() <= r + 2.0:
+			return none
+	var bank := {}
+	for y in range(p.y - reach, p.y + reach + 1):
+		for x in range(p.x - reach, p.x + reach + 1):
+			var i := y * _n + x
+			if not cave.open[i]:
+				continue
+			var d := Vector2(x - p.x, y - p.y).length()
+			if d <= r:
+				out.append(i)
+			elif d <= r + 2.0:
+				if cave.flooded[i]:
+					return none
+				bank[i] = true
+	if bank.is_empty():
+		return none
+	# The dry bank must be one piece, so everyone can still walk past the pool.
+	var queue: Array = [bank.keys()[0]]
+	bank.erase(queue[0])
+	while not queue.is_empty():
+		var c: int = queue.pop_back()
+		for next: int in [c - 1, c + 1, c - _n, c + _n]:
+			if bank.erase(next):
+				queue.append(next)
+	return out if bank.is_empty() else none
 
 
 func _place_shafts() -> void:
@@ -840,7 +1021,8 @@ func _place_shafts() -> void:
 			if spots.size() >= 12:
 				break
 			var p := _to_cell(Vector2(WGHash.unit(_seed, 33, tryout, layer), WGHash.unit(_seed, 34, tryout, layer)) * UNITS)
-			if a[_w.index(p)] and b[_w.index(p)] and spots.all(func(s): return _units_between(s, p) > 110.0):
+			if a[_w.index(p)] and b[_w.index(p)] and not _w.underground[layer].flooded[_w.index(p)] \
+					and not _w.underground[layer + 1].flooded[_w.index(p)] and spots.all(func(s): return _units_between(s, p) > 110.0):
 				spots.append(p)
 				_w.shafts.append({"pos": p, "from": layer, "to": layer + 1})
 
@@ -893,6 +1075,7 @@ func _place_starts() -> void:
 		return
 	_w.starts.assign(best.starts)
 	_w.entrances.assign(best.entrances)
+	_add_entrance_pools()
 	_w.resources = best.resources
 	_w.fairness = best.fairness
 
@@ -1110,7 +1293,10 @@ func _place_entrances(starts: Array[Dictionary], travel: Array[PackedInt32Array]
 		var wet := use_sea and _main_sea[i] == 1
 		if (dry or wet) and open[i] and _nav_cost[tile] > 0 \
 				and starts.all(func(s): return _units_between(s.pos, p) >= START_SAFE_RADIUS):
-			spots.append({"pos": p, "tile": tile, "home": "sea" if wet else "land"})
+			var under_water: bool = _w.underground[0].flooded[i] == 1
+			# Caves are dry, so a hole in the seabed needs water below it, and one on land must not have any.
+			if (dry and not under_water) or (wet and (under_water or not _pool_at(p).is_empty())):
+				spots.append({"pos": p, "tile": tile, "home": "sea" if wet else "land"})
 	# Aim for the distance that the worst-placed start can manage.
 	var goal := 0
 	for s in starts:
@@ -1140,3 +1326,17 @@ func _place_entrances(starts: Array[Dictionary], travel: Array[PackedInt32Array]
 			var roll := WGHash.unit(_seed, 82, _w.index(e.pos))
 			out.append({"pos": e.pos, "size": "small" if roll < 0.5 else ("medium" if roll < 0.85 else "huge"), "home": e.home})
 	return out
+
+
+func _add_entrance_pools() -> void:
+	if _w.underground.is_empty():
+		return
+	var cave := _w.underground[0]
+	var wet := PackedByteArray()
+	wet.resize(_n * _n)
+	for e in _w.entrances:
+		if e.home == "sea" and not cave.flooded[_w.index(e.pos)]:
+			for i in _pool_at(e.pos):
+				wet[i] = 1
+	if wet.has(1):
+		_fill_caves(cave, wet, 3.0, 0)

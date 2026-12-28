@@ -4,6 +4,7 @@ extends SceneTree
 
 var _checks := 0
 var _failed := 0
+var _wet: Array[float] = []
 
 
 func _init() -> void:
@@ -12,6 +13,9 @@ func _init() -> void:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			call(group)
+	if not _wet.is_empty():
+		_wet.sort()
+		print("flooded share: least %.2f, middle %.2f, most %.2f" % [_wet[0], _wet[_wet.size() / 2], _wet[-1]])
 	print("%d checks, %d failed" % [_checks, _failed])
 	quit(1 if _failed else 0)
 
@@ -62,6 +66,9 @@ func basics() -> void:
 	legacy.format = 1
 	legacy.erase("sea_passable")
 	legacy.config.erase("sea_player_count")
+	for cave in legacy.underground:
+		cave.erase("flooded")
+		cave.erase("water_level")
 	for place in legacy.starts + legacy.entrances:
 		place.erase("home")
 	f = FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
@@ -69,7 +76,7 @@ func basics() -> void:
 	f.close()
 	back = WGWorld.load_file(path)
 	ok(back != null and back.starts.all(func(s): return s.home == "land") and back.height == a.height
-			and back.sea_passable.size() == back.height.size() and WGRender.image(back, WGRender.View.ROUTES) != null, "0.1 worlds still open")
+			and back.sea_passable.size() == back.height.size() and back.underground[0].flooded.count(1) == 0 and WGRender.image(back, WGRender.View.ROUTES) != null, "0.1 worlds still open")
 	DirAccess.remove_absolute(path)
 	ok(WGWorld.load_file("user://missing.bgw") == null, "missing file is refused")
 	# Tables.
@@ -135,7 +142,7 @@ func extremes() -> void:
 			{"sea_player_count": 0}, {"player_count": 2, "size": 256}, {"land_amount": 0.2},
 			{"land_amount": 0.85, "mountain_amount": 1.0, "cliff_amount": 1.0, "river_amount": 1.0},
 			{"underground_layers": 0}, {"underground_layers": 3, "underground_amount": 0.75},
-			{"underground_amount": 0.15}, {"entrance_count": 0}, {"river_amount": 0.0, "cliff_amount": 0.0},
+			{"underground_amount": 0.15}, {"entrance_count": 0}, {"flooded_amount": 0.0}, {"flooded_amount": 0.4}, {"river_amount": 0.0, "cliff_amount": 0.0},
 			{"temperature_shift": 0.5, "moisture_shift": -0.5}, {"temperature_shift": -0.5}]:
 		var w := build(changes)
 		print("%s fairness %.2f, attempts %d, starts %d" % [changes, w.fairness.total, w.attempts, w.starts.size()])
@@ -186,8 +193,26 @@ func check_world(w: WGWorld, name: String, need_starts := true) -> void:
 		for i in cells:
 			if u.open[i] and (u.ceiling[i] - u.floor[i] < 11.9 or above[i] - u.ceiling[i] < 14.9):
 				clash += 1
+		var dry: PackedByteArray = u.open.duplicate()
+		var bad_water := 0
+		for i in cells:
+			if u.flooded[i]:
+				dry[i] = 0
+				if not u.open[i] or u.water_level[i] <= u.floor[i] or u.water_level[i] >= u.ceiling[i] or w.biomes[u.biome[i]].zone != "flooded_cave":
+					bad_water += 1
+				for j: int in [i - 1, i + 1, i - n, i + n]:
+					if u.open[j] and not u.flooded[j] and u.floor[j] < u.water_level[i]:
+						bad_water += 1
+		ok(bad_water == 0, name + ": layer %d water stays in its basins (%d bad)" % [l, bad_water])
+		ok(flood(dry, n, dry.find(1)).count(1) == dry.count(1), name + ": layer %d dry caves are one connected space" % l)
+		var wet_share := float(u.flooded.count(1)) / open
+		_wet.append(wet_share)
+		ok(wet_share <= w.config.flooded_amount + 0.05, name + ": layer %d is mostly dry (%.2f flooded)" % [l, wet_share])
 		ok(clash == 0, name + ": layer %d has headroom and a solid roof" % l)
 	ok(w.underground.is_empty() or w.entrances.all(func(e): return w.underground[0].open[w.index(e.pos)] == 1), name + ": entrances open into a cavern")
+	ok(w.underground.is_empty() or w.entrances.all(func(e): return w.underground[0].flooded[w.index(e.pos)] == int(e.home == "sea")),
+			name + ": seabed entrances lead into water and land entrances stay dry")
+	ok(w.shafts.all(func(s): return not w.underground[s.from].flooded[w.index(s.pos)] and not w.underground[s.to].flooded[w.index(s.pos)]), name + ": shafts are dry")
 	ok(w.shafts.all(func(s): return w.underground[s.from].open[w.index(s.pos)] and w.underground[s.to].open[w.index(s.pos)]), name + ": shafts join two caverns")
 	ok(w.underground.size() < 2 or w.shafts.size() >= w.underground.size() - 1, name + ": every layer can be reached")
 	ok(w.resources.all(func(r): return (w.passable[w.index(r.pos)] or w.sea_passable[w.index(r.pos)]) if r.layer < 0 else w.underground[r.layer].open[w.index(r.pos)] == 1), name + ": resources can be reached")

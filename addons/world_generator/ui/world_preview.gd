@@ -220,6 +220,9 @@ func _describe(at: Vector2) -> void:
 	var key := _view_key()
 	if key.x == WGRender.View.UNDERGROUND:
 		var cave := world.underground[key.y]
+		if cave.flooded[i]:
+			_hover.text = "%s, water %d m deep" % [world.biomes[cave.biome[i]].name, cave.water_level[i] - cave.floor[i]]
+			return
 		_hover.text = "%s, floor %d m, ceiling %d m" % [world.biomes[cave.biome[i]].name, cave.floor[i], cave.ceiling[i]] \
 				if cave.open[i] else "Solid rock"
 		return
@@ -308,6 +311,7 @@ func _build_ui() -> void:
 	_slider(box, "Rainfall", "moisture_shift", -0.5, 0.5)
 	_slider(box, "Underground size", "underground_amount", 0.15, 0.75)
 	_slider(box, "Underground layers", "underground_layers", 0, 3, 1)
+	_slider(box, "Flooded caves", "flooded_amount", 0.0, 0.4)
 	_slider(box, "Entrances", "entrance_count", 0, 80, 1)
 	_slider(box, "Nations", "player_count", 2, 12, 1)
 	_slider(box, "Of those, underwater", "sea_player_count", 0, 12, 1)
@@ -352,7 +356,7 @@ func _build_ui() -> void:
 	_show_resources.text = "Resources"
 	_show_resources.toggled.connect(func(_on): _map.queue_redraw())
 	top.add_child(_show_resources)
-	var legend := _label("Numbers: starts    Orange rings: entrances    Blue rings: underwater    Yellow squares: shafts", MUTED, false)
+	var legend := _label("Numbers: starts    Orange rings: entrances    Blue rings: underwater    Yellow squares: shafts    Blue with a pale edge: flooded caves", MUTED, false)
 	legend.size_flags_horizontal = SIZE_EXPAND_FILL
 	# Shorten instead of pushing the map under the editor's side docks.
 	legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

@@ -24,6 +24,8 @@ extends Resource
 @export_range(0, 3) var underground_layers: int = 2
 ## Share of the map that is open cavern on each layer.
 @export_range(0.15, 0.75) var underground_amount: float = 0.45
+## Share of the caverns that is under water. Seabed entrances always get a small pool as well.
+@export_range(0.0, 0.4) var flooded_amount: float = 0.1
 @export_range(0, 80) var entrance_count: int = 32
 
 @export_group("Starts")

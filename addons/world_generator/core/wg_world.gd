@@ -4,7 +4,7 @@ extends RefCounted
 ## A finished world. Grids are row-major: index = y * size + x. Heights are metres, sea level is 0.
 ## Grids are plain arrays, so later tools can edit them at any time.
 
-const FORMAT := 2
+const FORMAT := 3
 const MAGIC := "BOGWORLD"
 enum Water { NONE, OCEAN, LAKE, RIVER, FORD }
 
@@ -25,7 +25,8 @@ var biome: PackedByteArray
 ## Biome and resource definitions as they were when the world was made.
 var biomes: Array = []
 var resource_types: Array = []
-## One per layer: { open, floor, ceiling, biome }
+## One per layer: { open, floor, ceiling, biome, flooded, water_level }. Open cells are dry unless
+## flooded is 1, and the dry part of each layer is always one connected space.
 var underground: Array[Dictionary] = []
 ## { pos: Vector2i, player: int, home: "land" or "sea", scores... }
 var starts: Array[Dictionary] = []
@@ -88,4 +89,10 @@ static func load_file(path: String) -> WGWorld:
 		w.config.sea_player_count = 0
 		for place in w.starts + w.entrances:
 			place.home = "land"
+	if int(d.format) < 3:
+		for cave in w.underground:
+			cave.flooded = PackedByteArray()
+			cave.flooded.resize(w.size * w.size)
+			cave.water_level = PackedFloat32Array()
+			cave.water_level.resize(w.size * w.size)
 	return w

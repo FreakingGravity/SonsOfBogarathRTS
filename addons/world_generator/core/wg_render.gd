@@ -65,6 +65,10 @@ static func image(w: WGWorld, view: View, layer := 0) -> Image:
 						c = Color("#2f5f86")
 				View.UNDERGROUND:
 					c = palette[cave.biome[i]] * shade if cave.open[i] else Color("#151715")
+					if cave.flooded[i]:
+						c = c.lerp(Color("#0a3fae"), 0.6)
+						if not (cave.flooded[i - 1] and cave.flooded[i + 1] and cave.flooded[i - n] and cave.flooded[i + n]):
+							c = Color("#9ff0ff")
 			out[o] = clampi(int(c.r * 255.0), 0, 255)
 			out[o + 1] = clampi(int(c.g * 255.0), 0, 255)
 			out[o + 2] = clampi(int(c.b * 255.0), 0, 255)

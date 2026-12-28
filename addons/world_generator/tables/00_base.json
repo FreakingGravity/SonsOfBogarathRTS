@@ -36,7 +36,10 @@
 		{"id": "sunless_shallows", "name": "Sunless Shallows", "zone": "underground", "weight": 5, "color": "#355d7c", "move_cost": 2, "fertility": 0.3, "resources": {"none": 5, "food": 3}},
 		{"id": "crystal_hollows", "name": "Crystal Hollows", "zone": "underground", "weight": 3, "color": "#69a9d0", "move_cost": 1.2, "fertility": 0.0, "resources": {"none": 4, "gold": 2, "stone": 2}},
 		{"id": "ember_fissures", "name": "Ember Fissures", "zone": "underground", "weight": 5, "color": "#a84a2a", "move_cost": 1.8, "fertility": 0.0, "layers": [1, 9], "resources": {"none": 4, "iron": 3, "coal": 2, "uranium": 0.5}},
-		{"id": "ancient_ruins", "name": "Ancient Ruins", "zone": "underground", "weight": 2, "color": "#8f8450", "move_cost": 1.1, "fertility": 0.05, "resources": {"none": 4, "gold": 3, "stone": 2}}
+		{"id": "ancient_ruins", "name": "Ancient Ruins", "zone": "underground", "weight": 2, "color": "#8f8450", "move_cost": 1.1, "fertility": 0.05, "resources": {"none": 4, "gold": 3, "stone": 2}},
+		{"id": "drowned_halls", "name": "Drowned Halls", "zone": "flooded_cave", "weight": 8, "color": "#1f7fd0", "move_cost": 1.2, "fertility": 0.1, "resources": {"none": 5, "stone": 2, "iron": 2, "coral": 1}},
+		{"id": "blind_kelp_beds", "name": "Blind Kelp Beds", "zone": "flooded_cave", "weight": 6, "color": "#1fa3a8", "move_cost": 1.4, "fertility": 0.6, "resources": {"none": 4, "kelp": 4, "food": 3}},
+		{"id": "pearl_hollows", "name": "Pearl Hollows", "zone": "flooded_cave", "weight": 3, "color": "#7fb8ff", "move_cost": 1.2, "fertility": 0.2, "resources": {"none": 4, "coral": 3, "gold": 2}}
 	],
 	"resources": [
 		{"id": "food", "name": "Food", "color": "#e2574c", "amount": [400, 900], "value": 1, "starter": 3},

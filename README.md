@@ -30,7 +30,8 @@ changes one number on another, and retires a third:
 }
 ```
 
-- `zone` is `land`, `coast`, `mountain`, `ocean` (shallow), `deep_ocean` or `underground`.
+- `zone` is `land`, `coast`, `mountain`, `ocean` (shallow), `deep_ocean`, `underground` or
+  `flooded_cave`.
 - `weight` is how likely the entry is against others that fit the same climate.
 - `temperature` and `moisture` run from 0 to 1. Leave them out to allow any climate.
 - `layers` limits an underground biome, for example `[1, 9]` for the second layer and deeper.
@@ -53,7 +54,8 @@ var again := WGWorld.load_file("user://campaign.bgw")
 ```
 
 Each start and entrance has a `home` of `land` or `sea`. `passable` marks usable land and
-`sea_passable` marks usable seafloor.
+`sea_passable` marks usable seafloor. In each `underground` layer, `open` marks cavern and `flooded`
+marks the parts under water.
 
 `addons/world_generator/core/wg_world.gd` lists everything a world holds.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-28
+
+- Caves are dry, with a few flooded sections. `flooded_amount` sets how much (up to 10% by default).
+- The dry part of each layer always stays one connected space.
+- Seabed entrances lead into water. Land entrances and shafts are always dry.
+- New `flooded_cave` roll table zone with three biomes.
+- Worlds saved by 0.1.0 and 0.2.0 still open.
+
 ## 0.2.0 - 2026-12-28
 
 - Nations can start under water. `sea_player_count` sets how many (2 of 6 by default).
