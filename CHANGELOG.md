@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 - 2026-12-28
+
+- 3D view of the surface, the seafloor and every cave layer, from the whole map down to the ground.
+- Terrain drawn in one draw call, with detail that follows the camera (`WGTerrain3D`).
+- Hand-drawn shading: stepped light, pencil hatching, inked cliff edges and melted biome borders.
+- Water can be hidden to see the seafloor, and the height can be exaggerated from 1x to 4x.
+- The flat map is still there: switch **3D** off.
+
 ## 0.3.0 - 2026-12-28
 
 - Caves are dry, with a few flooded sections. `flooded_amount` sets how much (up to 10% by default).

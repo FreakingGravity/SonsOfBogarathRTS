@@ -20,6 +20,13 @@ var _images := {}
 var _fields := {}
 var _fields_size: OptionButton
 var _map: Control
+var _space: WGView3D
+var _in_3d: CheckButton
+var _tools_3d: HBoxContainer
+var _legend: Label
+## 3D data by layer, made the first time a layer is shown.
+var _reliefs := {}
+var _relief_thread: Thread
 var _view: OptionButton
 var _status: Label
 var _bar: ProgressBar
@@ -50,8 +57,9 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _generator:
 		_generator.cancelled = true
-	if _thread and _thread.is_started():
-		_thread.wait_to_finish()
+	for t: Thread in [_thread, _relief_thread]:
+		if t and t.is_started():
+			t.wait_to_finish()
 
 
 func generate() -> void:
@@ -106,6 +114,7 @@ func _finish(made: WGWorld, images: Dictionary, seconds: float) -> void:
 func show_world(w: WGWorld, images: Dictionary) -> void:
 	world = w
 	_images.clear()
+	_reliefs.clear()
 	for key in images:
 		_images[key] = ImageTexture.create_from_image(images[key])
 	_dot_colors.clear()
@@ -124,7 +133,7 @@ func show_world(w: WGWorld, images: Dictionary) -> void:
 		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100,
 		w.starts.size() - at_sea, at_sea, w.entrances.size(), w.shafts.size(), w.resources.size()]
 	_save.disabled = false
-	_map.queue_redraw()
+	_refresh_view()
 
 
 func _on_progress(step: String, fraction: float) -> void:
@@ -149,6 +158,47 @@ func _view_key() -> Vector2i:
 	return Vector2i(i, 0) if i < 3 else Vector2i(WGRender.View.UNDERGROUND, i - 3)
 
 
+## The layer on show: -1 for the surface, 0 and up for caves.
+func _layer() -> int:
+	var key := _view_key()
+	return key.y if key.x == WGRender.View.UNDERGROUND else -1
+
+
+## Brings the flat map or the 3D view up to date with the chosen view.
+func _refresh_view() -> void:
+	_map.visible = not _in_3d.button_pressed
+	_space.visible = _in_3d.button_pressed
+	_tools_3d.visible = _in_3d.button_pressed
+	_legend.visible = not _in_3d.button_pressed
+	_map.queue_redraw()
+	if world == null or not _in_3d.button_pressed:
+		return
+	var layer := _layer()
+	if _reliefs.has(layer):
+		_space.show_relief(_reliefs[layer])
+		var key := _view_key()
+		_space.terrain.set_overlay(_images[key] if key.x in [WGRender.View.HEIGHT, WGRender.View.ROUTES] else null)
+		_space.wake()
+	elif _relief_thread == null:
+		_hover.text = "Preparing the 3D view..."
+		_relief_thread = Thread.new()
+		_relief_thread.start(_make_relief.bind(world, layer))
+
+
+func _make_relief(w: WGWorld, layer: int) -> void:
+	_on_relief.call_deferred(w, WGRelief.build(w, layer))
+
+
+func _on_relief(w: WGWorld, relief: WGRelief) -> void:
+	_relief_thread.wait_to_finish()
+	_relief_thread = null
+	_hover.text = ""
+	# The world may have been replaced in the meantime.
+	if w == world:
+		_reliefs[relief.layer] = relief
+	_refresh_view()
+
+
 func _map_rect() -> Rect2:
 	var side := minf(_map.size.x, _map.size.y) * _zoom
 	return Rect2(_map.size * 0.5 - _center * side, Vector2(side, side))
@@ -160,38 +210,60 @@ func _draw_map() -> void:
 		return
 	var rect := _map_rect()
 	_map.draw_texture_rect(_images[_view_key()], rect, false)
-	var key := _view_key()
-	var layer := key.y if key.x == WGRender.View.UNDERGROUND else -1
 	var scale_px := rect.size.x / world.size
-	var font := get_theme_default_font()
 	var bounds := Rect2(Vector2.ZERO, _map.size).grow(20.0)
+	_draw_markers(_map, clampf(_zoom * 1.6, 2.0, 6.0), func(cell: Vector2) -> Vector2:
+		var p := rect.position + cell * scale_px
+		return p if bounds.has_point(p) else Vector2.INF)
+
+
+func _draw_markers_3d(canvas: Control) -> void:
+	if world == null or _space.terrain.relief == null:
+		return
+	# Far away the dots would hide the map, so they shrink with it.
+	var near := _space.distance() / world.config.world_meters
+	_draw_markers(canvas, clampf(2.0 / sqrt(maxf(near, 0.05)), 2.0, 6.0), _space.to_screen)
+	var text := "%s triangles in one draw call" % String.num_int64(_space.triangles()).insert(maxi(str(_space.triangles()).length() - 3, 1), ",")
+	canvas.draw_string(get_theme_default_font(), Vector2(10, canvas.size.y - 10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(TEXT, 0.6))
+
+
+## Draws every marker of the current layer. place turns a cell into a screen position, or INF.
+func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
+	var layer := _layer()
+	var font := get_theme_default_font()
+	var middle := Vector2(0.5, 0.5)
 	if _show_resources.button_pressed:
-		var r := clampf(_zoom * 1.6, 2.0, 6.0)
 		for n in world.resources:
-			var p := rect.position + (Vector2(n.pos) + Vector2(0.5, 0.5)) * scale_px
-			if n.layer == layer and bounds.has_point(p):
-				_map.draw_circle(p, r + 1.0, INK)
-				_map.draw_circle(p, r, _dot_colors[n.id])
+			if n.layer != layer:
+				continue
+			var p: Vector2 = place.call(Vector2(n.pos) + middle)
+			if p != Vector2.INF:
+				canvas.draw_circle(p, dot + 1.0, INK)
+				canvas.draw_circle(p, dot, _dot_colors[n.id])
 	for s in world.shafts:
 		if s.from == layer or s.to == layer:
-			var p := rect.position + (Vector2(s.pos) + Vector2(0.5, 0.5)) * scale_px
-			_map.draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), INK)
-			_map.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color("#ffd23f"))
+			var p: Vector2 = place.call(Vector2(s.pos) + middle)
+			if p != Vector2.INF:
+				canvas.draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), INK)
+				canvas.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color("#ffd23f"))
 	if layer <= 0:
 		for e in world.entrances:
-			var p := rect.position + (Vector2(e.pos) + Vector2(0.5, 0.5)) * scale_px
+			var p: Vector2 = place.call(Vector2(e.pos) + middle)
 			var r: float = {"small": 5.0, "medium": 7.0, "huge": 10.0}[e.size]
-			_map.draw_circle(p, r + 2.0, SEA_RING if e.home == "sea" else Color("#e0662b"))
-			_map.draw_circle(p, r, INK)
+			if p != Vector2.INF:
+				canvas.draw_circle(p, r + 2.0, SEA_RING if e.home == "sea" else Color("#e0662b"))
+				canvas.draw_circle(p, r, INK)
 	if layer < 0:
 		for s in world.starts:
-			var p := rect.position + (Vector2(s.pos) + Vector2(0.5, 0.5)) * scale_px
+			var p: Vector2 = place.call(Vector2(s.pos) + middle)
+			if p == Vector2.INF:
+				continue
 			if s.home == "sea":
-				_map.draw_circle(p, 17.0, SEA_RING)
-			_map.draw_circle(p, 13.0, INK)
-			_map.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
-			_map.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
-			_map.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
+				canvas.draw_circle(p, 17.0, SEA_RING)
+			canvas.draw_circle(p, 13.0, INK)
+			canvas.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
+			canvas.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
+			canvas.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
 
 
 func _map_input(event: InputEvent) -> void:
@@ -207,12 +279,11 @@ func _map_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		if event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_MIDDLE):
 			_center = (_center - event.relative / _map_rect().size).clamp(Vector2.ZERO, Vector2.ONE)
-		_describe(event.position)
+		_describe(Vector2i(((event.position - _map_rect().position) / _map_rect().size * world.size).floor()))
 	_map.queue_redraw()
 
 
-func _describe(at: Vector2) -> void:
-	var cell := Vector2i(((at - _map_rect().position) / _map_rect().size * world.size).floor())
+func _describe(cell: Vector2i) -> void:
 	if cell.x < 0 or cell.y < 0 or cell.x >= world.size or cell.y >= world.size:
 		_hover.text = ""
 		return
@@ -345,22 +416,56 @@ func _build_ui() -> void:
 	right.size_flags_horizontal = SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 0)
 	row.add_child(right)
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
+	# Wraps on narrow windows instead of pushing the map under the editor's side docks.
+	var top := HFlowContainer.new()
+	top.add_theme_constant_override("h_separation", 12)
 	right.add_child(top)
 	_view = OptionButton.new()
 	_view.add_item("Surface")
-	_view.item_selected.connect(func(_i): _map.queue_redraw())
+	_view.item_selected.connect(func(_i): _refresh_view())
 	top.add_child(_view)
+	_in_3d = CheckButton.new()
+	_in_3d.text = "3D"
+	_in_3d.button_pressed = true
+	_in_3d.toggled.connect(func(_on): _refresh_view())
+	top.add_child(_in_3d)
 	_show_resources = CheckBox.new()
 	_show_resources.text = "Resources"
-	_show_resources.toggled.connect(func(_on): _map.queue_redraw())
+	_show_resources.toggled.connect(func(_on): _refresh_view())
 	top.add_child(_show_resources)
-	var legend := _label("Numbers: starts    Orange rings: entrances    Blue rings: underwater    Yellow squares: shafts    Blue with a pale edge: flooded caves", MUTED, false)
-	legend.size_flags_horizontal = SIZE_EXPAND_FILL
-	# Shorten instead of pushing the map under the editor's side docks.
-	legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	top.add_child(legend)
+	_legend = _label("Numbers: starts    Orange rings: entrances    Blue rings: underwater    Yellow squares: shafts    Blue with a pale edge: flooded caves", MUTED, false)
+	_legend.size_flags_horizontal = SIZE_EXPAND_FILL
+	_legend.custom_minimum_size.x = 200
+	_legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	top.add_child(_legend)
+	_tools_3d = HBoxContainer.new()
+	_tools_3d.size_flags_horizontal = SIZE_EXPAND_FILL
+	_tools_3d.add_theme_constant_override("separation", 12)
+	top.add_child(_tools_3d)
+	var water := CheckBox.new()
+	water.text = "Water"
+	water.button_pressed = true
+	water.toggled.connect(func(on: bool): _space.terrain.show_water = on; _space.wake())
+	_tools_3d.add_child(water)
+	_tools_3d.add_child(_label("Height", MUTED, false))
+	var tall := HSlider.new()
+	tall.min_value = 1.0
+	tall.max_value = 4.0
+	tall.step = 0.1
+	tall.value = 2.0
+	tall.custom_minimum_size.x = 90
+	tall.size_flags_vertical = SIZE_SHRINK_CENTER
+	tall.value_changed.connect(func(v: float): _space.terrain.height_scale = v; _space.wake())
+	_tools_3d.add_child(tall)
+	var whole := Button.new()
+	whole.text = "Whole map"
+	whole.pressed.connect(func(): _space.show_all())
+	_tools_3d.add_child(whole)
+	var help := _label("Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: fly", MUTED, false)
+	help.size_flags_horizontal = SIZE_EXPAND_FILL
+	help.custom_minimum_size.x = 120
+	help.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_tools_3d.add_child(help)
 	_map = Control.new()
 	_map.size_flags_vertical = SIZE_EXPAND_FILL
 	_map.clip_contents = true
@@ -368,6 +473,12 @@ func _build_ui() -> void:
 	_map.draw.connect(_draw_map)
 	_map.gui_input.connect(_map_input)
 	right.add_child(_map)
+	_space = WGView3D.new()
+	_space.size_flags_vertical = SIZE_EXPAND_FILL
+	_space.draw_markers.connect(_draw_markers_3d)
+	_space.hovered.connect(func(cell: Vector2i): if world and _relief_thread == null: _describe(cell))
+	right.add_child(_space)
+	_map.visible = false
 	_hover = _label("", TEXT, false)
 	_hover.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	right.add_child(_hover)

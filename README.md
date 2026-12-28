@@ -6,8 +6,11 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 
 1. Open `project.godot` in Godot 4.8.
 2. Click the **World** tab at the top of the editor, set the sliders and press **Generate world**.
-3. Scroll to zoom, drag to move, and hover to read a spot. The menu at the top left switches between
-   the surface, height, routes and each underground layer.
+3. Look around in 3D. Drag to move, right-drag to turn and scroll to zoom. After a click on the map,
+   WASD or the arrow keys fly, Q and E turn, Shift goes faster and Home shows the whole map.
+   Double-click a spot to go there, and hover to read it.
+4. The menu at the top left switches between the surface, height, routes and each underground layer.
+   Turn **Water** off to see the seafloor, or **3D** off for the flat map.
 
 Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
 `addons/world_generator` there and enable it in Project Settings > Plugins.
@@ -51,6 +54,18 @@ config.world_seed = 42
 var world := WGGenerator.new().generate(config)  # Blocks for seconds. Call it from a Thread.
 world.save("user://campaign.bgw")
 var again := WGWorld.load_file("user://campaign.bgw")
+```
+
+To show a world in 3D in your own scene:
+
+```gdscript
+var terrain := WGTerrain3D.new()
+add_child(terrain)
+terrain.camera = $Camera3D
+terrain.relief = WGRelief.build(world, -1)  # -1 is the surface, 0 and up are cave layers.
+
+func _process(_delta):
+	terrain.refresh()
 ```
 
 Each start and entrance has a `home` of `land` or `sea`. `passable` marks usable land and

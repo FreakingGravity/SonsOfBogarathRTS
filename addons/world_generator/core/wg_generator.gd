@@ -10,7 +10,6 @@ extends RefCounted
 signal progress(step: String, fraction: float)
 
 const UNITS := 1024.0
-const BANDS := 32
 ## Coarse grid for rivers and cavern tunnels, and a smaller one for travel distances.
 const COARSE := 256
 const NAV := 128
@@ -104,19 +103,8 @@ func _build(attempt: int) -> void:
 
 # --- Helpers -------------------------------------------------------------------------------
 
-## Runs work(first_row, end_row) -> Array of packed arrays on every core and joins the bands.
 func _parallel(work: Callable) -> Array:
-	var parts := []
-	parts.resize(BANDS)
-	var n := _n
-	var task := WorkerThreadPool.add_group_task(func(i: int) -> void:
-		parts[i] = work.call(n * i / BANDS, n * (i + 1) / BANDS), BANDS, -1, true, "World generation")
-	WorkerThreadPool.wait_for_group_task_completion(task)
-	var out: Array = parts[0]
-	for i in range(1, BANDS):
-		for k in out.size():
-			out[k].append_array(parts[i][k])
-	return out
+	return WGBands.run(_n, work)
 
 
 func _noise(salt: int, wavelength: float, octaves: int, ridged := false) -> FastNoiseLite:

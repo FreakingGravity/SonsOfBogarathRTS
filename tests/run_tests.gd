@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -8,11 +8,15 @@ var _wet: Array[float] = []
 
 
 func _init() -> void:
+	run.call_deferred()
+
+
+func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
-			call(group)
+			await call(group)
 	if not _wet.is_empty():
 		_wet.sort()
 		print("flooded share: least %.2f, middle %.2f, most %.2f" % [_wet[0], _wet[_wet.size() / 2], _wet[-1]])
@@ -155,6 +159,115 @@ func large() -> void:
 		var w := build({"size": size, "world_seed": 9})
 		print("%d cells: %.1f s, attempts %d" % [size, (Time.get_ticks_msec() - t) / 1000.0, w.attempts])
 		check_world(w, "size %d" % size)
+
+
+func view3d() -> void:
+	var w := build({"world_seed": 5})
+	var view := WGView3D.new()
+	view.size = Vector2(1280, 720)
+	root.add_child(view)
+	await process_frame
+	for layer in range(-1, w.underground.size()):
+		var t := Time.get_ticks_msec()
+		var r := WGRelief.build(w, layer)
+		print("layer %d prepared in %d ms" % [layer, Time.get_ticks_msec() - t])
+		var wet: PackedByteArray = w.water if layer < 0 else w.underground[layer].flooded
+		var level: PackedFloat32Array = w.water_level if layer < 0 else w.underground[layer].water_level
+		var ground: PackedFloat32Array = w.height if layer < 0 else w.underground[layer].floor
+		var bad := 0
+		for i in range(0, w.size * w.size, 7):
+			var middle := Vector2(i % w.size + 0.5, i / w.size + 0.5)
+			if layer >= 0 and not w.underground[layer].open[i]:
+				continue
+			var top := maxf(level[i], ground[i] + 0.3) if wet[i] else ground[i]
+			if absf(r.top_at(middle.x, middle.y) - top) > 0.1 or absf(r.ground_at(middle.x, middle.y) - ground[i]) > 0.1:
+				bad += 1
+		ok(bad == 0, "layer %d has the right heights in 3D (%d wrong)" % [layer, bad])
+		view.show_relief(r)
+		check_patches(view, "layer %d" % layer)
+	var terrain := view.terrain
+	view.show_relief(WGRelief.build(w, -1))
+	for i in 200:
+		var cell := Vector2(WGHash.unit(7, i), WGHash.unit(8, i)) * w.size
+		var p := terrain.to_world(cell)
+		if terrain.to_cell(p).distance_to(cell) > 0.01 or terrain.pick(p + Vector3(0, 5000, 0), Vector3.DOWN).distance_to(p) > 2.0:
+			ok(false, "picking finds the ground at %s" % cell)
+			break
+	ok(terrain.pick(Vector3(0, 9000, 0), Vector3.UP) == Vector3.INF, "picking the sky finds nothing")
+	# Hands on the controls.
+	view.show_all(true)
+	var far := view.distance()
+	for i in 60:
+		var turn := InputEventMouseButton.new()
+		turn.button_index = MOUSE_BUTTON_WHEEL_UP
+		turn.pressed = true
+		turn.position = Vector2(700, 380)
+		view.overlay.gui_input.emit(turn)
+	for i in 400:
+		view._process(0.05)
+	ok(far > w.config.world_meters and is_equal_approx(view.distance(), WGView3D.NEAREST), "zooming goes from the whole map to the ground (%.0f m to %.0f m)" % [far, view.distance()])
+	ok(view.camera.position.y > terrain.surface_height(Vector2(view.camera.position.x, view.camera.position.z)), "the camera stays above ground")
+	ok(not view.is_processing(), "the view rests when nothing moves")
+	var before := view.looking_at()
+	var key := InputEventKey.new()
+	key.keycode = KEY_D
+	key.pressed = true
+	view.overlay.gui_input.emit(key)
+	for i in 20:
+		view._process(0.05)
+	key = key.duplicate()
+	key.pressed = false
+	view.overlay.gui_input.emit(key)
+	ok(view.looking_at().x > before.x and view._keys.is_empty(), "D flies right and stops on release")
+	view.queue_free()
+	await process_frame
+
+
+## The patches must cover the map exactly once and meet without cracks.
+func check_patches(view: WGView3D, name: String) -> void:
+	var t := view.terrain
+	var world_m := t.relief.world_meters
+	var area_bad := 0
+	var cracks := 0
+	for shot in 12:
+		view.look_at_cell(Vector2(WGHash.unit(9, shot), WGHash.unit(10, shot)) * t.relief.size, pow(10.0, 1.8 + shot * 0.2), true)
+		view.set_angles(shot, 0.2 + shot * 0.1)
+		view._place_camera()
+		t.refresh()
+		# Again without hiding what is off screen.
+		t._planes = []
+		t._rows.clear()
+		t.patch_count = 0
+		t._visit(WGTerrain3D.LEVELS - 1, 0, 0)
+		var smallest := world_m / (1 << (WGTerrain3D.LEVELS - 1))
+		var across := roundi(world_m / smallest)
+		var owner := {}
+		var area := 0.0
+		for i in t.patch_count:
+			var s: float = t._rows[i * 16]
+			var corner := Vector2(t._rows[i * 16 + 3], t._rows[i * 16 + 11])
+			area += s * s
+			var at := Vector2i(((corner + Vector2(0.5, 0.5) * world_m) / smallest).round())
+			for y in roundi(s / smallest):
+				for x in roundi(s / smallest):
+					owner[at + Vector2i(x, y)] = s
+		if absf(area - world_m * world_m) > 1.0 or owner.size() != across * across:
+			area_bad += 1
+		for tile: Vector2i in owner:
+			for way: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+				var mine: float = owner[tile]
+				var other: float = owner.get(tile + way, mine)
+				if other <= mine:
+					continue
+				# Along this edge the small patch must have fully taken the large one's shape,
+				# and the large one must not have started changing.
+				for step in 5:
+					var edge := (Vector2(tile) + Vector2(0.5, 0.5) + Vector2(way) * 0.5 + Vector2(way.y, way.x) * (step / 4.0 - 0.5)) * smallest - Vector2(0.5, 0.5) * world_m
+					var d := Vector3(edge.x - t._eye.x, t._eye.y, edge.y - t._eye.z).length()
+					if not is_equal_approx(other, mine * 2.0) or d < WGTerrain3D.SPLIT * mine * 1.979 or d > WGTerrain3D.SPLIT * other * 1.681:
+						cracks += 1
+	ok(area_bad == 0, name + ": patches cover the map once")
+	ok(cracks == 0, name + ": patches meet without cracks (%d bad edges)" % cracks)
 
 
 ## Rules every finished world must keep.

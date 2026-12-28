@@ -1,0 +1,246 @@
+@tool
+class_name WGTerrain3D
+extends MultiMeshInstance3D
+## Draws a whole world in one draw call. The map is split into square patches, small near the
+## camera and large far away, and the graphics card lifts every patch from the height texture.
+## Patches blend into the next size before they switch, so there are no cracks or jumps.
+##
+## The world is centred on the origin. Works in a game too: set relief and camera.
+
+const SHADER := preload("res://addons/world_generator/view3d/terrain.gdshader")
+## Quads along one side of a patch.
+const PATCH := 64
+const LEVELS := 7
+## A patch splits when the camera is closer than this many times its width.
+const SPLIT := 2.5
+
+var camera: Camera3D
+var height_scale := 2.0:
+	set(v):
+		height_scale = v
+		_moved = true
+var show_water := true:
+	set(v):
+		show_water = v
+		_material.set_shader_parameter("show_water", v)
+		_far_sea.visible = v and relief != null and relief.layer < 0
+		_moved = true
+var relief: WGRelief: set = _set_relief
+var patch_count := 0
+
+var _material := ShaderMaterial.new()
+var _far_sea := MeshInstance3D.new()
+var _moved := true
+var _last_view := Transform3D()
+var _last_aspect := 0.0
+var _rows := PackedFloat32Array()
+var _planes: Array[Plane] = []
+var _eye := Vector3.ZERO
+
+
+func _init() -> void:
+	_material.shader = SHADER
+	_material.set_shader_parameter("brush", _brush_texture())
+	material_override = _material
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	multimesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
+	multimesh.mesh = _patch_mesh()
+	var sea := ShaderMaterial.new()
+	sea.shader = preload("res://addons/world_generator/view3d/far_sea.gdshader")
+	_far_sea.mesh = _frame_mesh()
+	_far_sea.material_override = sea
+	_far_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_far_sea)
+
+
+func _set_relief(r: WGRelief) -> void:
+	relief = r
+	visible = r != null
+	if r == null:
+		return
+	_material.set_shader_parameter("shape_map", ImageTexture.create_from_image(r.shape))
+	_material.set_shader_parameter("light_map", ImageTexture.create_from_image(r.light))
+	_material.set_shader_parameter("color_map", ImageTexture.create_from_image(r.color))
+	_material.set_shader_parameter("world_size", r.world_meters)
+	_material.set_shader_parameter("cells", float(r.size))
+	_material.set_shader_parameter("underground", r.layer >= 0)
+	var s := r.world_meters
+	_far_sea.visible = show_water and r.layer < 0
+	_far_sea.scale = Vector3(s, 1.0, s)
+	_far_sea.material_override.set_shader_parameter("world_size", s)
+	custom_aabb = AABB(Vector3(-s, -s, -s), Vector3(s, s, s) * 2.0)
+	_moved = true
+
+
+## Shows a flat map picture on the terrain instead of the painted ground. Null goes back.
+func set_overlay(picture: Texture2D) -> void:
+	_material.set_shader_parameter("overlay", picture)
+	_material.set_shader_parameter("use_overlay", picture != null)
+
+
+func to_world(cell: Vector2) -> Vector3:
+	var p := (cell / relief.size - Vector2(0.5, 0.5)) * relief.world_meters
+	return Vector3(p.x, surface_height(p), p.y)
+
+
+func to_cell(at: Vector3) -> Vector2:
+	return (Vector2(at.x, at.z) / relief.world_meters + Vector2(0.5, 0.5)) * relief.size
+
+
+## Height of the visible surface at a world position, with the height scale applied.
+func surface_height(at: Vector2) -> float:
+	var c := (at / relief.world_meters + Vector2(0.5, 0.5)) * relief.size
+	return (relief.top_at(c.x, c.y) if show_water else relief.ground_at(c.x, c.y)) * height_scale
+
+
+## Where a ray first meets the terrain, or Vector3.INF if it misses the map.
+func pick(from: Vector3, way: Vector3) -> Vector3:
+	var half := relief.world_meters * 0.5
+	var b: Vector2 = relief.bounds[-1][0] * height_scale
+	var box := AABB(Vector3(-half, b.x - 1.0, -half), Vector3(half * 2.0, b.y - b.x + 2.0, half * 2.0))
+	var start := from
+	if not box.has_point(from):
+		var hit: Variant = box.intersects_ray(from, way)
+		if hit == null:
+			return Vector3.INF
+		start = hit
+	var t := 0.0
+	var step := 4.0
+	while t < half * 4.0:
+		var p := start + way * t
+		if absf(p.x) > half + 1.0 or absf(p.z) > half + 1.0 or p.y < box.position.y - 1.0:
+			return Vector3.INF
+		var gap := p.y - surface_height(Vector2(p.x, p.z))
+		if gap <= 0.0:
+			# Narrow it down between the last two samples.
+			var low := maxf(t - step, 0.0)
+			var high := t
+			for i in 12:
+				var mid := (low + high) * 0.5
+				var q := start + way * mid
+				if q.y > surface_height(Vector2(q.x, q.z)):
+					low = mid
+				else:
+					high = mid
+			return start + way * high
+		step = clampf(gap * 0.4, 2.0, 200.0)
+		t += step
+	return Vector3.INF
+
+
+## Rebuilds the list of patches if the view changed. Returns whether it did.
+func refresh() -> bool:
+	if relief == null or camera == null or not camera.is_inside_tree():
+		return false
+	var view := camera.get_camera_transform()
+	var area := camera.get_viewport().get_visible_rect().size
+	var aspect := area.x / maxf(area.y, 1.0)
+	if not _moved and view == _last_view and aspect == _last_aspect:
+		return false
+	_moved = false
+	_last_view = view
+	_last_aspect = aspect
+	_planes = camera.get_frustum()
+	var under := Vector2(view.origin.x, view.origin.z)
+	var half := relief.world_meters * 0.5
+	var ground := surface_height(under.clampf(-half, half))
+	# Detail depends on distance along the map and height above the ground below the camera.
+	_eye = Vector3(under.x, maxf(view.origin.y - ground, 0.0), under.y)
+	_rows.clear()
+	patch_count = 0
+	_visit(LEVELS - 1, 0, 0)
+	if multimesh.instance_count < patch_count:
+		multimesh.instance_count = patch_count + 64
+	multimesh.visible_instance_count = patch_count
+	if patch_count > 0:
+		_rows.resize(multimesh.instance_count * 16)
+		multimesh.buffer = _rows
+	_material.set_shader_parameter("eye", _eye)
+	_material.set_shader_parameter("height_scale", height_scale)
+	_far_sea.material_override.set_shader_parameter("eye_height", _eye.y)
+	return true
+
+
+func _visit(level: int, tx: int, ty: int) -> void:
+	var across := 1 << (LEVELS - 1 - level)
+	var s := relief.world_meters / across
+	var x := tx * s - relief.world_meters * 0.5
+	var z := ty * s - relief.world_meters * 0.5
+	var b := relief.bounds[level][ty * across + tx] * height_scale
+	for plane in _planes:
+		# The corner furthest inside this plane. Frustum planes point outward.
+		var corner := Vector3(x if plane.normal.x > 0.0 else x + s,
+				b.x if plane.normal.y > 0.0 else b.y, z if plane.normal.z > 0.0 else z + s)
+		if plane.is_point_over(corner):
+			return
+	var dx := maxf(maxf(x - _eye.x, _eye.x - x - s), 0.0)
+	var dz := maxf(maxf(z - _eye.z, _eye.z - z - s), 0.0)
+	if level > 0 and Vector3(dx, _eye.y, dz).length() < SPLIT * s:
+		for i in 4:
+			_visit(level - 1, tx * 2 + (i & 1), ty * 2 + (i >> 1))
+		return
+	patch_count += 1
+	_rows.append_array([s, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, s, z,
+		s, 0.0 if level == LEVELS - 1 else 1.0, 0.0, 0.0])
+
+
+func _patch_mesh() -> ArrayMesh:
+	var points := PackedVector3Array()
+	var order := PackedInt32Array()
+	for y in PATCH + 1:
+		for x in PATCH + 1:
+			points.append(Vector3(float(x) / PATCH, 0.0, float(y) / PATCH))
+	for y in PATCH:
+		for x in PATCH:
+			var i := y * (PATCH + 1) + x
+			order.append_array([i, i + 1, i + PATCH + 1, i + 1, i + PATCH + 2, i + PATCH + 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_INDEX] = order
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## A flat frame around a 1 x 1 map, five times as wide.
+func _frame_mesh() -> ArrayMesh:
+	var points := PackedVector3Array()
+	for r: float in [0.5, 5.0]:
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			points.append(Vector3(corner.x * r, 0.0, corner.y * r))
+	var order := PackedInt32Array()
+	for i in 4:
+		var j := (i + 1) % 4
+		order.append_array([i, i + 4, j + 4, i, j + 4, j])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_INDEX] = order
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## Soft blotches in red and fine grain in green, used for brush strokes.
+func _brush_texture() -> ImageTexture:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.02
+	noise.fractal_octaves = 4
+	var soft := noise.get_seamless_image(256, 256)
+	noise.frequency = 0.11
+	noise.fractal_octaves = 3
+	var fine := noise.get_seamless_image(256, 256)
+	var a := soft.get_data()
+	var b := fine.get_data()
+	var both := PackedByteArray()
+	both.resize(a.size() * 2)
+	for i in a.size():
+		both[i * 2] = a[i]
+		both[i * 2 + 1] = b[i]
+	var picture := Image.create_from_data(256, 256, false, Image.FORMAT_RG8, both)
+	picture.generate_mipmaps()
+	return ImageTexture.create_from_image(picture)

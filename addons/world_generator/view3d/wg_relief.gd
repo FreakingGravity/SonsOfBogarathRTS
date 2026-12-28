@@ -1,0 +1,218 @@
+@tool
+class_name WGRelief
+extends RefCounted
+## Everything the 3D view needs to draw one layer of a world, packed into textures.
+## Layer -1 is the surface with its seafloor. Cave layers are shown with the roof cut away:
+## open ground sits at its real depth and solid rock is a flat top above it.
+
+## Light comes from the north-west, this far above the horizon.
+const SUN_SLOPE := 0.62
+## How much taller than life the shadows are baked for. Matches the default height scale.
+const BAKED_SCALE := 2.0
+## Rock wall above the highest cave floor, in metres.
+const WALL := 40.0
+const TILES := 64
+
+var layer: int
+var size: int
+var world_meters: float
+## Red is the ground height in metres, green the water depth. Negative depth is dry land.
+var shape: Image
+## Red and green are the slope along x and z, blue is shadow and alpha is hollow shading.
+var light: Image
+## Biome colour. Alpha is 0 for solid rock and 1 for ground.
+var color: Image
+## Lowest and highest point of each tile, from TILES x TILES down to 1 x 1.
+var bounds: Array[PackedVector2Array] = []
+
+var _ground: PackedFloat32Array
+var _depth: PackedFloat32Array
+
+
+static func build(w: WGWorld, layer_index: int) -> WGRelief:
+	var r := WGRelief.new()
+	r.layer = layer_index
+	r.size = w.size
+	r.world_meters = w.config.world_meters
+	r._read_world(w)
+	r._bake_shape()
+	r._bake_light()
+	r._bake_color(w)
+	r._measure()
+	return r
+
+
+## Ground height in metres, blended between cells. x and y are cell coordinates.
+func ground_at(x: float, y: float) -> float:
+	return _blend(_ground, x, y)
+
+
+## Height of whatever is on top: water where there is any, otherwise ground.
+func top_at(x: float, y: float) -> float:
+	return _blend(_ground, x, y) + maxf(_blend(_depth, x, y), 0.0)
+
+
+func _blend(a: PackedFloat32Array, x: float, y: float) -> float:
+	x = clampf(x - 0.5, 0.0, size - 1.001)
+	y = clampf(y - 0.5, 0.0, size - 1.001)
+	var i := int(y) * size + int(x)
+	var fx := x - int(x)
+	return lerpf(lerpf(a[i], a[i + 1], fx), lerpf(a[i + size], a[i + size + 1], fx), y - int(y))
+
+
+func _read_world(w: WGWorld) -> void:
+	var n := size
+	var wet: PackedByteArray
+	var level: PackedFloat32Array
+	if layer < 0:
+		_ground = w.height.duplicate()
+		wet = w.water
+		level = w.water_level
+	else:
+		var cave := w.underground[layer]
+		var open: PackedByteArray = cave.open
+		var floors: PackedFloat32Array = cave.floor
+		wet = cave.flooded
+		level = cave.water_level
+		var highest := -INF
+		for i in n * n:
+			if open[i]:
+				highest = maxf(highest, floors[i])
+		var rock := highest + WALL
+		_ground = WGBands.run(n, func(y0: int, y1: int) -> Array:
+			var out := floors.slice(y0 * n, y1 * n)
+			for o in out.size():
+				if open[y0 * n + o] == 0:
+					out[o] = rock
+			return [out])[0]
+	var ground := _ground
+	var last := n - 1
+	_depth = WGBands.run(n, func(y0: int, y1: int) -> Array:
+		var out := PackedFloat32Array()
+		out.resize((y1 - y0) * n)
+		var o := 0
+		for y in range(y0, y1):
+			for x in n:
+				var i := y * n + x
+				if wet[i]:
+					out[o] = maxf(level[i] - ground[i], 0.3)
+				else:
+					# Carry the water level one cell inland, so the shoreline falls where the ground meets it.
+					var d := -6.0
+					if x > 0 and wet[i - 1]:
+						d = maxf(d, level[i - 1] - ground[i])
+					if x < last and wet[i + 1]:
+						d = maxf(d, level[i + 1] - ground[i])
+					if y > 0 and wet[i - n]:
+						d = maxf(d, level[i - n] - ground[i])
+					if y < last and wet[i + n]:
+						d = maxf(d, level[i + n] - ground[i])
+					out[o] = minf(d, -0.3)
+				o += 1
+		return [out])[0]
+
+
+func _bake_shape() -> void:
+	var ground := _ground
+	var depth := _depth
+	var n := size
+	var pairs: PackedFloat32Array = WGBands.run(n, func(y0: int, y1: int) -> Array:
+		var out := PackedFloat32Array()
+		out.resize((y1 - y0) * n * 2)
+		var o := 0
+		for i in range(y0 * n, y1 * n):
+			out[o] = ground[i]
+			out[o + 1] = depth[i]
+			o += 2
+		return [out])[0]
+	shape = Image.create_from_data(n, n, false, Image.FORMAT_RGF, pairs.to_byte_array())
+
+
+func _bake_light() -> void:
+	var n := size
+	var ground := _ground
+	var cell := world_meters / n
+	# Walk away from the sun, carrying the height of the shadow edge along.
+	var drop := cell * sqrt(2.0) * SUN_SLOPE / BAKED_SCALE
+	var shade := ground.duplicate()
+	for i in range(n + 1, n * n):
+		if i % n > 0:
+			shade[i] = maxf(ground[i], shade[i - n - 1] - drop)
+	var reach := maxi(2, n / 256)
+	var texels: PackedFloat32Array = WGBands.run(n, func(y0: int, y1: int) -> Array:
+		var out := PackedFloat32Array()
+		out.resize((y1 - y0) * n * 4)
+		var o := 0
+		for y in range(y0, y1):
+			var up := maxi(y - 1, 0) * n
+			var down := mini(y + 1, n - 1) * n
+			var far_up := maxi(y - reach, 0) * n
+			var far_down := mini(y + reach, n - 1) * n
+			for x in n:
+				var h := ground[y * n + x]
+				var left := maxi(x - 1, 0)
+				var right := mini(x + 1, n - 1)
+				out[o] = (ground[y * n + right] - ground[y * n + left]) / (2.0 * cell)
+				out[o + 1] = (ground[down + x] - ground[up + x]) / (2.0 * cell)
+				out[o + 2] = clampf((shade[y * n + x] - h) / 10.0, 0.0, 1.0)
+				var around := (ground[y * n + maxi(x - reach, 0)] + ground[y * n + mini(x + reach, n - 1)]
+						+ ground[far_up + x] + ground[far_down + x]) * 0.25
+				out[o + 3] = clampf((around - h) / (cell * reach * 0.6), 0.0, 1.0)
+				o += 4
+		return [out])[0]
+	light = Image.create_from_data(n, n, false, Image.FORMAT_RGBAF, texels.to_byte_array())
+	light.convert(Image.FORMAT_RGBAH)
+	light.generate_mipmaps()
+
+
+func _bake_color(w: WGWorld) -> void:
+	var n := size
+	var palette := PackedByteArray()
+	for b in w.biomes:
+		var c := Color(str(b.color))
+		palette.append_array([c.r8, c.g8, c.b8])
+	var biome: PackedByteArray = w.biome if layer < 0 else w.underground[layer].biome
+	var open: PackedByteArray = w.underground[layer].open if layer >= 0 else PackedByteArray()
+	var cave := layer >= 0
+	var bytes: PackedByteArray = WGBands.run(n, func(y0: int, y1: int) -> Array:
+		var out := PackedByteArray()
+		out.resize((y1 - y0) * n * 4)
+		var o := 0
+		for i in range(y0 * n, y1 * n):
+			var p := biome[i] * 3
+			out[o] = palette[p]
+			out[o + 1] = palette[p + 1]
+			out[o + 2] = palette[p + 2]
+			out[o + 3] = 0 if cave and open[i] == 0 else 255
+			o += 4
+		return [out])[0]
+	color = Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, bytes)
+	color.generate_mipmaps()
+
+
+func _measure() -> void:
+	var tile := size / TILES
+	var fine := PackedVector2Array()
+	for ty in TILES:
+		for tx in TILES:
+			var low := INF
+			var high := -INF
+			# One extra cell on each side, because tiles blend into their neighbours.
+			for y in range(maxi(ty * tile - 1, 0), mini((ty + 1) * tile + 1, size)):
+				for i in range(y * size + maxi(tx * tile - 1, 0), y * size + mini((tx + 1) * tile + 1, size)):
+					low = minf(low, _ground[i])
+					high = maxf(high, _ground[i] + maxf(_depth[i], 0.0))
+			fine.append(Vector2(low, high))
+	bounds.append(fine)
+	var n := TILES
+	while n > 1:
+		var from := bounds[-1]
+		var next := PackedVector2Array()
+		for y in range(0, n, 2):
+			for x in range(0, n, 2):
+				var i := y * n + x
+				next.append(Vector2(
+					minf(minf(from[i].x, from[i + 1].x), minf(from[i + n].x, from[i + n + 1].x)),
+					maxf(maxf(from[i].y, from[i + 1].y), maxf(from[i + n].y, from[i + n + 1].y))))
+		bounds.append(next)
+		n /= 2
