@@ -352,7 +352,7 @@ func _find(at: Vector2) -> Dictionary:
 			return {"alarm": a.at}
 	if _chart.has_point(at):
 		return {"chart": true}
-	if _stock.has_point(at) and armies and armies.guild.exists():
+	if _stock.has_point(at):
 		return {"stock": true}
 	for s in _shelf:
 		if s.box.has_point(at):
@@ -436,7 +436,8 @@ func _grab(at: Vector2) -> void:
 	elif on.has("chart"):
 		chart_wanted.emit()
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief"):
-		_click = {"at": at, "id": -1}
+		if armies and armies.guild.exists():
+			_click = {"at": at, "id": -1}
 	elif on.has("book"):
 		if on.book.has("page"):
 			book.page = on.book.page
@@ -950,9 +951,10 @@ func _title() -> String:
 	return str(kind.name) if grown and not kind.is_empty() else towns.rank(player)
 
 
-## The goods at the hearth, on a slab in the corner.
+## The goods at the hearth and how they change in a minute, on a slab in the corner.
 func _draw_stock() -> void:
 	var t := towns.towns[player]
+	var flow := towns.flow(player)
 	var box := Rect2(14, 14, 270, 112)
 	_stock = box
 	_sheet(box)
@@ -961,11 +963,81 @@ func _draw_stock() -> void:
 		var good := WGTowns.GOODS[i]
 		var at := box.position + Vector2(10 + i * 74, 36)
 		_draw_model(good, Rect2(at, Vector2(40, 40)))
-		_line(at + Vector2(40, 27), str(int(t.goods[good])), 20, BAD if good == "food" and t.hungry else TEXT)
+		_line(at + Vector2(40, 19), str(int(t.goods[good])), 20, BAD if good == "food" and t.hungry else TEXT)
+		_line(at + Vector2(40, 37), rate(flow[good].net), 17, _rate_color(flow[good].net), 34.0)
 	var idle := towns.idle(player).size()
 	_line(box.position + Vector2(12, 98), "%d goblins, %d beds" % [towns.people(player), towns.beds(player)], 18, AMBER if _over.has("stock") else TEXT)
 	if idle > 0:
 		_line(box.position + Vector2(0, 98), "%d idle" % idle, 18, AMBER, box.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## A change in a minute, such as "+24".
+static func rate(much: float) -> String:
+	var whole := roundi(much)
+	return "+%d" % whole if whole > 0 else str(whole)
+
+
+static func _rate_color(much: float) -> Color:
+	var whole := roundi(much)
+	return WGStone.GOOD if whole > 0 else (BAD if whole < 0 else WGStone.MUTED)
+
+
+## The lines of the table beside the stock: { name, food, wood, stone }. Lines that are all nothing are left out.
+func flow_lines(flow: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for one: Array in [["Brought home", "income", 1.0], ["Eaten", "eaten", -1.0], ["New goblins", "born", -1.0], ["Every minute", "net", 1.0]]:
+		var l := {"name": one[0]}
+		for good in WGTowns.GOODS:
+			l[good] = flow[good][one[1]] * one[2]
+		if one[1] in ["income", "net"] or roundi(l.food) != 0:
+			out.append(l)
+	return out
+
+
+## How long the food lasts, or "" while it doesn't get less.
+func food_left(flow: Dictionary) -> String:
+	var stock: float = towns.towns[player].goods.food
+	var need: float = flow.food.eaten - flow.food.income
+	# New goblins only take from what is there, so nobody starves because of them.
+	if stock <= 0.0:
+		return "Nothing left to eat"
+	if need < 0.5:
+		return ""
+	var minutes := stock / need
+	return "The food lasts less than a minute" if minutes < 1.0 else "The food lasts about %d minute%s" % [roundi(minutes), "" if roundi(minutes) == 1 else "s"]
+
+
+## Where the goods come from and go to, beside the stock while the hand is over it.
+func _draw_flow() -> void:
+	var flow := towns.flow(player)
+	var lines := flow_lines(flow)
+	var camps: bool = Array(WGTowns.GOODS).any(func(good): return flow[good].camps >= 1.0)
+	var hunger := food_left(flow)
+	var people := armies != null and armies.guild.exists()
+	var box := Rect2(_stock.end.x + 14.0, 14.0, 330.0, 50.0 + 22.0 * (lines.size() + int(camps) + int(hunger != "") + int(people)))
+	_sheet(box)
+	for i in 3:
+		_draw_model(WGTowns.GOODS[i], Rect2(box.position + Vector2(138 + i * 62, 6), Vector2(30, 30)))
+	var y := box.position.y + 54.0
+	for l in lines:
+		var last: bool = l == lines[-1]
+		if last:
+			draw_rect(Rect2(box.position.x + 12, y - 17, box.size.x - 24, 1), WGStone.RIM)
+		_line(Vector2(box.position.x + 12, y), l.name, 18, AMBER if last else TEXT)
+		for i in 3:
+			var much: float = l[WGTowns.GOODS[i]]
+			_line(Vector2(box.position.x + 122 + i * 62, y), rate(much), 18, _rate_color(much), 58.0, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 22.0
+	if camps:
+		_line(Vector2(box.position.x + 12, y), "Waits at camps", 18, WGStone.MUTED)
+		for i in 3:
+			_line(Vector2(box.position.x + 122 + i * 62, y), str(int(flow[WGTowns.GOODS[i]].camps)), 18, WGStone.MUTED, 58.0, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 22.0
+	if hunger != "":
+		_line(Vector2(box.position.x + 12, y), hunger, 18, BAD)
+		y += 22.0
+	if people:
+		_line(Vector2(box.position.x + 12, y), "Click to see everybody by name", 18, WGStone.MUTED)
 
 
 ## The rolled up chart of the campaign, with a candle on it that burns down until the world ends.
@@ -1211,7 +1283,8 @@ func _draw_tag() -> void:
 	elif _over.has("alarm"):
 		text = "Go and look"
 	elif _over.has("stock"):
-		text = "Everybody by name"
+		_draw_flow()
+		return
 	elif _over.get("book", {}).has("chief"):
 		var chief: Dictionary = armies.army(player, _over.book.army).chief
 		text = "Pick a commander" if chief.is_empty() else "%s leads them. Click for the Guild Hall" % chief.name
@@ -1271,7 +1344,24 @@ func describe(who: int, id: int) -> String:
 		parts.append("%d %s" % [v.load[good], good])
 	if not parts.is_empty():
 		text += ", carries " + " and ".join(parts)
+	if who == player:
+		text += _each_minute([v])
 	return "%s. %s" % [v.who.name, text] if who == player else "Nation %d. %s" % [who + 1, text]
+
+
+## What some villagers bring in a minute, such as ". 24 food a minute", or "" before their first trip is done.
+func _each_minute(folk: Array) -> String:
+	var sums := {}
+	for v: Dictionary in folk:
+		for home: bool in [true, false]:
+			var some := towns.brings(v, home)
+			for good: String in some:
+				sums[good] = sums.get(good, 0.0) + some[good]
+	var parts: PackedStringArray = []
+	for good in WGTowns.GOODS:
+		if roundi(sums.get(good, 0.0)) > 0:
+			parts.append("%d %s" % [roundi(sums[good]), good])
+	return "" if parts.is_empty() else ". %s a minute" % " and ".join(parts)
 
 
 func describe_building(who: int, id: int) -> String:
@@ -1290,10 +1380,14 @@ func describe_building(who: int, id: int) -> String:
 		text += ", empty" if parts.is_empty() else ", holds " + ", ".join(parts)
 		var hands := towns.workers(who, id)
 		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". Nobody hauls"
+		if who == player:
+			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id))
 	elif k.get("muster", false) and who == player:
 		text += ". Click it to see your commanders"
 	elif k.has("farm"):
 		text += ", %d of %d workers" % [towns.workers(who, id), k.get("workers", 1)]
+		if who == player:
+			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id))
 	return text if who == player else "Nation %d. %s" % [who + 1, text]
 
 

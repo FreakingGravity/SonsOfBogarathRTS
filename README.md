@@ -63,7 +63,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	Pick up a goblin and drop it on berries, trees or stone to gather, on a half built house to build, or on a
 	Storage Camp to haul. Take a building from the shelf and set it down inside the border stones. Drag the land
 	itself to move the view, as always. Goods count once they reach the hearth, and what lies at a camp has to be
-	hauled there along its supply line. Beds and food bring more goblins, and finished buildings push the border
+	hauled there along its supply line. The number under each good is how much it grows or shrinks in a minute, and pointing
+	at them shows what is brought home and what gets eaten. Beds and food bring more goblins, and finished buildings push the border
 	out. The other nations run their own towns.
 	While a building is in the hand, the template of your nation's kind of town lies on the ground: gold plots for what
 	you hold, grey outlines for the rest, dashes for the streets to come. The building jumps to a plot nearby. Shift

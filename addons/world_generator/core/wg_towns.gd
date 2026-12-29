@@ -45,7 +45,7 @@ var lines := {}
 var names := {}
 ## One per nation: { player, home ("land", "sea" or "deep"), auto, goods, grown (seconds towards the next villager), hungry, folk,
 ## buildings, next }. A building is { id, kind, at, turn, done (0 to 1), store }. A villager is { id, at,
-## was, yaw, gone, job, then, phase, wait, load, path, who }. A job is { do, node or id }. who is the goblin itself, see
+## was, yaw, gone, job, then, phase, wait, load, path, who, trips }. trips is how much it brings, see _note_trip(). A job is { do, node or id }. who is the goblin itself, see
 ## person(), and goes along when it joins an army. A nation that split off has "rebel", the nation it came from.
 var towns: Array[Dictionary] = []
 var clock := 0.0
@@ -449,6 +449,7 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 	if route(player, v.at, goal).is_empty():
 		return "There is no way to it."
 	v.then = {}
+	_new_trip(v)
 	if carried:
 		v.job = job
 		v.phase = "dizzy"
@@ -629,6 +630,77 @@ func _call_builder(t: Dictionary, b: Dictionary) -> void:
 		_begin(t, best)
 
 
+# --- Rates ---------------------------------------------------------------------------------
+
+## What a villager works at, so that a trip for one kind of work never counts for another. "" if it brings nothing.
+func _trade(v: Dictionary) -> String:
+	match v.job.get("do", ""):
+		"gather": return "gather " + str(_nodes.get(v.job.node, {}).get("good", ""))
+		"farm", "haul": return "%s %d" % [v.job.do, v.job.id]
+	return ""
+
+
+## The time for a trip starts now. A load from before would make the first trip look too short, so then the next one counts.
+func _new_trip(v: Dictionary) -> void:
+	if v.has("trips"):
+		v.trips.since = clock if v.load.is_empty() else -1.0
+	else:
+		v.trips = {"trade": "", "since": clock if v.load.is_empty() else -1.0, "goods": {}}
+
+
+## Remembers what a villager just brought and how long that took, for every good: { at, much, every, home (at the hearth,
+## not at a camp) }.
+func _note_trip(t: Dictionary, v: Dictionary, home: bool) -> void:
+	var trips: Dictionary = v.get_or_add("trips", {"trade": "", "since": -1.0, "goods": {}})
+	var trade := _trade(v)
+	if trips.trade != trade:
+		trips.trade = trade
+		trips.goods = {}
+	if trips.since < 0.0:
+		trips.since = clock
+		return
+	for good: String in v.load:
+		var from: float = maxf(trips.since, trips.goods.get(good, {"at": 0.0}).at)
+		if clock > from:
+			trips.goods[good] = {"at": clock, "much": v.load[good], "every": clock - from, "home": home}
+
+
+## What a villager brings in a minute, by good, going by its last trip. home is for the hearth, otherwise for a camp.
+## When the next load is late, the rate sinks.
+func brings(v: Dictionary, home := true) -> Dictionary:
+	var out := {}
+	var trips: Dictionary = v.get("trips", {})
+	if trips.is_empty() or trips.trade == "" or trips.trade != _trade(v):
+		return out
+	for good: String in trips.goods:
+		var g: Dictionary = trips.goods[good]
+		if g.home == home:
+			out[good] = g.much * 60.0 / maxf(g.every, clock - maxf(g.at, trips.since))
+	return out
+
+
+## How the goods at the hearth change in a minute, by good: { income, eaten, born (food for new goblins), net, camps (what lies
+## at camps) }. What is paid for buildings and gangs, or won and lost in war, is not in it.
+func flow(player: int) -> Dictionary:
+	var t := towns[player]
+	var out := {}
+	for good in GOODS:
+		out[good] = {"income": 0.0, "eaten": 0.0, "born": 0.0, "net": 0.0, "camps": 0.0}
+	for v: Dictionary in t.folk:
+		var some := brings(v)
+		for good: String in some:
+			out[good].income += some[good]
+	for b: Dictionary in t.buildings:
+		for good: String in b.store:
+			out[good].camps += b.store[good]
+	out.food.eaten = people(player) * float(rules.eat)
+	if _growing(t):
+		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") / float(rules.birth_seconds)
+	for good in GOODS:
+		out[good].net = out[good].income - out[good].eaten - out[good].born
+	return out
+
+
 # --- Time ----------------------------------------------------------------------------------
 
 func pass_time(seconds: float) -> void:
@@ -656,7 +728,7 @@ func _step(t: Dictionary) -> void:
 		happened.emit(t.player, "hungry", t.folk[0].id)
 	t.hungry = hungry
 	t.most = most_people(t.player)
-	if people(t.player) < mini(beds(t.player), _most(t)) and t.goods.food >= float(rules.birth_food):
+	if _growing(t):
 		t.grown += STEP * boon(t.player, "grow")
 		if t.grown >= float(rules.birth_seconds):
 			t.grown = 0.0
@@ -732,6 +804,11 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 				_begin(t, v)
 
 
+## Whether a new goblin is on its way.
+func _growing(t: Dictionary) -> bool:
+	return people(t.player) < mini(beds(t.player), _most(t)) and t.goods.food >= float(rules.birth_food)
+
+
 ## The most goblins a nation can have.
 func _most(t: Dictionary) -> int:
 	return int(t.get("most_folk", rules.most_folk))
@@ -803,6 +880,7 @@ func _free(t: Dictionary, v: Dictionary) -> void:
 	v.job = v.then
 	v.then = {}
 	v.phase = ""
+	_new_trip(v)
 	if v.job.get("do", "") == "gather" and node(v.job.node).get("left", 0) <= 0 and not _look_further(t, v):
 		v.job = {}
 	_begin(t, v)
@@ -824,6 +902,7 @@ func _arrive(t: Dictionary, v: Dictionary) -> void:
 		var into: Dictionary = t.goods if b.id == hearth(t.player).id else b.store
 		for good: String in v.load:
 			into[good] = into.get(good, 0.0) + v.load[good]
+		_note_trip(t, v, b.id == hearth(t.player).id)
 		v.load = {}
 		v.who.loads += 1
 		_begin(t, v)

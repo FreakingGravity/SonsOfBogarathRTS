@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Gather rates.** Under your food, wood and stone stands how much each of them grows or shrinks in a minute. Point at
+  them to see what is brought home, what is eaten, what new goblins take, what waits at camps and how long the food
+  lasts. Pointing at a goblin, a Storage Camp or a Mushroom Patch shows what it brings in a minute.
 - **Your people look like your creature.** Villagers, commanders, gangs and spies are made from the creature their nation
   built in the lobby: body, skin, cards and stretched parts. So are those of the other nations and of rebels, in
   town, on the march, in battle and on the unit cards. Baskets, sledges, clubs, shields, drums and hats fit any body, and

@@ -1960,6 +1960,8 @@ func towns() -> void:
 	t.pass_time(120.0)
 	ok(is_equal_approx(me.goods.stone, stone + 100.0), "all of it arrives (%.0f)" % (me.goods.stone - stone))
 
+	_check_rates(w, tables)
+
 	# Hunger.
 	me.goods.food = 0.0
 	var many: int = me.folk.size()
@@ -2022,6 +2024,67 @@ func towns() -> void:
 		var mesh := WGTownMeshes.building(kind)
 		ok(mesh.get_faces().size() / 3 in range(100, 6000) and mesh.get_aabb().size.y > 5.0, "%s has a model" % kind)
 	_check_model(WGTownMeshes.goblin(WGPeople.COARSE), "villager")
+
+
+## The rates shown to the player against what the stock really does.
+func _check_rates(w: WGWorld, tables: WGTables) -> void:
+	var t := WGTowns.new(w, tables)
+	var me := t.towns[0]
+	var hearth: Vector2 = t.hearth(0).at
+	me.goods = {"food": 5.0, "wood": 0.0, "stone": 0.0}
+	var eats: float = me.folk.size() * float(tables.town.eat)
+	var f := t.flow(0)
+	ok(f.food.income == 0.0 and f.food.eaten == eats and f.food.net == -eats and f.wood.net == 0.0, "with nobody at work the town only eats")
+	t.pass_time(30.0)
+	ok(is_equal_approx(me.goods.food, 5.0 - eats * 0.5) or me.goods.food == 0.0, "and the stock shrinks by just that")
+	me.goods.food = 1000.0
+	ok(t.flow(0).food.born == 0.0, "without a free bed nobody new eats")
+	var tree := t._find_node(me, "wood", hearth, 900.0)
+	var stone := t._find_node(me, "stone", hearth, 1500.0)
+	var bush := t._find_node(me, "food", hearth, 900.0)
+	for i in 6:
+		t.assign(0, me.folk[i].id, {"node": [tree, tree, bush, bush, bush, stone][i]})
+	t.pass_time(150.0)
+	# Loads come in lumps, so it takes some minutes to see the true pace.
+	var before: Dictionary = me.goods.duplicate()
+	var shown := {"food": 0.0, "wood": 0.0, "stone": 0.0}
+	for i in 1500:
+		f = t.flow(0)
+		for good in WGTowns.GOODS:
+			shown[good] += f[good].net / 300.0
+		t.pass_time(0.2)
+	for good in WGTowns.GOODS:
+		var real: float = me.goods[good] - before[good]
+		ok(absf(real - shown[good]) <= 20.0 + absf(real) * 0.05, "%s changes as shown (%.0f, shown %.0f)" % [good, real, shown[good]])
+	ok(f.wood.income > 0.0 and f.stone.income > 0.0, "wood and stone come in")
+	# Another job, and the old rate is gone at once.
+	for v: Dictionary in me.folk:
+		if v.job.get("node", Vector2i(-1, -1)) == tree or v.load.has("wood"):
+			t.assign(0, v.id, {"cell": t._beside(me, me.buildings[0], v.id)})
+	ok(t.flow(0).wood.income == 0.0, "whoever stops brings nothing")
+	# A camp takes goods without the hearth getting any, until somebody hauls.
+	var camp := t._add_building(me, "camp", t._beside(me, {"at": Vector2(stone) + Vector2(0.5, 0.5), "radius": 30.0}, 1), 1.0)
+	t.pass_time(150.0)
+	var digger: Dictionary = me.folk[5]
+	ok(camp.store.get("stone", 0.0) > 0.0 and t.flow(0).stone.income == 0.0 and t.flow(0).stone.camps == camp.store.stone, "what lies at a camp is not income")
+	ok(t.brings(digger, false).get("stone", 0.0) > 0.0 and t.brings(digger).is_empty(), "but its gatherer still has a pace")
+	t.assign(0, me.folk[0].id, {"id": camp.id})
+	t.pass_time(200.0)
+	ok(t.flow(0).stone.income > 0.0, "with a hauler it is")
+	# A bed, and somebody new to fill it.
+	t._add_building(me, "hut", hearth, 1.0)
+	f = t.flow(0)
+	ok(is_equal_approx(f.food.born, float(tables.town.birth_food) * 60.0 / float(tables.town.birth_seconds)), "a new goblin on its way takes food")
+	# Saved, and from a file that knows no rates.
+	var back := WGTowns.from_dict(t.to_dict(), w, tables)
+	ok(back.flow(0) == t.flow(0), "the rates come back with a saved town")
+	var old := t.to_dict()
+	for v: Dictionary in old.towns[0].folk:
+		v.erase("trips")
+	back = WGTowns.from_dict(old, w, tables)
+	ok(back.flow(0).stone.income == 0.0, "an older save starts without rates")
+	back.pass_time(300.0)
+	ok(back.flow(0).stone.income > 0.0, "and has them after a few trips")
 
 
 var GOODS_OK := func(n: Dictionary) -> bool: return n.goods.values().all(func(g): return g >= 0.0)
@@ -2131,6 +2194,14 @@ func town_screen() -> void:
 	t.clash.emit(0, 1, "army", home)
 	await process_frame
 	ok(hud._alarms.size() == 1 and hud._find(hud._alarm_spot(hud._alarms[0])).has("alarm"), "a foreign army puts a mark on the view that can be clicked")
+	# How the stock changes.
+	move.call(hud._stock.get_center())
+	await process_frame
+	ok(hud._over.has("stock"), "the hand can point at the stock")
+	var lines := hud.flow_lines(t.flow(0))
+	ok(lines[0].name == "Brought home" and lines[1].name == "Eaten" and lines[-1].name == "Every minute" and lines[1].food < 0.0, "it shows what comes in and what is eaten")
+	ok(WGTownHud.rate(24.4) == "+24" and WGTownHud.rate(-12.0) == "-12" and WGTownHud.rate(-0.3) == "0", "rates are whole numbers with a sign")
+	ok("lasts" in hud.food_left(t.flow(0)), "it tells how long the food lasts")
 	# Another world and back again.
 	ui._town_tools._pause.button_pressed = false
 	ui._keep_edits()

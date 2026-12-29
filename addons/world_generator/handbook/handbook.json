@@ -17,7 +17,7 @@
 		]},
 		{"id": "screen", "group": "Playing", "title": "The screen", "text": [
 			{"picture": "town", "marks": [[0.224, 0.09], [0.224, 0.225], [0.52, 0.043], [0.1, 0.955], [0.79, 0.17], [0.79, 0.43], [0.79, 0.60], [0.676, 0.46]]},
-			"1. **Your town**: what it may call itself, the age, your food, wood and stone, and how many goblins, beds and idle hands you have. Click it to see everybody by name.",
+			"1. **Your town**: what it may call itself, the age, your food, wood and stone, how much each of them grows or shrinks in a minute, and how many goblins, beds and idle hands you have. Point at it to see what is brought home and what gets eaten. Click it to see everybody by name.",
 			"2. **The sea chart**. Click it to see how far every nation is. The candle on it burns down until the world ends.",
 			"3. **News and advice**.",
 			"4. **The shelf** with everything you can build. The price hangs below, in red if you are short of something.",
@@ -82,6 +82,7 @@
 				["Bare ground", "Stands there and waits."]
 			]},
 			"Goods only count once they lie at the **hearth**. A goblin carries {town.carry} at a time, and a hauler up to {town.haul}, so camps pay off when the way is long.",
+			"Under each good stands **how much it changes in a minute**: what is brought to the hearth, less what gets eaten. A goblin counts after its first trip. What you pay for buildings and gangs is not part of it. Point at a goblin, a camp or a mushroom patch to see what it brings in a minute.",
 			"When a place runs empty, the goblin looks for the next one of the same kind nearby. If there is none, it waits with a question mark.",
 			"Inside your border you can carry a goblin to its work, which saves the walk. If you drop it outside, it walks there from where it stood.",
 			"## Food",
