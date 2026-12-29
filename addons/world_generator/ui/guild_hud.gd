@@ -184,7 +184,7 @@ func _pips(much: int, s := 1.0) -> Control:
 
 
 func _army_name(id: int) -> String:
-	return WGWarBook.NAMES[clampi(armies.armies(player).find(armies.army(player, id)), 0, WGWarBook.NAMES.size() - 1)]
+	return WGWarBook.army_name(armies.army(player, id))
 
 
 static func _gangs(n: int) -> String:
@@ -250,13 +250,17 @@ func _fill_lists() -> void:
 	left.size_flags_stretch_ratio = 0.8
 	row.add_child(left)
 	if g.hall(player).is_empty():
-		left.add_child(_label("Set down a Guild Hall to pick commanders. An army can't have gangs without one.", 15, WGStone.AMBER, true))
+		left.add_child(_label("Set down a Guild Hall to pick commanders. Every commander makes an army.", 15, WGStone.AMBER, true))
 	else:
-		left.add_child(_label("To give an army a commander, click a goblin on the right.", 14, WGStone.MUTED, true))
+		left.add_child(_label("Every commander makes an army and takes none of its slots. Click a goblin on the right to pick one.", 14, WGStone.MUTED, true))
 	var some := _list("armies")
 	left.add_child(_lists.armies)
+	var most := armies.most_armies(player)
+	some.add_child(_label("Armies, %d of %d" % [armies.armies(player).size(), most], 16, WGStone.AMBER))
 	for a: Dictionary in armies.armies(player):
 		some.add_child(_army_card(a))
+	if armies.armies(player).is_empty():
+		some.add_child(_label("None yet. Pick a commander, and there is one.", 14, WGStone.MUTED, true))
 	some.add_child(_label("Off duty, %d of %d" % [g.bench(player).size(), int(g.rules.bench)], 16, WGStone.AMBER))
 	if g.bench(player).is_empty():
 		some.add_child(_label("Nobody. Commanders off duty wait here and can take over an army at any time. They eat, but they don't work.", 14, WGStone.MUTED, true))
@@ -402,6 +406,7 @@ func _full(one: Dictionary) -> Control:
 			for how in WGGuild.HOW:
 				lead.add_child(_button({"rest": "Put off duty", "retire": "Retire"}[how], ask.bind(one.army, how), g.relieve_refusal(player, one.army, how)))
 		"folk", "bench":
+			lead.add_child(_button("Command a new army", raise_army.bind(who.id), g.raise_refusal(player, who.id)))
 			for a: Dictionary in armies.armies(player):
 				var taken: bool = not a.chief.is_empty()
 				var why := g.relieve_refusal(player, a.id, "rest", who.id) if taken else g.appoint_refusal(player, a.id, who.id)
@@ -452,6 +457,14 @@ func _keep_name() -> void:
 
 # --- Taking somebody away ------------------------------------------------------------------
 
+## A goblin becomes the commander of a new army.
+func raise_army(id: int) -> void:
+	_keep_name()
+	armies.guild.raise(player, id)
+	changed.emit()
+	_fill()
+
+
 ## A goblin should lead an army. If somebody does already, that has a price, which is shown first.
 func lead_army(army: int, id: int) -> void:
 	_keep_name()
@@ -497,8 +510,10 @@ func _fill_question() -> void:
 	sure.append("If %s stays, they %s." % [who.name, "wait in the Guild Hall, ready to take over any army, and do no other work" if asked.how == "rest" else "go back to work in the town like everybody else"])
 	if asked.next >= 0:
 		sure.append("%s takes over the %s." % [g.find(player, asked.next).who.name, _army_name(a.id).to_lower()])
-	elif not a.cards.is_empty():
-		sure.append("Until somebody else takes over, the %s can't march or train new gangs." % _army_name(a.id).to_lower())
+	elif a.cards.is_empty():
+		sure.append("Without a commander and without gangs, there is no %s any more." % _army_name(a.id).to_lower())
+	else:
+		sure.append("Until somebody else takes over, the %s can't march or train new gangs. If no gang stays either, it is gone." % _army_name(a.id).to_lower())
 	sure.append("Gangs that stay start from zero with their next commander.")
 	if asked.how == "rest":
 		sure.append("Retiring them for good is riskier than this.")

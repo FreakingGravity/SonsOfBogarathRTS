@@ -350,7 +350,7 @@ func _on_awarded(one: Dictionary, how: String) -> void:
 
 
 func _army_name(id: int) -> String:
-	return WGWarBook.NAMES[clampi(armies.armies(player).find(armies.army(player, id)), 0, WGWarBook.NAMES.size() - 1)]
+	return WGWarBook.army_name(armies.army(player, id))
 
 
 ## Lets a villager say something out loud.
@@ -591,7 +591,7 @@ func _grab(at: Vector2) -> void:
 		watch_wanted.emit(on.war)
 	elif on.has("switch"):
 		run_itself(not towns.towns[player].auto)
-	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief"):
+	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief") or on.get("book", {}).has("raise"):
 		if armies and armies.guild.exists():
 			_click = {"at": at, "id": -1}
 	elif on.has("book"):
@@ -695,7 +695,7 @@ func _grab_army(what: Dictionary) -> void:
 		else:
 			tell("That army is not at home.")
 	elif armies.fit(a).is_empty():
-		tell("This army has nobody in it. Drop unit cards on its slots." if a.cards.is_empty() else "They are still in training.")
+		tell("This army has no gangs yet. Drop unit cards on its slots." if a.cards.is_empty() else "They are still in training.")
 	elif a.busy >= 0 or a.runs:
 		tell("%s: %s." % [_army_name(a.id), WGWarBook.state(armies, player, a).to_lower()])
 	else:
@@ -709,6 +709,9 @@ func _carry_held(cell: Vector2) -> void:
 		if part.has("army"):
 			_target = part
 			_why = armies.recruit_refusal(player, part.army, _held.unit)
+		elif part.has("raise"):
+			_target = part
+			_why = _no_army()
 	elif _held.has("base") or _held.has("piece"):
 		var id: String = _held.get("base", _held.get("piece", ""))
 		if part.get("make", "") == towns.makes.bases.get(id, towns.makes.parts.get(id, {})).for:
@@ -731,6 +734,9 @@ func _carry_held(cell: Vector2) -> void:
 	elif _held.has("card"):
 		if part.has("army") and part.army != _held.army:
 			_target = part
+		elif part.has("raise"):
+			_target = part
+			_why = _no_army()
 		elif part.is_empty() and cell != Vector2.INF:
 			_target = {"leave": true}
 	elif _held.has("idea"):
@@ -740,6 +746,11 @@ func _carry_held(cell: Vector2) -> void:
 		view.towns.held = {"player": player, "army": _held.army, "cell": cell}
 		_target = _army_target(cell)
 		_why = armies.order_refusal(player, _held.army, _target)
+
+
+## Why gangs can't go where there is no army yet.
+func _no_army() -> String:
+	return "An army begins with a commander. " + ("First set down a Guild Hall." if armies.guild.hall(player).is_empty() else "Pick one first.")
 
 
 ## What the spy would do at a place.
@@ -878,6 +889,16 @@ func _carry() -> void:
 			_target = {"cell": cell, "plot": plot}
 			view.towns.ghost = {"player": player, "kind": _held_kind, "cell": cell, "fits": _why == "", "turn": plot.get("turn", 0.0)}
 		view.towns.dirty = true
+	elif armies and not book.find(_mouse).is_empty():
+		# In the book, a goblin can only become a commander.
+		var part := book.find(_mouse)
+		view.towns.held = {}
+		if armies.guild.exists() and part.has("raise"):
+			_target = part
+			_why = armies.guild.raise_refusal(player, _held_id)
+		elif armies.guild.exists() and part.has("army"):
+			_target = part
+			_why = armies.guild.appoint_refusal(player, part.army, _held_id)
 	elif cell != Vector2.INF:
 		view.towns.held = {"player": player, "id": _held_id, "cell": cell}
 		_target = _place_at(_mouse)
@@ -935,7 +956,14 @@ func _drop() -> void:
 				tell(why)
 	elif _held_id >= 0:
 		var why := _why
-		if why == "" and _target:
+		if why == "" and (_target.has("raise") or _target.has("army")):
+			var who: String = towns.villager(player, _held_id).who.name
+			why = armies.guild.raise(player, _held_id) if _target.has("raise") else armies.guild.appoint(player, _target.army, _held_id)
+			if why == "":
+				tell("%s commands the %s now." % [who, _army_name(armies.armies(player)[-1].id if _target.has("raise") else _target.army).to_lower()])
+				_let_go()
+				return
+		elif why == "" and _target:
 			var order := _target.duplicate()
 			var cell := view.cell_under(_mouse)
 			if cell != Vector2.INF:
@@ -1105,7 +1133,7 @@ func _draw() -> void:
 	_draw_chart()
 	_draw_switch()
 	_draw_shelf()
-	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), _held)
+	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), {"goblin": _held_id} if _held_id >= 0 else _held)
 	_draw_note()
 	_draw_watch()
 	if _mouse != Vector2.INF:
@@ -1454,12 +1482,12 @@ func advice() -> String:
 			return "Turn the book to Makes and choose a tool for everybody."
 	if armies and armies.guild.exists() and armies.guild.hall(player).is_empty() and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("muster", false)):
 		return "The others are raising armies. Set down a Guild Hall."
-	if armies and not armies.guild.hall(player).is_empty() and armies.armies(player).all(func(a): return a.chief.is_empty()):
-		return "Click the Guild Hall and pick a commander for your first army."
+	if armies and armies.guild.exists() and not armies.guild.hall(player).is_empty() and armies.armies(player).all(func(a): return a.chief.is_empty()):
+		return "Click the Guild Hall and pick a commander. That makes your first army."
 	if armies and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("train", false)):
 		return "Gangs need somewhere to train. Set down a Clubbing Ground."
-	if armies and not armies._house(player, "train").is_empty() and armies.armies(player).all(func(a): return a.cards.is_empty()):
-		return "Take a unit card from the book and drop it on a slot of your first army."
+	if armies and not armies._house(player, "train").is_empty() and not armies.armies(player).is_empty() and armies.armies(player).all(func(a): return a.cards.is_empty()):
+		return "Take a unit card from the book and drop it on a slot of your army."
 	if armies and towns.clock > float(armies.rules.attack_after) and armies.armies(player).any(func(a): return armies.is_home(player, a) and armies.fit(a).size() >= 3 and armies.strength(a) > 0.9):
 		return "Pick up an army by its flag and drop it on a crystal, a camp or another town."
 	if armies and armies.spies.exists() and towns.clock > float(armies.spies.rules.after) and not armies._house(player, "train").is_empty() and armies.spies.spy(player).is_empty():
@@ -1551,8 +1579,10 @@ func _draw_tag() -> void:
 		_draw_flow()
 		return
 	elif _over.get("book", {}).has("chief"):
-		var chief: Dictionary = armies.army(player, _over.book.army).chief
+		var chief: Dictionary = armies.army(player, _over.book.army).get("chief", {})
 		text = "Pick a commander" if chief.is_empty() else "%s leads them. Click for the Guild Hall" % chief.name
+	elif _over.get("book", {}).has("raise"):
+		text = "A goblin of yours becomes its commander and takes no slot. Click, or drop one here" if armies.guild.hall(player) else "Set down a Guild Hall first. Commanders are picked there"
 	elif _over.has("war"):
 		text = "Go and watch. Your chief is in charge"
 	elif _over.has("switch"):
@@ -1587,6 +1617,10 @@ func _draw_tag() -> void:
 
 
 func _order_text(target: Dictionary) -> String:
+	if target.has("raise"):
+		return "Command a new army"
+	if target.has("army"):
+		return "Command the %s" % _army_name(target.army).to_lower()
 	if target.has("node"):
 		return "Gather " + towns.node(target.node).get("id", "")
 	if target.has("id"):

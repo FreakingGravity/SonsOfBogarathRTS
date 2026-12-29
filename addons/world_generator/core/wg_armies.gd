@@ -10,6 +10,10 @@ extends RefCounted
 ##
 ## Battles of nations that run themselves are worked out here. If a player takes part, battle_due is sent and
 ## the game shows the battle (see WGBattle), then calls settle(). Time should stand still until then.
+##
+## A nation begins without any army. Each commander picked with WGGuild.raise() makes one, up to most_armies(). The commander
+## is no card and takes no slot. An army is gone once it has neither a commander nor a gang. With tables that have no
+## commanders, every nation has all its armies from the start.
 
 ## what is "trained" (id is the army), "learned", "home", "stuck", "lost" (a gang is gone) or "left" (an army
 ## has set out against somebody).
@@ -69,7 +73,7 @@ func _init(with: WGTowns = null, tables: WGTables = null, crystals: WGBogarite =
 	_world = with._world
 	for t in with.towns:
 		if not t.has("war"):
-			_equip(t, int(rules.get("armies", 0)))
+			_equip(t, int(rules.get("armies", 0)) if tables == null or tables.commander.is_empty() else 0)
 		for a: Dictionary in t.war.armies:
 			a.busy = -1
 	spies = WGSpies.new(self, tables)
@@ -82,7 +86,7 @@ func _equip(t: Dictionary, many: int) -> void:
 		_add_army(t)
 
 
-## Gives a nation that has just come into being its armies, empty.
+## Gives a nation that has just come into being so many armies, empty.
 func settle_in(t: Dictionary, many: int) -> void:
 	_equip(t, many)
 	spies.settle_in(t)
@@ -113,13 +117,18 @@ func use(world: WGWorld) -> void:
 			spies._set_out(t, t.war.spy)
 
 
-func _add_army(t: Dictionary) -> void:
-	var a := {"id": t.war.next, "chief": {}, "cards": [], "at": Vector2.ZERO, "was": Vector2.ZERO, "path": PackedVector2Array(), "yaw": 0.0, "gone": 0.0,
+## Every army keeps its number n, from 0, for as long as it is there. It gives the army its name and its side of the hearth.
+func _add_army(t: Dictionary, chief := {}) -> Dictionary:
+	var n := 0
+	while t.war.armies.any(func(o): return o.get("n", -1) == n):
+		n += 1
+	var a := {"id": t.war.next, "n": n, "chief": chief, "cards": [], "at": Vector2.ZERO, "was": Vector2.ZERO, "path": PackedVector2Array(), "yaw": 0.0, "gone": 0.0,
 		"job": {"do": "home"}, "busy": -1, "runs": false, "wait": 0.0, "known": false}
 	t.war.next += 1
 	t.war.armies.append(a)
 	a.at = _rally(t, a)
 	a.was = a.at
+	return a
 
 
 # --- Looking things up ---------------------------------------------------------------------
@@ -146,6 +155,11 @@ func gained(player: int, what: String) -> int:
 
 func knows(player: int, idea: String) -> bool:
 	return towns.towns[player].war.ideas.get(idea, 0.0) >= 1.0
+
+
+## How many armies a nation can have at once.
+func most_armies(player: int) -> int:
+	return (1 if towns.is_rebel(player) else int(rules.armies)) + gained(player, "armies")
 
 
 func slots(player: int) -> int:
@@ -275,6 +289,7 @@ func move_card(player: int, id: int, card: int, to: int) -> String:
 		return "No slot left in that army."
 	a.cards.erase(c)
 	b.cards.append(c)
+	guild.tidy(towns.towns[player])
 	return ""
 
 
@@ -289,6 +304,7 @@ func dismiss(player: int, id: int, card: int) -> String:
 	a.cards.erase(c)
 	var t := towns.towns[player]
 	towns._add_villager(t, t.folk.size(), c.get("who", {}))
+	guild.tidy(t)
 	return ""
 
 
@@ -340,7 +356,7 @@ func study(player: int, id: String) -> String:
 ## Where an army stands at home: around the hearth, each on its own side.
 func _rally(t: Dictionary, a: Dictionary) -> Vector2:
 	var home: Vector2 = towns.hearth(t.player).at
-	var i: int = t.war.armies.find(a)
+	var i: int = a.get("n", 0)
 	for k in 12:
 		var spot := home + Vector2.from_angle(0.9 + i * 1.5 + k * 0.5) * (74.0 + k * 3.0) / _world.cell_meters()
 		if towns._stands(t.home, spot):
@@ -361,7 +377,7 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 	if target.get("home", false):
 		return ""
 	if fit(a).is_empty():
-		return "This army has nobody in it."
+		return "This army has no gangs."
 	if guild.exists() and a.chief.is_empty():
 		return "Nobody leads this army."
 	if strength(a) < 0.2:
@@ -528,7 +544,7 @@ func _train(t: Dictionary) -> void:
 		war.ideas[war.study] = minf(war.ideas[war.study] + WGTowns.STEP * towns.boon(t.player, "study") / float(idea(war.study).seconds), 1.0)
 		if war.ideas[war.study] >= 1.0:
 			war.study = ""
-			if war.armies.size() < int(rules.armies) + gained(t.player, "armies"):
+			if not guild.exists() and war.armies.size() < most_armies(t.player):
 				_add_army(t)
 			happened.emit(t.player, "learned", 0)
 
@@ -770,6 +786,8 @@ func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 	if result.winner >= 0:
 		_share_out(war, result.winner, report)
 	battle_over.emit(report)
+	for s: Dictionary in war.sides:
+		guild.tidy(towns.towns[s.player])
 	return report
 
 
@@ -839,10 +857,12 @@ func _think(t: Dictionary) -> void:
 	if _house(p, "train").is_empty():
 		return
 	var plan: Array = plans[p % plans.size()].gangs
+	var full := true
 	for a: Dictionary in t.war.armies:
 		if not is_home(p, a):
 			continue
 		if guild.exists() and a.chief.is_empty() and not guild.pick(p, a.id):
+			full = false
 			break
 		var next := _next_card(p, a, plan)
 		if next != "":
@@ -850,7 +870,10 @@ func _think(t: Dictionary) -> void:
 			if soldiers < t.folk.size() / 2 and cost.keys().all(func(good): return t.goods[good] >= float(cost[good]) * 1.7) and recruit(p, a.id, next) == "":
 				return
 			# The first army comes before the second.
+			full = false
 			break
+	if full and guild.exists() and soldiers < t.folk.size() / 2:
+		guild.raise(p, guild.best(p))
 	if towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)) or t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
 		return
 	for a: Dictionary in t.war.armies:

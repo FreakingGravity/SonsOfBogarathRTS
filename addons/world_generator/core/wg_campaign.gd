@@ -165,13 +165,14 @@ func _land() -> void:
 		card.id = t.war.next
 		t.war.next += 1
 		card.left = 1.0
+		if a.is_empty() and t.war.armies.size() < armies.most_armies(one.player):
+			# They come as an army, with one of the commanders if there is any.
+			a = [armies._add_army(t, t.war.bench.pop_front() if not t.war.bench.is_empty() else {})]
 		if a.is_empty():
 			mine.card = -1
 			continue
 		a[0].cards.append(card)
 		mine.card = card.id
-		if a[0].chief.is_empty() and not t.war.bench.is_empty():
-			a[0].chief = t.war.bench.pop_front()
 	aboard.clear()
 
 
