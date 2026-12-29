@@ -6,7 +6,7 @@ extends RefCounted
 
 const PAGES: PackedStringArray = ["Units", "Ideas", "Finds"]
 const NAMES: PackedStringArray = ["First army", "Second army", "Third army", "Fourth army", "Fifth army", "Sixth army"]
-const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a"}
+const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a", "spy": "#5d5872"}
 const WIDE := 262.0
 
 var armies: WGArmies
@@ -14,7 +14,8 @@ var campaign: WGCampaign
 var player := 0
 var page := 0
 var art: WGUnitArt
-## What was drawn where: { box, what }. what holds "page", "unit", "idea", "army", "item", or "army" and "card".
+## What was drawn where: { box, what }. what holds "page", "unit", "idea", "army", "item", "novice" (the card of a
+## spy), "spy" (its slot), or "army" and "card".
 var spots: Array[Dictionary] = []
 var _box := Rect2()
 
@@ -43,10 +44,19 @@ static func state(armies_of: WGArmies, who: int, a: Dictionary) -> String:
 		return "Nobody in it"
 	if not a.path.is_empty():
 		return {"home": "On the way home", "stand": "On the march", "hold": "Off to a crystal", "storm": "Off to nation %d" % (a.job.get("player", 0) + 1),
-			"rob": "Off to rob nation %d" % (a.job.get("player", 0) + 1), "hunt": "Hunting nation %d" % (a.job.get("player", 0) + 1)}[a.job.do]
+			"rob": "Off to rob nation %d" % (a.job.get("player", 0) + 1), "hunt": "Hunting nation %d" % (a.job.get("player", 0) + 1), "catch": "After a spy"}[a.job.do]
 	if a.job.do == "home":
 		return "At home" if armies_of.strength(a) > 0.98 or armies_of.fit(a).is_empty() else "At home, resting"
 	return "Holds a crystal" if a.job.do == "hold" else "Stands guard"
+
+
+func has_spies() -> bool:
+	return armies != null and armies.spies.exists()
+
+
+## The card of the spy, drawn like that of a unit.
+func spy_kind() -> Dictionary:
+	return {"id": "spy", "act": "spy", "slots": 1, "folk": 1}.merged(armies.spies.rules)
 
 
 func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
@@ -57,8 +67,10 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	var mine := armies.armies(player)
 	var room := hud.size.y - 176.0
 	var units: Array = armies.kinds.values().filter(func(k): return k.get("taught", true))
+	if has_spies():
+		units.append(spy_kind())
 	var rows := ceili(units.size() / 4.0)
-	var high := mine.size() * 82.0 + 34.0 + maxf(rows * 88.0, armies.ideas.size() * 33.0) + 8.0
+	var high := mine.size() * 82.0 + (62.0 if has_spies() else 0.0) + 34.0 + maxf(rows * 88.0, armies.ideas.size() * 33.0) + 8.0
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
@@ -68,6 +80,9 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	for i in mine.size():
 		_paint_army(hud, mine[i], NAMES[mini(i, NAMES.size() - 1)], Vector2(_box.position.x + 8.0 * k, y), k, over, held)
 		y += 82.0 * k
+	if has_spies():
+		_paint_spy(hud, Rect2(_box.position.x + 8.0 * k, y, (WIDE - 16.0) * k, 58.0 * k), k, over, held)
+		y += 62.0 * k
 	for i in PAGES.size():
 		var tab := Rect2(_box.position.x + (8.0 + i * 82.0) * k, y + 4.0 * k, 76.0 * k, 26.0 * k)
 		hud.draw_rect(tab.grow(2), WGDeckHud.INK)
@@ -120,6 +135,66 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 	while x < most * each - 1.0:
 		_empty(hud, Rect2(at + Vector2(x, 22.0) * k, Vector2(each - 4.0, 54.0) * k), k)
 		x += each
+
+
+## What a spy is up to.
+static func spy_state(s: Dictionary) -> String:
+	if s.is_empty():
+		return "Nobody in it"
+	if s.done < 1.0:
+		return "In training"
+	var them: int = s.job.get("player", -1) + 1
+	match s.phase:
+		"go": return "Off to steal from nation %d" % them if s.job.do == "steal" else "On the way"
+		"take": return "Looks around in nation %d" % them
+		"watch": return "Watches nation %d" % them if them > 0 else "Watches"
+		"back": return "Carries something home" if WGSpies.carries(s) else "On the way home"
+	return "At home"
+
+
+## The slot of the spy, beside the armies.
+func _paint_spy(hud: WGTownHud, row: Rect2, k: float, over: Dictionary, held: Dictionary) -> void:
+	var s := armies.spies.spy(player)
+	if over.has("spy") and held.has("novice"):
+		hud.draw_rect(row.grow(2.0 * k), Color("#e6cf8a"))
+	hud.draw_rect(Rect2(row.position, Vector2(row.size.x, maxf(1.5 * k, 1.0))), Color(WGDeckHud.INK, 0.35))
+	var box := Rect2(row.position + Vector2(0, 5.0) * k, Vector2(48.0, 50.0) * k)
+	if s.is_empty() or held.has("spy"):
+		_empty(hud, box, k)
+	else:
+		if over.has("spy") and held.is_empty():
+			box.position.y -= 3.0 * k
+		small(hud, spy_kind(), box, {"done": s.done, "left": 1.0})
+		if WGSpies.carries(s):
+			_star(hud, box.position + Vector2(box.size.x - 8, 7), 8.0)
+	hud._line(row.position + Vector2(58.0, 22.0) * k, "Spy", int(18 * k))
+	var seen: bool = not s.get("seen", {}).is_empty()
+	hud._line(row.position + Vector2(58.0, 42.0) * k, "Noticed by nation %d!" % (s.seen.keys()[0] + 1) if seen else spy_state(s), int(16 * k), Color("#b03018") if seen else WGDeckHud.RULE)
+	spots.append({"box": row, "what": {"spy": true}})
+
+
+## What the spy sees where it stands, as lines, or nothing.
+func report() -> PackedStringArray:
+	var out: PackedStringArray = []
+	var s := armies.spies.spy(player)
+	var them: int = s.job.get("player", -1) if s else -1
+	if them < 0 or not armies.spies.watches(player, them):
+		return out
+	var t := armies.towns.towns[them]
+	out.append("%d goblins, %d food, %d wood, %d stone" % [armies.towns.people(them), int(t.goods.food), int(t.goods.wood), int(t.goods.stone)])
+	for i in t.war.armies.size():
+		var a: Dictionary = t.war.armies[i]
+		if a.cards.is_empty():
+			continue
+		out.append("%s: %s. %s" % [NAMES[mini(i, NAMES.size() - 1)], ", ".join(a.cards.map(func(c): return armies.kinds[c.kind].name)), state(armies, them, a).replace("nation %d" % (player + 1), "you")])
+	if t.war.study != "":
+		out.append("They think about %s" % armies.idea(t.war.study).name)
+	var some: Array = campaign.items_of(them) if campaign else []
+	out.append("They have %s" % ", ".join(some.map(func(o): return campaign.items[o.id].name)) if some else "Nothing rare here, only sacks")
+	var other := armies.spies.spy(them)
+	if not other.is_empty():
+		out.append("Their spy is %s" % ("at home" if other.phase == "home" else "out"))
+	return out
 
 
 ## A gang with a rare item wears a star.
@@ -200,12 +275,12 @@ func small(canvas: CanvasItem, kind: Dictionary, box: Rect2, c := {}, tint := Co
 
 
 func _paint_unit(hud: WGTownHud, kind: Dictionary, box: Rect2, k: float, over: Dictionary) -> void:
-	var up: bool = over.get("unit", "") == kind.id
+	var up: bool = over.get("unit", "") == kind.id or (over.has("novice") and kind.id == "spy")
 	if up:
 		box.position.y -= 3.0 * k
 	var short: bool = armies.lacks(player, kind.cost) != "" or armies._house(player, "train").is_empty()
 	small(hud, kind, box, {}, Color(0.66, 0.63, 0.60) if short else Color.WHITE)
-	spots.append({"box": Rect2(box.position, box.size + Vector2(0, 20.0 * k)), "what": {"unit": kind.id}})
+	spots.append({"box": Rect2(box.position, box.size + Vector2(0, 20.0 * k)), "what": {"novice": true} if kind.id == "spy" else {"unit": kind.id}})
 	# The price, one small number for each good.
 	var x := box.position.x
 	var goods: Array = Array(WGTowns.GOODS).filter(func(g): return kind.cost.get(g, 0) > 0)
@@ -243,6 +318,16 @@ func _paint_idea(hud: WGTownHud, i: Dictionary, box: Rect2, k: float, over: Dict
 	spots.append({"box": box, "what": {"idea": i.id}})
 
 
+func _paint_report(hud: WGTownHud, lines: PackedStringArray) -> void:
+	var p := TextParagraph.new()
+	p.width = 300.0
+	p.add_string("\n".join(lines), WGDeckHud.text_font(), 18)
+	var box := Rect2(Vector2(_box.position.x - 346.0, clampf(hud._mouse.y - 60.0, 12.0, hud.size.y - p.get_size().y - 60.0)).floor(), Vector2(320.0, p.get_size().y + 46.0))
+	hud._sheet(box)
+	hud.draw_string(WGDeckHud.title_font(), box.position + Vector2(10, 25), "Nation %d, from behind a bush" % (armies.spies.spy(player).job.player + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 19, WGDeckHud.INK)
+	p.draw(hud.get_canvas_item(), box.position + Vector2(10, 34), WGDeckHud.RULE)
+
+
 ## The whole card of what the hand is over, beside the book.
 func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	if not held.is_empty():
@@ -251,6 +336,13 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	var kind := {}
 	if over.has("unit"):
 		kind = armies.kinds[over.unit]
+	elif over.has("spy"):
+		var lines := report()
+		if not lines.is_empty():
+			_paint_report(hud, lines)
+			return
+	if over.has("novice") or (over.has("spy") and not armies.spies.spy(player).is_empty()):
+		kind = spy_kind()
 	elif over.has("card"):
 		var one := armies._card(armies.army(player, over.army), over.card)
 		if one:

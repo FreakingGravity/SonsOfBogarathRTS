@@ -17,6 +17,7 @@ func paint(kinds: Dictionary, near: Mesh) -> void:
 	for id: String in kinds:
 		if not kinds[id].has("animal"):
 			_order.append(id)
+	_order.append("spy")
 	own_world_3d = true
 	size = Vector2i(CELL.x * _order.size(), CELL.y)
 	var look := ShaderMaterial.new()
@@ -25,7 +26,7 @@ func paint(kinds: Dictionary, near: Mesh) -> void:
 	var wide := 1.3 * CELL.x / CELL.y
 	for i in _order.size():
 		var id := _order[i]
-		var many := 1 if id == "chief" else 3
+		var many := 1 if id in ["chief", "spy"] else 3
 		for k in many:
 			var spot := Vector3((i - (_order.size() - 1) * 0.5) * wide + (k - (many - 1) * 0.5) * 0.52, 0, -0.42 * (k % 2) - 0.1)
 			var turn := PI + 0.35 + (k - 1) * 0.25

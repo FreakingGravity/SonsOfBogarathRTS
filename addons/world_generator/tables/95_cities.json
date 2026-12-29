@@ -9,11 +9,11 @@
 	},
 	"habits": [
 		{"id": "crowd", "name": "Ring Town", "text": "Everybody wants to live next to the fire. Nobody wants to live next to each other.", "bodies": ["two_legged"], "cards": ["cousins"]},
-		{"id": "herd", "name": "Farmstead Town", "text": "Wide roads, wide barns, wide neighbours.", "bodies": ["four_legged"], "cards": ["too_much_porridge"]},
-		{"id": "roost", "name": "Tower Town", "text": "The stairs are for guests.", "bodies": ["winged"], "cards": ["wings_of_the_belfry", "stolen_goosewings"]},
-		{"id": "coil", "name": "Spiral Town", "text": "One street. You will get there.", "bodies": ["serpent"], "cards": ["the_long_way"]},
+		{"id": "herd", "name": "Farmstead Town", "text": "Wide roads, wide barns, wide neighbours.", "sense": "nose", "bodies": ["four_legged"], "cards": ["too_much_porridge"]},
+		{"id": "roost", "name": "Tower Town", "text": "The stairs are for guests.", "sense": "eyes", "bodies": ["winged"], "cards": ["wings_of_the_belfry", "stolen_goosewings"]},
+		{"id": "coil", "name": "Spiral Town", "text": "One street. You will get there.", "sense": "nose", "bodies": ["serpent"], "cards": ["the_long_way"]},
 		{"id": "canal", "name": "Canal Town", "text": "The front door is wet. That is how you know it is the front.", "bodies": ["swimmer"], "cards": ["tidal_feet"]},
-		{"id": "web", "name": "Web Town", "text": "Everything is connected. Mind the string.", "bodies": ["many_legged"], "cards": ["more_legs"]},
-		{"id": "burrow", "name": "Burrow Town", "text": "Lovely view of the inside of a hill.", "bodies": ["cellar_mole"], "cards": ["miners_hands", "not_at_home"]}
+		{"id": "web", "name": "Web Town", "text": "Everything is connected. Mind the string.", "sense": "web", "bodies": ["many_legged"], "cards": ["more_legs"]},
+		{"id": "burrow", "name": "Burrow Town", "text": "Lovely view of the inside of a hill.", "sense": "steps", "bodies": ["cellar_mole"], "cards": ["miners_hands", "not_at_home"]}
 	]
 }

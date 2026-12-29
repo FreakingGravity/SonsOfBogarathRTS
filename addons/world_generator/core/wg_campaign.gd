@@ -45,7 +45,7 @@ var seed_value := 0
 var wins: Array = []
 ## Islands behind us: { island, seed, age, winner (-1 for a draw), how, ending, seconds }.
 var past: Array[Dictionary] = []
-## Rare items with an owner: { id, player, card (of a gang, or -1), island, story }.
+## Rare items with an owner, or -1 while a spy has one: { id, player, card (of a gang, or -1), island, story }.
 var owned: Array[Dictionary] = []
 ## Gangs on the boat: { player, card }.
 var aboard: Array[Dictionary] = []
@@ -104,10 +104,12 @@ func open(with: WGArmies, config: WGConfig) -> void:
 		if items[id].for == "gang":
 			armies.perks[id] = items[id].gives
 	armies.age = age().get("battle", {})
+	armies.spies.owned = owned
 	towns.age = clampi(island - 1, 0, maxi(ages.size() - 1, 0))
 	_refresh()
 	towns.happened.connect(_on_town)
 	armies.battle_over.connect(_on_battle)
+	armies.spies.told.connect(_on_spy)
 
 
 ## Everybody gets off the boat.
@@ -364,6 +366,17 @@ func _on_battle(report: Dictionary) -> void:
 	_refresh()
 
 
+## A spy has taken a rare item, brought one home, or lost it again.
+func _on_spy(player: int, what: String, them: int, item: String, _at: Vector2) -> void:
+	var one := _record(item)
+	if one.is_empty():
+		return
+	_refresh()
+	if what == "home":
+		one.story = "Borrowed from nation %d on island %d. They were asleep." % [them + 1, island]
+		awarded.emit(one, "stolen")
+
+
 func _take_ember(player: int, them: int) -> void:
 	var s := stands[them]
 	if is_cold(them):
@@ -541,6 +554,7 @@ func _end(winner: int, how: String) -> void:
 func sail() -> void:
 	if over.is_empty() or not final.is_empty():
 		return
+	armies.spies.bring_in()
 	_refresh()
 	aboard.clear()
 	for one in owned:

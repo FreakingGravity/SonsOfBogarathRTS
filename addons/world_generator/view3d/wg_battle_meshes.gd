@@ -25,6 +25,7 @@ static func gear(kind: String) -> Array:
 		"mob": _kitchen(m, h)
 		"sledges": return _loaded_sledge()
 		"chief": _hat(m, h)
+		"spy": _blanket(m, h)
 		_: return WGTownMeshes.club()
 	return WGTownMeshes._join([], m)
 
@@ -78,6 +79,26 @@ static func _leaves(m: WGPropMeshes, h: Dictionary) -> void:
 	m.leaf(_on(h, 0.1, 1.3, -0.3), Vector3(0.1, 1.0, 0.25), 0.24, 0.05, LEAF.lightened(0.15))
 	m.limb(HAND, HAND + Vector3(0.0, 0.10, -0.05), 0.035, WGTownMeshes.HIDE_DARK, 5)
 	m.cone(HAND + Vector3(0.0, 0.09, -0.05), 0.045, 0.0, 0.30, WGTownMeshes.BONE, 5)
+
+
+## A blanket over the head, somebody else's moustache and a sack that is still empty.
+static func _blanket(m: WGPropMeshes, h: Dictionary) -> void:
+	var dusk := Color("#5d5872")
+	m.blob(_on(h, 0, 0.42, -0.34), Vector3(1.30, 1.06, 1.18) * h.r, dusk, 0.07, 11, 7)
+	m.cone(Vector3(0, 0.10, 0.05), 0.31, 0.17, 0.42, dusk.darkened(0.12), 11, 0.05)
+	for i in 9:
+		var way := WGTownMeshes._way(i, 9, 0.2)
+		m.blob(Vector3(way.x * 0.30, 0.11, 0.05 + way.z * 0.30), Vector3(0.075, 0.05, 0.075), dusk.darkened(0.2 if i % 2 else 0.05), 0.15, 6, 4)
+	# The tip of the hood gave up a while ago.
+	m.limb(_on(h, 0.1, 1.25, -0.5), _on(h, 0.55, 1.35, -1.15), 0.055, dusk, 7)
+	m.blob(_on(h, 0.62, 1.22, -1.3), Vector3.ONE * 0.05, dusk.lightened(0.12), 0.1, 6, 4)
+	m.quad(_on(h, -0.75, 0.95, 0.42), _on(h, -0.35, 1.12, 0.40), _on(h, -0.30, 0.82, 0.62), _on(h, -0.72, 0.66, 0.60), Color("#a27044"), h.face)
+	for side: float in [-1.0, 1.0]:
+		var from := _on(h, side * 0.10, -0.42, 1.02)
+		m.limb(from, _on(h, side * 0.62, -0.46, 0.92), 0.030, WGTownMeshes.HOLE, 6)
+		m.limb(_on(h, side * 0.62, -0.46, 0.92), _on(h, side * 0.86, -0.18, 0.78), 0.020, WGTownMeshes.HOLE, 5)
+	m.blob(Vector3(-0.25, 0.26, 0.10), Vector3(0.13, 0.17, 0.14), WGTownMeshes.HIDE, 0.12, 9, 6)
+	m.limb(Vector3(-0.25, 0.40, 0.10), Vector3(-0.20, 0.50, 0.03), 0.035, WGTownMeshes.HIDE_DARK, 6)
 
 
 ## Two bones, war paint and hair that has given up.

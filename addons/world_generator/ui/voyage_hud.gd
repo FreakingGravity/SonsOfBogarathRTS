@@ -440,12 +440,12 @@ func _draw_items() -> void:
 		var item: Dictionary = campaign.items[one.id]
 		WGPaper.sign(self, one.id, Color(str(item.color)), at)
 		draw_rect(Rect2(at.position + Vector2(-2, 46), Vector2(75, 12)), INK)
-		draw_rect(Rect2(at.position + Vector2(0, 46), Vector2(71, 10)), _color(one.player))
+		draw_rect(Rect2(at.position + Vector2(0, 46), Vector2(71, 10)), _color(one.player) if one.player >= 0 else WGDeckHud.PAPER)
 		_items.append({"box": at.grow_individual(3, 3, 3, 14), "item": one})
 	for s in _items:
 		if s.box.has_point(_mouse) and not _held:
 			var item: Dictionary = campaign.items[s.item.id]
-			WGPaper.card(self, {"name": item.name, "text": item.text, "rule": item.rule + " " + s.item.story, "color": item.color, "label": _name(s.item.player), "corner": "For a gang" if item.for == "gang" else "For the town"},
+			WGPaper.card(self, {"name": item.name, "text": item.text, "rule": item.rule + " " + s.item.story, "color": item.color, "label": _name(s.item.player) if s.item.player >= 0 else "Stolen, on the way", "corner": "For a gang" if item.for == "gang" else "For the town"},
 				Rect2(clampf(s.box.position.x - 250.0, 60.0, 900.0), 350, 234, 342), func(b: Rect2): WGPaper.sign(self, item.id, Color(str(item.color)), b))
 			break
 

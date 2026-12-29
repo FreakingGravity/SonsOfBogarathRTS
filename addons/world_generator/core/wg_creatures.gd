@@ -21,6 +21,8 @@ const PULL_LIMITS := Vector2(0.6, 1.6)
 const MINDS: PackedStringArray = ["graze", "shy", "guard", "roam", "hunt", "hide"]
 const HOMES: PackedStringArray = ["land", "sea", "cave", "flooded"]
 const MOVES: PackedStringArray = ["land", "sea", "air"]
+## From this much "sight" on, a creature sees what nobody else can.
+const TRUE_SIGHT := 1.4
 const TRAITS: PackedStringArray = ["speed", "strength", "toughness", "sight", "stealth", "healing"]
 const PATTERNS: PackedStringArray = ["plain", "stripes", "bands", "spots", "patches", "saddle", "scales", "cracks"]
 ## Three in four resource markers have animals.
@@ -181,6 +183,11 @@ func habits(list: Array) -> PackedStringArray:
 			body = _own_choice(player)
 		out.append(WGCity.habit_of(body, n.cards, list, animals.get(body, {}).get("body", "")))
 	return out
+
+
+## The nations whose creature sees so well that nothing stays hidden from it.
+func sharp() -> Array:
+	return range(nations.size()).filter(func(p): return creature(p).get("traits", {}).get("sight", 1.0) >= TRUE_SIGHT)
 
 
 ## Pulls a part of a creature to a size against 1, such as "neck" to 1.4. It looks different, no more.

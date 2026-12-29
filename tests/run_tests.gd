@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "cities", "city_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "cities", "city_screen", "spies", "spy_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2921,5 +2921,285 @@ func city_screen() -> void:
 	for i in 5:
 		await process_frame
 	ok(ui._campaign.island == 2 and ui._creatures.nations[0].body == "winged" and ui._towns.habit(0) == "roost" and ui._towns.age == 1, "the creature and its way of building come along to the next island")
+	ui.queue_free()
+	await process_frame
+
+
+## Spies: training, taking one thing, being noticed, being caught, and nations that send their own.
+func spies() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and not tables.spy.is_empty(), "the rules for spies are fine")
+	var c := _campaign()
+	var t := c.towns
+	var a := c.armies
+	var sp := a.spies
+	var land: Array = t.towns.filter(func(n): return n.home == "land").map(func(n): return n.player)
+	var me: int = land[0]
+	var them: int = -1
+	for q in land.slice(1):
+		if them < 0 and not t.route(me, t.hearth(me).at, t.hearth(q).at).is_empty():
+			them = q
+	ok(them >= 0, "there is somebody to steal from")
+	for n in t.towns:
+		n.auto = false
+		n.war.rest = 100000.0
+	# Nobody has a sense for spies to begin with.
+	t.sharp = []
+	t.habit_ids = PackedStringArray(range(t.towns.size()).map(func(_p): return "crowd"))
+	sp._snow.clear()
+	var heard := []
+	sp.told.connect(func(who, what, other, item, _at): heard.append([who, what, other, item]))
+	ok(sp.train(me) != "", "a spy needs a Clubbing Ground")
+	_rich(t, a, me)
+	_rich(t, a, them)
+	var folk := t.people(me)
+	var used: Array = a.armies(me).map(func(x): return a.slots_used(x))
+	ok(sp.train(me) == "" and t.people(me) == folk and a.armies(me).map(func(x): return a.slots_used(x)) == used, "a goblin becomes a spy and takes no slot of an army")
+	ok(sp.train(me) != "" and sp.order(me, {"steal": them}) != "", "there is only one, and it has to be trained first")
+	a.pass_time(40.0)
+	var s := sp.spy(me)
+	ok(sp.fit(me) and [me, "trained", -1, ""] in heard, "training ends")
+	ok(sp.order_refusal(me, {"steal": me}) != "", "nobody steals from home")
+	var sea: Array = t.towns.filter(func(n): return n.home == "sea")
+	if not sea.is_empty():
+		ok(sp.order_refusal(me, {"steal": sea[0].player}) != "", "a spy from land can't breathe down there")
+
+	# One rare item, unseen all the way.
+	c.owned.append({"id": "honest_axe", "player": them, "card": -1, "island": 1, "story": ""})
+	c.owned.append({"id": "itchy_map", "player": them, "card": -1, "island": 1, "story": ""})
+	c._refresh()
+	var gone := func(until: Callable, most: float) -> bool:
+		var left := most
+		while left > 0.0 and not until.call():
+			a.pass_time(0.2)
+			left -= 0.2
+		return until.call()
+	ok(sp.order(me, {"steal": them}) == "" and s.phase == "go", "it sets out")
+	ok(gone.call(func(): return s.phase == "take", 900.0) and not sp.seen_by(them, me), "it stands in the middle of their town and nobody sees it")
+	ok(sp.watches(me, them), "and tells home what it sees there")
+	ok(gone.call(func(): return sp.carries(s), 60.0) and c.items_of(them).size() == 1 and c.items_of(me).is_empty(), "it takes one thing, and nobody has that thing until it is home")
+	ok(heard.any(func(h): return h[0] == them and h[1] == "gone"), "the owner misses it")
+	ok(sp.order(me, {"steal": them}) != "", "its hands are full")
+	var saved: Dictionary = bytes_to_var(var_to_bytes(t.to_dict()))
+	ok(gone.call(func(): return s.phase == "home", 900.0) and c.items_of(me).size() == 1 and c.items_of(them).size() == 1, "at home the item belongs to the thief")
+	var boon: String = c.items_of(me)[0].id
+	ok(t.boon(me, c.items[boon].gives.keys()[0]) > 1.0, "and works for the town of the thief")
+	var twin := WGTowns.from_dict(saved, t._world, tables)
+	var b := WGArmies.new(twin, tables)
+	ok(b.spies.carries(b.spies.spy(me)), "a spy with its hands full is saved")
+
+	# No rare items: one sack.
+	c.owned.clear()
+	c._refresh()
+	sp.order(me, {"steal": them})
+	gone.call(func(): return s.phase == "take", 900.0)
+	var had: float = 0.0
+	for good in WGTowns.GOODS:
+		t.towns[them].goods[good] = 0.0
+	t.towns[them].goods.wood = 90.0
+	ok(gone.call(func(): return sp.carries(s), 60.0) and s.load == {"wood": float(tables.spy.sack)} and t.towns[them].goods.wood < 60.0, "without anything rare it takes one sack")
+	had = t.towns[me].goods.wood
+	gone.call(func(): return s.phase == "home", 900.0)
+	ok(t.towns[me].goods.wood >= had + float(tables.spy.sack), "which counts at home")
+
+	# What gives it away.
+	var home: Vector2 = t.hearth(them).at
+	var spot := t._beside(t.towns[them], {"at": home, "radius": 90.0}, 2)
+	ok(sp.noticed(them, me, spot, true) == "", "a town of plain goblins notices nothing")
+	t.habit_ids[them] = "web"
+	var clock := t.clock
+	var shook := 0
+	for i in 400:
+		t.clock = clock + i
+		shook += int(sp.noticed(them, me, spot, true) == "web")
+		ok(sp.noticed(them, me, spot, false) == "", "webs don't shake under somebody who stands") if i % 100 == 0 else null
+	ok(shook > 50 and shook < 200, "webs shake under somebody who walks (%d of 400)" % shook)
+	t.habit_ids[them] = "herd"
+	var smelled := 0
+	var saw := 0
+	for i in 400:
+		t.clock = clock + i * 7.0
+		smelled += int(sp.noticed(them, me, spot, false) == "nose")
+	ok(smelled > 60 and smelled < 220, "noses depend on the wind (%d of 400)" % smelled)
+	t.habit_ids[them] = "crowd"
+	t.sharp = [them]
+	for i in 400:
+		t.clock = clock + i * 1.0
+		saw += int(sp.noticed(them, me, spot, false) == "eyes")
+	ok(saw > 40 and saw < 200, "true sight blinks (%d of 400)" % saw)
+	t.clock = clock
+	t.sharp = []
+	t.towns[them].war.ideas.third_eye = 1.0
+	ok("eyes" in sp.senses(them), "true sight can be thought of")
+	t.towns[them].war.ideas.erase("third_eye")
+	for i in t._world.biomes.size():
+		sp._snow[i] = true
+	ok(sp.noticed(them, me, spot, true) == "snow" and sp.noticed(them, me, spot, false) == "", "snow shows tracks")
+	sp._snow.clear()
+	var beasts: Dictionary = a.armies(them)[0]
+	beasts.cards.append({"id": 901, "kind": "tuskers", "done": 1.0, "left": 1.0, "kills": 0, "won": 0})
+	ok(sp.noticed(them, me, beasts.at, false) == "beasts", "beasts smell it")
+	beasts.cards.clear()
+	t.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	ok(sp.train(them) == "", "the others train a spy too")
+	sp.spy(them).done = 1.0
+	var met := 0
+	for i in 40:
+		t.clock = clock + i
+		met += int(sp.noticed(them, me, sp.spy(them).at, false) == "spy")
+	t.clock = clock
+	ok(met > 5 and met < 20, "a spy at home notices another one, when it is awake")
+	t.towns[them].war.spy = {}
+
+	# Noticed spies can't take anything, and an army nearby catches them. No battle comes of it.
+	var due := []
+	a.battle_due.connect(func(war): due.append(war))
+	c.owned.append({"id": "honest_axe", "player": them, "card": -1, "island": 1, "story": ""})
+	sp.order(me, {"steal": them})
+	gone.call(func(): return s.phase == "take", 900.0)
+	s.wait = 3.0
+	for i in 40:
+		s.seen[them] = 5.0
+		a.pass_time(0.2)
+	ok(s.phase == "take" and not sp.carries(s) and is_equal_approx(s.wait, 3.0), "nobody takes anything while somebody looks")
+	s.seen.clear()
+	ok(gone.call(func(): return sp.carries(s), 20.0), "once they look away it goes on")
+	var guards: Dictionary = a.armies(them)[1]
+	guards.cards.append({"id": 902, "kind": "clubs", "done": 1.0, "left": 1.0, "kills": 0, "won": 0})
+	ok(a.order(them, guards.id, {"spy": me}) != "", "nobody can chase what nobody sees")
+	guards.at = s.at
+	guards.was = s.at
+	a.pass_time(0.4)
+	ok(not sp.spy(me).is_empty(), "an army next to it walks right past")
+	s.seen[them] = 60.0
+	guards.at = t.hearth(them).at + Vector2(1, 0)
+	guards.was = guards.at
+	s.at = t._beside(t.towns[them], {"at": home, "radius": 300.0}, 4)
+	s.was = s.at
+	s.path = PackedVector2Array()
+	s.phase = "watch"
+	s.job = {"do": "watch", "cell": s.at, "player": them}
+	ok(a.order(them, guards.id, {"spy": me}) == "", "now an army can be sent after it")
+	ok(gone.call(func(): return s.phase == "back", 30.0), "it runs from the army")
+	s.path = PackedVector2Array()
+	s.phase = "watch"
+	s.seen[them] = 60.0
+	guards.at = s.at
+	a.pass_time(0.4)
+	ok(sp.spy(me).is_empty() and due.is_empty(), "an army that gets hold of it catches it without a battle")
+	ok(c.items_of(them).size() == 1 and c.items_of(them)[0].player == them, "what it had goes back")
+	ok(heard.any(func(h): return h[1] == "caught" and h[0] == me) and heard.any(func(h): return h[1] == "got" and h[0] == them), "both sides hear about it")
+	a.pass_time(120.0)
+	ok(a.is_home(them, guards), "the army goes home again")
+	ok(sp.train(me) == "", "the slot is free for the next one")
+
+	# An island ends while a spy carries something.
+	s = sp.spy(me)
+	s.done = 1.0
+	s.item = "honest_axe"
+	s.of = them
+	c.owned[0].player = -1
+	sp.bring_in()
+	ok(c.items_of(me).size() == 1 and not sp.carries(s), "what is on the way comes along on the boat")
+
+	# A save without spies, and everybody on their own at two speeds.
+	var old := t.to_dict()
+	for n: Dictionary in old.towns:
+		n.war.erase("spy")
+		n.war.erase("spy_rest")
+	var again := WGArmies.new(WGTowns.from_dict(old, t._world, tables), tables)
+	again.pass_time(10.0)
+	ok(again.spies.spy(me).is_empty(), "older saves get an empty slot")
+	var ends := []
+	var did := {}
+	for step: float in [1.0, 2.5]:
+		var free := WGTowns.new(t._world, tables)
+		free.towns[0].auto = true
+		free.habit_ids = PackedStringArray(["web", "herd", "roost", "coil", "burrow", "crowd", "canal", "web"].slice(0, free.towns.size()))
+		var x := WGArmies.new(free, tables)
+		x.spies.told.connect(func(_who, what, _other, _item, _at): did[what] = did.get(what, 0) + 1)
+		while free.clock < 2099.9:
+			x.pass_time(step)
+		ends.append(free.to_dict().towns.hash())
+	print("  spies: ", did)
+	ok(ends[0] == ends[1], "spies do the same at any speed")
+	ok(did.has("stole") and did.has("home") and did.has("spotted"), "nations send spies and notice them")
+
+
+func spy_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var a: WGArmies = ui._armies
+	var hud: WGTownHud = ui._town_hud
+	_rich(t, a, 0)
+	var o: Control = ui._space.overlay
+	var move := func(at: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = at
+		o.gui_input.emit(e)
+	var press := func(at: Vector2, down: bool) -> void:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = at
+		o.gui_input.emit(e)
+	for i in 5:
+		await process_frame
+	var spot := func(key: String) -> Vector2: return hud.book.spots.filter(func(s): return s.what.has(key))[0].box.get_center()
+	move.call(spot.call("novice"))
+	press.call(spot.call("novice"), true)
+	await process_frame
+	move.call(spot.call("spy"))
+	await process_frame
+	press.call(spot.call("spy"), false)
+	var s := a.spies.spy(0)
+	ok(not s.is_empty() and a.armies(0).all(func(x): return x.cards.is_empty()), "the card of a spy goes into its own slot")
+	s.done = 1.0
+	var foe: int = t.towns.filter(func(n): return n.player != 0 and n.home == t.towns[0].home and a.spies.order_refusal(0, {"steal": n.player}) == "")[0].player
+	ui._space.look_at_cell(t.hearth(foe).at, 500.0, true)
+	for i in 20:
+		await process_frame
+	move.call(spot.call("spy"))
+	press.call(spot.call("spy"), true)
+	var there := hud._on_screen(ui._space.terrain.to_world(t.hearth(foe).at, true))
+	move.call(there)
+	await process_frame
+	ok(hud._held.has("spy") and hud._target.get("steal", -1) == foe and hud._why == "", "held over another town, it would steal there")
+	press.call(there, false)
+	ok(s.phase == "go" and s.job.player == foe, "dropped there, it sets out")
+	# It stands in their town. Its own nation sees it, theirs does not.
+	s.at = t._beside(t.towns[foe], {"at": t.hearth(foe).at, "radius": 60.0}, 2)
+	s.was = s.at
+	s.path = PackedVector2Array()
+	s.phase = "watch"
+	var shown := func(who: int) -> bool:
+		ui._space.towns.eyes = who
+		ui._space.towns.dirty = true
+		ui._space.wake()
+		for i in 4:
+			await process_frame
+		return ui._space.towns.seen_spies.any(func(x): return x.player == 0)
+	ok(await shown.call(0), "a player sees the own spy")
+	ok(not await shown.call(foe), "the others don't")
+	s.seen[foe] = 5.0
+	ok(await shown.call(foe), "until they notice it")
+	await shown.call(0)
+	move.call(spot.call("spy"))
+	await process_frame
+	ok(hud.book.report().size() >= 2, "the slot tells what the spy sees")
+	root.size = small
 	ui.queue_free()
 	await process_frame

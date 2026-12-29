@@ -234,6 +234,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	editor.base.towns = {}
 	_space.towns.colors = PLAYER_COLORS
 	_towns.habit_ids = _creatures.habits(tables.habits)
+	_towns.sharp = _creatures.sharp()
 	_space.towns.world = w
 	_space.towns.towns = _towns
 	_clear_ground()
@@ -1072,6 +1073,7 @@ func _build_ui() -> void:
 		_space.herds.show_world(world)
 		var before := _towns.habit_ids
 		_towns.habit_ids = _creatures.habits(WGTables.load_default().habits)
+		_towns.sharp = _creatures.sharp()
 		if _towns.habit_ids != before:
 			_town_hud.show_models()
 		_space.towns.dirty = true

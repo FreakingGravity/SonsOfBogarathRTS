@@ -18,7 +18,7 @@ const GONE := 4200.0
 const FINE := 40
 const COARSE := 20
 const FIRE := Color("#ff9a3c")
-const GEAR: PackedStringArray = ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "chief"]
+const GEAR: PackedStringArray = ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "chief", "spy"]
 ## Height of an army's banner up close, in metres.
 const BANNER := 34.0
 
@@ -54,6 +54,10 @@ var armies: WGArmies:
 		dirty = true
 ## The armies on show, for picking: { player, id, at, tall }.
 var seen_armies: Array[Dictionary] = []
+## The nation that is looking. Spies of others are only drawn while it has noticed them.
+var eyes := 0
+## The spies on show, for picking: { player, at, tall }.
+var seen_spies: Array[Dictionary] = []
 
 var _look := ShaderMaterial.new()
 var _skin := ShaderMaterial.new()
@@ -512,6 +516,7 @@ func _put_villagers(eye: Vector3) -> void:
 	for kind in GEAR:
 		rows["gear_" + kind] = PackedFloat32Array()
 	_put_armies(rows, eye)
+	_put_spies(rows, eye)
 	for t in towns.towns:
 		var home := _ground(t.buildings[0].at)
 		var away := eye.distance_to(home)
@@ -622,6 +627,38 @@ func _put_armies(rows: Dictionary, eye: Vector3) -> void:
 					band[13] = color.g
 					band[14] = color.b
 					rows.band.append_array(band)
+
+
+## The spies under their blankets, as far as anybody can see them.
+func _put_spies(rows: Dictionary, eye: Vector3) -> void:
+	seen_spies.clear()
+	if armies == null or not armies.exists() or not armies.spies.exists():
+		return
+	for t in towns.towns:
+		var s := armies.spies.spy(t.player)
+		if s.get("done", 0.0) < 1.0 or not armies.spies.seen_by(eyes, t.player):
+			continue
+		var lifted: bool = held.get("spy", -1) == t.player
+		var at := _ground(armies.spies.place_of(s))
+		at.y = terrain.surface_height(Vector2(at.x, at.z), true)
+		var far := eye.distance_to(at)
+		if far > GONE:
+			continue
+		var walks: bool = s.was != s.at
+		moving = moving or running
+		var size := VILLAGER * clampf(pow(far / 600.0, 0.9), 1.0, 2.4) * 1.05
+		if lifted:
+			at.y += 9.0
+		var yaw: float = s.yaw + (0.0 if walks else sin(clock * 0.9) * 0.7)
+		var c := cos(yaw) * size
+		var n := sin(yaw) * size
+		var hidden: bool = s.seen.is_empty() and s.phase != "home"
+		var tone := Color(0.72, 0.78, 1.0) if hidden else Color.WHITE
+		var row := PackedFloat32Array([c, 0.0, n, at.x, 0.0, size, 0.0, at.y, -n, 0.0, c, at.z, tone.r, tone.g, tone.b, 1.0,
+			fposmod(s.gone / (size * 0.62), 64.0) if walks else 0.0, 0.5 if walks else 0.0, 0.0, WGHash.unit(t.player, 99)])
+		rows["near" if far < CLOSE else "far"].append_array(row)
+		rows.gear_spy.append_array(row)
+		seen_spies.append({"player": t.player, "at": at, "tall": size * 0.8})
 
 
 func _ground(cell: Vector2) -> Vector3:

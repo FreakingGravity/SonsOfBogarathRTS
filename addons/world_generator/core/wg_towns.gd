@@ -46,6 +46,8 @@ var clock := 0.0
 var city := {}
 var habits := {}
 var habit_ids: PackedStringArray = []
+## Nations whose creature has true sight. See WGSpies.
+var sharp: Array = []
 ## The number of the age, from 0. Only the looks of the towns follow from it.
 var age := 0
 
@@ -186,12 +188,12 @@ func beds(player: int) -> int:
 	return _sum(player, "beds")
 
 
-## Everybody who eats and sleeps here: villagers, and one goblin for every gang in the armies. See WGArmies.
+## Everybody who eats and sleeps here: villagers, one goblin for every gang in the armies, and the spy. See WGArmies.
 func people(player: int) -> int:
 	var out: int = towns[player].folk.size()
 	for a: Dictionary in towns[player].get("war", {}).get("armies", []):
 		out += a.cards.size()
-	return out
+	return out + int(not towns[player].get("war", {}).get("spy", {}).is_empty())
 
 
 func _sum(player: int, key: String) -> int:

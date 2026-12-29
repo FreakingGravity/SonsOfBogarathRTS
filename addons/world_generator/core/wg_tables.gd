@@ -39,6 +39,7 @@ var battle_cards: Array[Dictionary] = []
 var battle_lines := {}
 ## Armies on the map and what the Thinking Rock finds out. See WGArmies.
 var army := {}
+var spy := {}
 var ideas: Array[Dictionary] = []
 ## Rounds, ages, how islands end, and rare items. See WGCampaign and 90_campaign.json.
 var campaign := {}
@@ -88,7 +89,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["campaign", campaign]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["campaign", campaign]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -382,6 +383,8 @@ func _check_city() -> void:
 			errors.append("%s: id must be one of %s" % [title, ", ".join(WGCity.HABITS)])
 		if str(h.get("name", "")) == "":
 			errors.append(title + " needs a name")
+		if h.has("sense") and not WGSpies.MARKS.has(h.sense):
+			errors.append("%s: sense must be one of %s" % [title, ", ".join(WGSpies.MARKS.keys())])
 		for pair in [["bodies", bodies + animals], ["cards", creature_cards]]:
 			for id in h.get(pair[0], []):
 				if not pair[1].any(func(e): return e.id == id):
@@ -446,7 +449,18 @@ func _check_battles() -> void:
 		errors.append("battle_lines must be lists of sentences")
 
 
+func _check_spy() -> void:
+	if spy.is_empty():
+		return
+	for key in ["seconds", "pace", "take_seconds", "patience", "seen_seconds", "catch", "eye_every", "web_every", "spy_every", "wind_seconds"]:
+		_check_number(spy, key, "Spy", 0.1)
+	for key in ["after", "rest_seconds", "sack", "bolt", "eye_open", "web_open", "spy_open", "eye_reach", "nose_reach", "web_reach", "snow_reach", "beast_reach", "spy_reach"]:
+		_check_number(spy, key, "Spy", 0.0)
+	_check_goods(spy.get("cost"), "Spy")
+
+
 func _check_armies() -> void:
+	_check_spy()
 	for key in ["armies", "slots", "keep_folk", "pace", "heal_seconds", "rest_seconds"]:
 		_check_number(army, key, "Army", 0.1)
 	for key in ["attack_after", "town_share", "town_most", "ambush_least", "ambush_most", "hill_power", "field_food"]:
@@ -460,8 +474,8 @@ func _check_armies() -> void:
 			errors.append(title + " needs a name")
 		_check_goods(i.get("cost"), title)
 		_check_number(i, "seconds", title, 1.0)
-		if not i.get("gives") is Dictionary or not i.gives.keys().all(func(k): return k in ["slots", "armies", "talk"]):
-			errors.append(title + ": gives must hold slots, armies or talk")
+		if not i.get("gives") is Dictionary or not i.gives.keys().all(func(k): return k in ["slots", "armies", "talk", "eyes"]):
+			errors.append(title + ": gives must hold slots, armies, talk or eyes")
 		if i.get("needs", "") != "" and not before.has(i.needs):
 			errors.append("%s: needs an idea that comes before it" % title)
 		before[i.id] = true

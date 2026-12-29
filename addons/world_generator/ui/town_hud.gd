@@ -50,7 +50,8 @@ var campaign: WGCampaign
 var _chart := Rect2()
 ## The card book at the side of the screen.
 var book := WGWarBook.new()
-## Something from the book or an army in the hand: { unit }, { army, card }, { army } or { idea }.
+## Something from the book or an army in the hand: { unit }, { army, card }, { army }, { idea },
+## { novice } (the card of a spy) or { spy }.
 var _held := {}
 var _checked := Vector2.INF
 
@@ -81,6 +82,7 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 		campaign.awarded.connect(_on_awarded)
 	if armies:
 		armies.happened.connect(_on_war)
+		armies.spies.told.connect(_on_spy)
 	_says.clear()
 	_over = {}
 	_alarms.clear()
@@ -107,6 +109,7 @@ func show_hand(on: bool) -> void:
 	visible = on
 	_let_go()
 	book.player = player
+	view.towns.eyes = player
 	if on and armies and book.art == null:
 		book.art = WGUnitArt.new()
 		add_child(book.art)
@@ -194,6 +197,34 @@ func _on_war(who: int, what: String, id: int) -> void:
 		"home": tell("%s is back home." % _army_name(id))
 
 
+func _on_spy(who: int, what: String, them: int, item: String, at: Vector2) -> void:
+	if who != player:
+		return
+	var nation := "nation %d" % (them + 1)
+	var thing: String = campaign.items[item].name if campaign and campaign.items.has(item) else item
+	var how: String = WGSpies.MARKS.get(item, "")
+	match what:
+		"trained": tell("Your spy is ready. Take it from its slot and drop it on somebody else's town.")
+		"taking": tell("Your spy looks around in the town of %s." % nation)
+		"stole": tell("Your spy has %s. Now it only has to get home." % thing)
+		"home":
+			if campaign == null or not campaign.items.has(item):
+				tell("Your spy came home with %s." % thing)
+		"empty": tell("Your spy came home with nothing.")
+		"watching": tell("Your spy has found a good bush. Point at its slot to see what it sees." if them >= 0 else "Your spy has found a good bush.")
+		"noticed":
+			tell("%s has noticed your spy. Given away by %s." % [nation.capitalize(), how])
+			_alarm(at, true)
+		"caught": announce("%s caught your spy. It lives there now." % nation.capitalize())
+		"spotted":
+			tell("Somebody is sneaking around! The spy of %s, given away by %s." % [nation, how])
+			_alarm(at, true)
+		"gone":
+			announce("%s is gone. Nobody saw anything." % thing)
+			_alarm(at, true)
+		"got": announce("Your army caught the spy of %s.%s" % [nation, " %s is back." % thing if item != "" else ""])
+
+
 func _on_news(who: int, them: int, what: String) -> void:
 	var nation := "Nation %d" % (who + 1)
 	match what:
@@ -218,7 +249,7 @@ func _on_awarded(one: Dictionary, how: String) -> void:
 	var title: String = campaign.items[one.id].name
 	if one.player == player:
 		announce("%s is yours! %s" % [title, one.story])
-	elif how != "taken":
+	elif not how in ["taken", "stolen"]:
 		announce("Nation %d has found %s." % [one.player + 1, title])
 
 
@@ -285,6 +316,11 @@ func _find(at: Vector2) -> Dictionary:
 	var part := book.find(at)
 	if part:
 		return {"book": part}
+	for s in view.towns.seen_spies:
+		var foot := _on_screen(s.at)
+		var top := _on_screen(s.at + Vector3(0, s.tall, 0))
+		if foot != Vector2.INF and top != Vector2.INF and at.distance_to((foot + top) * 0.5) < maxf(foot.distance_to(top) * 0.62, 14.0):
+			return {"spy": s.player}
 	for a in view.towns.seen_armies:
 		var pole := _on_screen(a.at)
 		var tip := _on_screen(a.at + Vector3(0, a.tall, 0))
@@ -363,6 +399,16 @@ func _grab(at: Vector2) -> void:
 				tell(why)
 			else:
 				_held = on.book.duplicate()
+		elif on.book.has("novice"):
+			var why := armies.lacks(player, armies.spies.rules.cost)
+			if armies._house(player, "train").is_empty():
+				why = "That takes a Clubbing Ground."
+			if why != "":
+				tell(why)
+			else:
+				_held = {"novice": true}
+		elif on.book.has("spy"):
+			_grab_spy()
 		elif on.book.has("army"):
 			_grab_army(on.book)
 		elif on.book.has("item"):
@@ -370,6 +416,11 @@ func _grab(at: Vector2) -> void:
 				_held = {"item": on.book.item}
 			else:
 				tell("That is for the whole town. It works already.")
+	elif on.has("spy"):
+		if on.spy != player:
+			tell("That is the spy of nation %d. Send an army." % (on.spy + 1))
+		else:
+			_grab_spy()
 	elif on.has("army"):
 		if on.player != player:
 			tell("That army belongs to nation %d." % (on.player + 1))
@@ -396,6 +447,16 @@ func _grab(at: Vector2) -> void:
 		_carry()
 
 
+func _grab_spy() -> void:
+	var s := armies.spies.spy(player)
+	if s.is_empty():
+		tell("No spy yet. Drop the card of a spy on this slot.")
+	elif s.done < 1.0:
+		tell("Still in training.")
+	else:
+		_held = {"spy": player}
+
+
 func _grab_army(what: Dictionary) -> void:
 	var a := armies.army(player, what.army)
 	if what.has("card"):
@@ -418,6 +479,16 @@ func _carry_held(cell: Vector2) -> void:
 		if part.has("army"):
 			_target = part
 			_why = armies.recruit_refusal(player, part.army, _held.unit)
+	elif _held.has("novice"):
+		if part.has("spy"):
+			_target = part
+			_why = armies.spies.train_refusal(player)
+	elif _held.has("spy"):
+		if part.is_empty() and cell != Vector2.INF:
+			view.towns.held = {"player": player, "spy": player, "cell": cell}
+			_target = _spy_target(cell)
+			if not _target.has("leave"):
+				_why = armies.spies.order_refusal(player, _target)
 	elif _held.has("item"):
 		if part.has("card"):
 			_target = part
@@ -436,8 +507,22 @@ func _carry_held(cell: Vector2) -> void:
 		_why = armies.order_refusal(player, _held.army, _target)
 
 
+## What the spy would do at a place.
+func _spy_target(cell: Vector2) -> Dictionary:
+	var on := _place_at(_mouse)
+	if on.has("id"):
+		if on.player != player:
+			return {"steal": on.player}
+		return {"leave": true} if armies.spies.spy(player).phase == "home" else {"home": true}
+	return {"cell": cell}
+
+
 ## What an army would do at a place.
 func _army_target(cell: Vector2) -> Dictionary:
+	for s in view.towns.seen_spies:
+		var middle := _on_screen(s.at + Vector3(0, s.tall * 0.5, 0))
+		if s.player != player and middle != Vector2.INF and middle.distance_to(_mouse) < 30.0:
+			return {"spy": s.player}
 	for a in view.towns.seen_armies:
 		var tip := _on_screen(a.at + Vector3(0, a.tall * 0.7, 0))
 		if a.player != player and tip != Vector2.INF and tip.distance_to(_mouse) < 30.0:
@@ -465,6 +550,10 @@ func _drop_held() -> void:
 		tell(why)
 	elif _held.has("unit"):
 		why = armies.recruit(player, _target.army, _held.unit)
+	elif _held.has("novice"):
+		why = armies.spies.train(player)
+	elif _held.has("spy"):
+		why = armies.spies.dismiss(player) if _target.has("leave") else armies.spies.order(player, _target)
 	elif _held.has("item"):
 		why = campaign.give(player, _held.item, _target.card)
 	elif _held.has("card"):
@@ -480,6 +569,19 @@ func _drop_held() -> void:
 func _held_text() -> String:
 	if _held.has("unit"):
 		return "Train them for %s" % _army_name(_target.army).to_lower() if _target else "Drop it on a slot"
+	if _held.has("novice"):
+		return "Train a spy" if _target else "Drop it on the slot of the spy"
+	if _held.has("spy"):
+		if _target.is_empty():
+			return ""
+		if _target.has("leave"):
+			return "Back to work in the town"
+		if _target.has("home"):
+			return "Come home"
+		if _target.has("steal"):
+			return "Steal one thing from nation %d" % (_target.steal + 1)
+		var land := towns.owner_at(_target.cell)
+		return "Watch nation %d from here" % (land + 1) if land >= 0 and land != player else "Hide here"
 	if _held.has("item"):
 		return "Give it to them" if _target else "Drop it on a gang"
 	if _held.has("card"):
@@ -494,6 +596,8 @@ func _held_text() -> String:
 		return "Hold this crystal"
 	if _target.has("camp"):
 		return "Rob the sledges of nation %d" % (_target.player + 1)
+	if _target.has("spy"):
+		return "Catch this spy of nation %d" % (_target.spy + 1)
 	if _target.has("army"):
 		return "Hunt this army of nation %d" % (_target.player + 1)
 	if _target.has("town"):
@@ -667,6 +771,7 @@ func _draw() -> void:
 		_draw_saying(s)
 	for a in _alarms:
 		_draw_alarm(a)
+	_draw_spies()
 	_draw_stock()
 	_draw_chart()
 	_draw_shelf()
@@ -850,6 +955,27 @@ func _draw_saying(s: Dictionary) -> void:
 		return
 
 
+## An eye over every spy on show: shut while nobody has noticed it, wide open once somebody has.
+func _draw_spies() -> void:
+	for s in view.towns.seen_spies:
+		var one := armies.spies.spy(s.player)
+		if one.is_empty() or one.phase == "home":
+			continue
+		var p := _on_screen(s.at + Vector3(0, s.tall * 1.6, 0))
+		if p == Vector2.INF:
+			continue
+		var open: bool = not one.seen.is_empty()
+		draw_circle(p, 13.0, INK)
+		draw_circle(p, 11.0, Color("#b03018") if open else PAPER)
+		if open:
+			draw_circle(p, 6.0, PAPER)
+			draw_circle(p, 3.0, INK)
+		else:
+			draw_arc(p - Vector2(0, 3), 6.0, 0.35, PI - 0.35, 9, INK, 2.0)
+			for x: float in [-4.0, 0.0, 4.0]:
+				draw_line(p + Vector2(x, 2.5 - absf(x) * 0.3), p + Vector2(x * 1.4, 6.0 - absf(x) * 0.4), INK, 1.5)
+
+
 ## Where the mark of an alarm is: over the place, or at the edge of the view on the way there.
 func _alarm_spot(a: Dictionary) -> Vector2:
 	var room := Rect2(Vector2(30, 160), size - Vector2(60, 330)).abs()
@@ -895,6 +1021,8 @@ func advice() -> String:
 		return "Take a unit card from the book and drop it on a slot of your first army."
 	if armies and towns.clock > float(armies.rules.attack_after) and armies.armies(player).any(func(a): return armies.is_home(player, a) and armies.fit(a).size() >= 3 and armies.strength(a) > 0.9):
 		return "Pick up an army by its flag and drop it on a crystal, a camp or another town."
+	if armies and armies.spies.exists() and towns.clock > float(armies.spies.rules.after) and not armies._house(player, "train").is_empty() and armies.spies.spy(player).is_empty():
+		return "The slot under your armies is for a spy. Drop its card there."
 	if towns.people(player) >= towns.beds(player):
 		return "Every bed is taken. More huts bring more goblins."
 	return ""
@@ -929,9 +1057,14 @@ func _draw_tag() -> void:
 		text = "Go and look"
 	elif _over.has("chart"):
 		text = "The sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "The boat is waiting"
+	elif _over.has("spy"):
+		var s := armies.spies.spy(_over.spy)
+		text = "Your spy. %s%s" % [WGWarBook.spy_state(s), ". Noticed, given away by " + WGSpies.MARKS.get(s.how, "") if not s.seen.is_empty() else ""] if _over.spy == player else "The spy of nation %d, given away by %s" % [_over.spy + 1, WGSpies.MARKS.get(s.get("how", ""), "luck")]
 	elif _over.has("army"):
 		var a := armies.army(_over.player, _over.army)
 		text = ("%s. %s" % [_army_name(a.id), WGWarBook.state(armies, player, a)] if _over.player == player else "Army of nation %d" % (_over.player + 1)) + ", %d gangs" % armies.fit(a).size()
+		if _over.player != player and armies.spies.exists() and armies.spies.watches(player, _over.player):
+			text += ". " + WGWarBook.state(armies, _over.player, a).replace("nation %d" % (player + 1), "you")
 	elif _over.has("villager"):
 		text = describe(_over.player, _over.villager)
 	elif _over.has("id"):
@@ -1005,11 +1138,13 @@ func describe_building(who: int, id: int) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")
 		if kind != "":
 			book.small(self, armies.kinds[kind], Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
+	elif _held.has("novice") or _held.has("spy"):
+		book.small(self, book.spy_kind(), Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
 	elif _held.has("item"):
 		book.trinket(self, campaign.items[_held.item], Rect2(_mouse + Vector2(-40, -30), Vector2(80, 50)))
 	elif _held.has("army"):

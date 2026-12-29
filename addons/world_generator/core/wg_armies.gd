@@ -41,6 +41,8 @@ var perks := {}
 var age := {}
 ## Whom a nation that runs itself should go for first, as a target of order(), by player.
 var grudges := {}
+## The spy of every nation, who is no part of any army.
+var spies: WGSpies
 ## Battles that nobody has settled yet.
 var wars: Array[Dictionary] = []
 
@@ -70,6 +72,7 @@ func _init(with: WGTowns = null, tables: WGTables = null, crystals: WGBogarite =
 				_add_army(t)
 		for a: Dictionary in t.war.armies:
 			a.busy = -1
+	spies = WGSpies.new(self, tables)
 
 
 func _notification(what: int) -> void:
@@ -87,10 +90,13 @@ func exists() -> bool:
 ## Call this after the world changed. Armies look for a new way.
 func use(world: WGWorld) -> void:
 	_world = world
+	spies.use(world)
 	for t in towns.towns:
 		for a: Dictionary in t.war.armies:
 			if not a.path.is_empty():
 				_set_out(t, a)
+		if not t.war.spy.is_empty() and not t.war.spy.path.is_empty():
+			spies._set_out(t, t.war.spy)
 
 
 func _add_army(t: Dictionary) -> void:
@@ -115,7 +121,7 @@ func army(player: int, id: int) -> Dictionary:
 	return {}
 
 
-## The sum of what everything a nation has found out gives of one kind: "slots", "armies" or "talk".
+## The sum of what everything a nation has found out gives of one kind: "slots", "armies", "talk" or "eyes".
 func gained(player: int, what: String) -> int:
 	var out := 0
 	for i in ideas:
@@ -344,6 +350,8 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 		return "They live here."
 	if them >= 0 and towns.towns[them].home != t.home:
 		return "They live where this army can't breathe."
+	if target.has("spy") and not spies.spy(target.spy).get("seen", {}).has(player):
+		return "Nobody can see anybody there."
 	var goal := _goal(t, a, _job(target))
 	if goal == Vector2.INF or not towns._stands(t.home, goal):
 		return "Nobody can stand there."
@@ -351,7 +359,8 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 
 
 ## Sends an army somewhere. target is { home: true }, { cell }, { crystal: id }, { player, town: true }, { player,
-## camp: building } to rob the sledges on their way, or { player, army }. Returns why not, or "".
+## camp: building } to rob the sledges on their way, { player, army }, or { spy: player } to catch a spy that this
+## nation has noticed. Returns why not, or "".
 func order(player: int, id: int, target: Dictionary) -> String:
 	var why := order_refusal(player, id, target)
 	if why != "":
@@ -370,6 +379,8 @@ static func _job(target: Dictionary) -> Dictionary:
 		return {"do": "hold", "crystal": target.crystal}
 	if target.has("camp"):
 		return {"do": "rob", "player": target.player, "id": target.camp}
+	if target.has("spy"):
+		return {"do": "catch", "spy": target.spy}
 	if target.has("army"):
 		return {"do": "hunt", "player": target.player, "id": target.army}
 	if target.has("town"):
@@ -393,6 +404,10 @@ func _goal(t: Dictionary, a: Dictionary, job: Dictionary) -> Vector2:
 		"hunt":
 			var o := army(job.player, job.id)
 			return o.at if o and not fit(o).is_empty() else Vector2.INF
+		"catch":
+			# Once nobody sees the spy any more, there is nobody to chase.
+			var s := spies.spy(job.spy)
+			return s.at if s.get("seen", {}).has(t.player) else Vector2.INF
 		"rob":
 			var b := towns.building(job.player, job.id)
 			return _half_way(job.player, b) if b else Vector2.INF
@@ -463,6 +478,7 @@ func _step() -> void:
 		t.war.rest = maxf(t.war.rest - WGTowns.STEP, 0.0)
 		if t.auto and fposmod(towns.clock + t.player * 0.4 + 2.0, THINK) < WGTowns.STEP:
 			_think(t)
+	spies.step()
 	_meet()
 	for w in wars.duplicate():
 		if w.has("due") and towns.clock >= w.due:
@@ -499,9 +515,9 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	a.was = a.at
 	if a.busy >= 0:
 		return
-	if a.job.do in ["hunt", "storm", "rob"]:
+	if a.job.do in ["hunt", "storm", "rob", "catch"]:
 		a.wait -= WGTowns.STEP
-		if a.wait <= 0.0 and (a.job.do == "hunt" or a.path.is_empty()):
+		if a.wait <= 0.0 and (a.job.do in ["hunt", "catch"] or a.path.is_empty()):
 			_set_out(t, a)
 	if a.path.is_empty():
 		return
