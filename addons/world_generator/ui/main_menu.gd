@@ -61,7 +61,7 @@ func open(has_save: bool) -> void:
 	buttons.cont.disabled = not has_save
 	buttons.cont.tooltip_text = "" if has_save else "No saved campaign yet"
 	visible = true
-	(buttons.cont if has_save else buttons.new).grab_focus()
+	(buttons.cont if has_save else buttons.new).grab_focus(true)
 
 
 func _scale_of() -> float:

@@ -60,6 +60,20 @@ static func slab(canvas: CanvasItem, box: Rect2) -> void:
 	canvas.draw_style_box(_box("panel", 1.0), box)
 
 
+## A small strip of the same stone, for a line or two of words.
+static func strip(canvas: CanvasItem, box: Rect2) -> void:
+	canvas.draw_rect(box.grow(4), Color(DARK, 0.9))
+	canvas.draw_rect(box.grow(2.5), RIM)
+	canvas.draw_rect(Rect2(box.position + Vector2(-2.5, box.size.y), Vector2(box.size.x + 5.0, 2.5)), RIM.darkened(0.35))
+	canvas.draw_texture_rect(texture("wall"), box, true)
+	canvas.draw_rect(Rect2(box.position, Vector2(box.size.x, 1)), Color(DARK, 0.7))
+
+
+## The bare wall behind a whole screen.
+static func wall(canvas: CanvasItem, box: Rect2, light := 1.0) -> void:
+	canvas.draw_texture_rect(texture("wall"), box, true, Color(light, light, light))
+
+
 ## A plate to press or to pick something up from. Lit when the hand is over it, dim when it is no use.
 static func plate(canvas: CanvasItem, box: Rect2, lit := false, dim := false) -> void:
 	canvas.draw_rect(box.grow(2), DARK)

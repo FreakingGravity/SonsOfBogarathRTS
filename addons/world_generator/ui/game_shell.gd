@@ -3,15 +3,14 @@ extends Control
 ## The game around the World tab: main menu, loading, pause menu, settings and saving. The World tab itself is
 ## what the game is played on. Its panel and toolbar are the dev tools, which F1 shows and hides.
 
-const SAVE := "user://campaign.bgw"
-## The campaign that was saved before a new one took its place.
-const SAVE_BEFORE := "user://campaign_before.bgw"
 const SETTINGS := "user://settings.cfg"
 const SAVE_EVERY := 180.0
 const SIZES: Array[Array] = [["Small", 512], ["Normal", 1024], ["Large", 2048]]
 
 enum At { MENU, LOADING, WORLD }
 
+## The saved campaign. The one from before a new game took its place is kept beside it, as <name>_before.
+var save_file := "user://campaign.bgw"
 var at := At.MENU
 var tool: Control
 var menu: WGMainMenu
@@ -59,12 +58,12 @@ func _ready() -> void:
 	_toast = Label.new()
 	_toast.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
 	_toast.grow_horizontal = GROW_DIRECTION_BOTH
-	_toast.position.y -= 150
+	_toast.position.y -= 205
 	_toast.add_theme_color_override("font_shadow_color", WGStone.DARK)
 	_toast.add_theme_font_size_override("font_size", 18)
 	_toast.modulate.a = 0.0
 	add_child(_toast)
-	menu.open(FileAccess.file_exists(SAVE))
+	menu.open(FileAccess.file_exists(save_file))
 	_apply_settings()
 
 
@@ -121,7 +120,7 @@ func continue_game() -> void:
 	campaign = true
 	_new_save = false
 	_wait("Finding the way back")
-	tool.open_from(SAVE)
+	tool.open_from(save_file)
 
 
 ## The world generator with everything it can do.
@@ -175,7 +174,7 @@ func to_menu() -> void:
 	at = At.MENU
 	campaign = false
 	_loading.visible = false
-	menu.open(FileAccess.file_exists(SAVE))
+	menu.open(FileAccess.file_exists(save_file))
 
 
 func quit_game() -> void:
@@ -189,13 +188,13 @@ func save_game() -> bool:
 	if not campaign or tool == null or _saving or not tool.can_save():
 		return false
 	_saving = true
-	var fresh := "user://campaign_saving.bgw"
+	var fresh := save_file.get_basename() + "_saving.bgw"
 	var err: Error = await tool.save_to(fresh)
 	if err == OK:
-		if _new_save and FileAccess.file_exists(SAVE):
-			DirAccess.rename_absolute(SAVE, SAVE_BEFORE)
+		if _new_save and FileAccess.file_exists(save_file):
+			DirAccess.rename_absolute(save_file, save_file.get_basename() + "_before.bgw")
 		_new_save = false
-		err = DirAccess.rename_absolute(fresh, SAVE)
+		err = DirAccess.rename_absolute(fresh, save_file)
 	_saving = false
 	_saved = 0.0
 	_tell("Saved" if err == OK else "Could not save: %s" % error_string(err))
@@ -378,7 +377,7 @@ func _tick(box: Control, title: String, on: bool, does: Callable) -> void:
 func _say_sheet(title: String, text: String) -> void:
 	var box := _open_sheet("say", title, _close_sheet)
 	_words(box, text, WGStone.TEXT)
-	_plate(box, "Back", _close_sheet).grab_focus()
+	_plate(box, "Back", _close_sheet).grab_focus(true)
 
 
 func _show_new_game() -> void:
@@ -413,19 +412,19 @@ func _show_new_game() -> void:
 		sea[0].max_value = v - 1.0)
 	sea.append(_slide(box, "Of those, underwater", 0, 5, 1, chosen.sea_player_count, whole, func(v: float): chosen.sea_player_count = int(v)))
 	_words(box, "You lead nation 1. A campaign goes over five islands, and whoever wins three first has won.")
-	if FileAccess.file_exists(SAVE):
+	if FileAccess.file_exists(save_file):
 		_words(box, "Continue will lead to the new campaign from its first save on. The old one is kept as campaign_before.bgw.", WGStone.AMBER)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 12)
 	box.add_child(foot)
 	_plate(foot, "Back", _close_sheet)
-	_plate(foot, "Begin", func(): start_game(chosen)).grab_focus()
+	_plate(foot, "Begin", func(): start_game(chosen)).grab_focus(true)
 
 
 func _show_pause() -> void:
 	get_tree().paused = true
 	var box := _open_sheet("pause", "Paused", _resume, 360.0)
-	_plate(box, "Resume", _resume).grab_focus()
+	_plate(box, "Resume", _resume).grab_focus(true)
 	if campaign:
 		_plate(box, "Save", save_game, not tool.can_save())
 	_plate(box, "Settings", _show_settings.bind(_show_pause))
@@ -465,7 +464,7 @@ func _show_settings(back: Callable) -> void:
 	var s := _slide(box, "Size of the interface", 0.7, 2.0, 0.05, settings.ui_size, func(v: float) -> String: return "%d%%" % roundi(v * 100.0), func(v: float): settings.ui_size = v)
 	s.drag_ended.connect(func(_changed: bool): _apply_settings())
 	_words(box, "Fewer art pixels look rougher and run faster.")
-	_plate(box, "Back", func(): _apply_settings(); done.call()).grab_focus()
+	_plate(box, "Back", func(): _apply_settings(); done.call()).grab_focus(true)
 
 
 func _apply_settings() -> void:

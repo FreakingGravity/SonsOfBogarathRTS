@@ -10,7 +10,11 @@ const PAPER_SHADE := WGDeckHud.PAPER_SHADE
 const INK := WGDeckHud.INK
 const RULE := WGDeckHud.RULE
 const WOOD := Color("#8a5c37")
-const TILE := Color("#dcc79c")
+## Lies behind the small models until they are cut out.
+const TILE := Color("#6b705c")
+const TEXT := WGStone.TEXT
+const AMBER := WGStone.AMBER
+const BAD := WGStone.BAD
 const SKIN := Color("#86a838")
 const SKIN_DARK := Color("#5c7f2a")
 ## Art pixels along one side of a model on the shelf.
@@ -38,6 +42,8 @@ var _says: Array[Dictionary] = []
 var _said := 0
 var _shelf: Array[Dictionary] = []
 var _models: SubViewport
+## The models of the shelf without their background, once they are drawn.
+var _cut: ImageTexture
 var _order: Array[String] = []
 var _note := ""
 var _note_left := 0.0
@@ -657,12 +663,48 @@ func _draw_models() -> void:
 	air.environment.background_mode = Environment.BG_COLOR
 	air.environment.background_color = TILE
 	_models.add_child(air)
+	_cut_out(_models)
+
+
+## Takes the background out of the drawn models, from the edges inward, so they can stand on stone.
+func _cut_out(from: SubViewport) -> void:
+	_cut = null
+	if DisplayServer.get_name() == "headless":
+		return
+	for i in 2:
+		await RenderingServer.frame_post_draw
+	if from != _models or not is_instance_valid(from):
+		return
+	var image := from.get_texture().get_image()
+	if image == null or image.is_empty():
+		return
+	image.convert(Image.FORMAT_RGBA8)
+	var ground := image.get_pixel(0, 0)
+	var wide := image.get_width()
+	var todo: Array[Vector2i] = []
+	for x in wide:
+		todo.append(Vector2i(x, 0))
+		todo.append(Vector2i(x, ART - 1))
+	for y in ART:
+		for x in range(0, wide, ART):
+			todo.append(Vector2i(x, y))
+	while not todo.is_empty():
+		var p: Vector2i = todo.pop_back()
+		if p.x < 0 or p.y < 0 or p.x >= wide or p.y >= ART:
+			continue
+		var c := image.get_pixelv(p)
+		if c.a < 0.5 or absf(c.r - ground.r) + absf(c.g - ground.g) + absf(c.b - ground.b) > 0.05:
+			continue
+		image.set_pixelv(p, Color.TRANSPARENT)
+		todo.append_array([p + Vector2i.LEFT, p + Vector2i.RIGHT, p + Vector2i.UP, p + Vector2i.DOWN])
+	_cut = ImageTexture.create_from_image(image)
+	queue_redraw()
 
 
 func _draw_model(id: String, box: Rect2, tint := Color.WHITE) -> void:
 	var i := _order.find(id)
 	if i >= 0 and _models:
-		draw_texture_rect_region(_models.get_texture(), box, Rect2(i * ART, 0, ART, ART), tint)
+		draw_texture_rect_region(_cut if _cut else _models.get_texture(), box, Rect2(i * ART, 0, ART, ART), tint)
 
 
 # --- Drawing -------------------------------------------------------------------------------
@@ -685,37 +727,45 @@ func _draw() -> void:
 		_draw_hand()
 
 
-func _line(at: Vector2, text: String, letters: int, color := INK, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+func _line(at: Vector2, text: String, letters: int, color := TEXT, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	WGStone.line(self, at, text, letters, color, wide, side)
+
+
+## Letters on the paper of a speech bubble.
+func _ink(at: Vector2, text: String, letters: int, color := INK, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	draw_string(WGDeckHud.text_font(), at, text, side, wide, letters, color)
 
 
 func _wide(text: String, letters: int) -> float:
+	return WGStone.width(text, letters)
+
+
+func _ink_wide(text: String, letters: int) -> float:
 	return WGDeckHud.text_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x
 
 
-func _sheet(box: Rect2, color := PAPER) -> void:
-	draw_rect(box.grow(3), INK)
-	draw_rect(box, color)
-	draw_rect(Rect2(box.position.x, box.end.y - 3, box.size.x, 3), color.darkened(0.12))
+func _sheet(box: Rect2) -> void:
+	if box.size.y > 50.0:
+		WGStone.slab(self, box.grow(4))
+	else:
+		WGStone.strip(self, box)
 
 
-## The goods at the hearth, on a paper nailed to the corner.
+## The goods at the hearth, on a slab in the corner.
 func _draw_stock() -> void:
 	var t := towns.towns[player]
 	var box := Rect2(14, 14, 270, 112)
 	_sheet(box)
-	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 4.0, INK)
-	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 2.5, Color("#cf9a3e"))
-	draw_string(WGDeckHud.title_font(), box.position + Vector2(12, 27), "%s, %s" % [towns.rank(player), str(campaign.age().name if campaign else towns.rules.get("age", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, INK)
+	WGStone.heading(self, box.position + Vector2(12, 27), "%s, %s" % [towns.rank(player), str(campaign.age().name if campaign else towns.rules.get("age", ""))], 22)
 	for i in 3:
 		var good := WGTowns.GOODS[i]
 		var at := box.position + Vector2(10 + i * 74, 36)
 		_draw_model(good, Rect2(at, Vector2(40, 40)))
-		_line(at + Vector2(40, 27), str(int(t.goods[good])), 20, RULE if good == "food" and t.hungry else INK)
+		_line(at + Vector2(40, 27), str(int(t.goods[good])), 20, BAD if good == "food" and t.hungry else TEXT)
 	var idle := towns.idle(player).size()
 	_line(box.position + Vector2(12, 98), "%d goblins, %d beds%s" % [towns.people(player), towns.beds(player), ", %d armed" % towns.fighters(player).size() if towns.fighters(player) else ""], 18)
 	if idle > 0:
-		_line(box.position + Vector2(0, 98), "%d idle" % idle, 18, RULE, box.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
+		_line(box.position + Vector2(0, 98), "%d idle" % idle, 18, AMBER, box.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## The rolled up chart of the campaign, with a candle on it that burns down until the world ends.
@@ -736,7 +786,7 @@ func _draw_chart() -> void:
 	# A ribbon in the color of the nation holds it together.
 	draw_rect(Rect2(box.position.x + 14, box.position.y - 2, 12, box.size.y + 4), INK)
 	draw_rect(Rect2(box.position.x + 16, box.position.y, 8, box.size.y), view.towns.colors[player % view.towns.colors.size()])
-	_line(box.position + Vector2(36, 26), "Island %d of %d" % [campaign.island, int(campaign.rules.islands)], 21)
+	_ink(box.position + Vector2(36, 26), "Island %d of %d" % [campaign.island, int(campaign.rules.islands)], 21)
 	var left := campaign.time_left() / float(campaign.rules.doom_seconds)
 	var foot := box.position + Vector2(box.size.x + 32, box.size.y + 2)
 	var high := 8.0 + 34.0 * left
@@ -751,7 +801,7 @@ func _draw_chart() -> void:
 	draw_colored_polygon(PackedVector2Array([foot + Vector2(-3.5, -7.5 - high), tip + Vector2(0, 4), foot + Vector2(3.5, -7.5 - high), foot + Vector2(0, -5 - high)]), Color("#ffb04a") if left > 0.15 else Color("#a45fe0"))
 
 
-## A plank with a small model of everything that can be built, and its price on a tag.
+## A ledge with a small model of everything that can be built, and its price on a tag.
 func _draw_shelf() -> void:
 	_shelf.clear()
 	var some := _order.filter(func(id): return towns.kinds.has(id))
@@ -759,11 +809,7 @@ func _draw_shelf() -> void:
 	var gap := side * 0.16
 	var wide := some.size() * (side + gap) + gap
 	var plank := Rect2(floorf((size.x - wide) * 0.5), size.y - 34.0, wide, 26.0)
-	draw_rect(plank.grow(3), INK)
-	draw_rect(plank, WOOD)
-	draw_rect(Rect2(plank.position, Vector2(plank.size.x, 3)), WOOD.lightened(0.2))
-	for i in 3:
-		draw_rect(Rect2(plank.position + Vector2(8 + i * 30, 8 + i * 6), Vector2(plank.size.x * (0.85 - 0.2 * i), 1)), WOOD.darkened(0.25))
+	WGStone.plate(self, plank)
 	for i in some.size():
 		var kind: String = some[i]
 		var over: bool = _over.get("kind", "") == kind and not _pressed
@@ -772,10 +818,9 @@ func _draw_shelf() -> void:
 		box.position = box.position.floor()
 		var short := towns.lacks(player, kind)
 		_shelf.append({"kind": kind, "box": Rect2(box.position, Vector2(side, side + 34.0))})
-		draw_rect(box.grow(3), INK)
-		draw_rect(box, TILE)
+		WGStone.plate(self, box, over, short != "" and not over)
 		if not out:
-			_draw_model(kind, box, Color.WHITE if short == "" else Color(0.62, 0.60, 0.58))
+			_draw_model(kind, box, Color.WHITE if short == "" else Color(0.55, 0.55, 0.53))
 		_draw_price(Vector2(box.get_center().x, plank.position.y + 6.0), towns.kinds[kind].cost)
 		if over:
 			_draw_card(kind, box, short)
@@ -787,14 +832,13 @@ func _draw_price(middle: Vector2, cost: Dictionary) -> void:
 		if cost.get(good, 0) > 0:
 			wide += 22.0 + _wide(str(int(cost[good])), 17) + 5.0
 	var box := Rect2((middle - Vector2(wide * 0.5 + 3, 0)).floor(), Vector2(wide + 6, 22))
-	draw_rect(box.grow(2), INK)
-	draw_rect(box, PAPER)
+	WGStone.strip(self, box)
 	var x := box.position.x + 4
 	for good in WGTowns.GOODS:
 		if cost.get(good, 0) > 0:
 			var enough: bool = towns.towns[player].goods[good] >= float(cost[good])
 			_draw_model(good, Rect2(x, box.position.y, 21, 21), Color(1.0, 0.96, 0.9))
-			_line(Vector2(x + 22, box.position.y + 16), str(int(cost[good])), 17, INK if enough else Color("#b03018"))
+			_line(Vector2(x + 22, box.position.y + 16), str(int(cost[good])), 17, TEXT if enough else BAD)
 			x += 22.0 + _wide(str(int(cost[good])), 17) + 5.0
 
 
@@ -805,18 +849,14 @@ func _draw_card(kind: String, under: Rect2, short: String) -> void:
 	var high := 34.0
 	for text: String in texts:
 		if text != "":
-			high += WGDeckHud.text_font().get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, wide - 20.0, 17).y + 4.0
+			high += WGStone.lines_high(text, 17, wide - 20.0) + 5.0
 	var box := Rect2(clampf(under.get_center().x - wide * 0.5, 8.0, size.x - wide - 8.0), under.position.y - high - 14.0, wide, high)
 	_sheet(box)
-	draw_string(WGDeckHud.title_font(), box.position + Vector2(10, 23), k.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, INK)
+	WGStone.heading(self, box.position + Vector2(10, 23), k.name, 21)
 	var y := box.position.y + 30.0
 	for i in 3:
 		if texts[i] != "":
-			var p := TextParagraph.new()
-			p.width = wide - 20.0
-			p.add_string(texts[i], WGDeckHud.text_font(), 17)
-			p.draw(get_canvas_item(), Vector2(box.position.x + 10.0, y), [INK, RULE, Color("#b03018")][i])
-			y += p.get_size().y + 4.0
+			y += WGStone.lines(self, Vector2(box.position.x + 10.0, y), texts[i], 17, wide - 20.0, [WGStone.MUTED, TEXT, BAD][i]) + 5.0
 
 
 ## A small bubble over everybody who waits for something to do.
@@ -829,8 +869,9 @@ func _draw_idle() -> void:
 		var p := _on_screen(v.at + Vector3(0, v.tall * 1.25, 0))
 		if p != Vector2.INF:
 			draw_circle(p, 10.0, INK)
-			draw_circle(p, 8.0, PAPER)
-			_line(p + Vector2(-8, 6), "?", 18, RULE, 16.0, HORIZONTAL_ALIGNMENT_CENTER)
+			draw_circle(p, 8.0, WGStone.RIM)
+			draw_circle(p, 6.5, WGStone.SLAB)
+			_line(p + Vector2(-8, 6), "?", 18, AMBER, 16.0, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_saying(s: Dictionary) -> void:
@@ -840,14 +881,14 @@ func _draw_saying(s: Dictionary) -> void:
 		var p := _on_screen(v.at + Vector3(0, v.tall * 1.15, 0))
 		if p == Vector2.INF or not Rect2(Vector2.ZERO, size).has_point(p):
 			return
-		var wide := _wide(s.text, 18) + 20.0
+		var wide := _ink_wide(s.text, 18) + 20.0
 		var box := Rect2(Vector2(clampf(p.x - wide * 0.4, 6.0, size.x - wide - 6.0), p.y - 46.0).floor(), Vector2(wide, 28))
 		draw_rect(box.grow(3), INK)
 		var foot := Vector2(clampf(p.x, box.position.x + 16.0, box.end.x - 16.0), box.end.y)
 		draw_colored_polygon(PackedVector2Array([foot + Vector2(-10, 0), foot + Vector2(10, 0), p + Vector2(0, 2)]), INK)
 		draw_rect(box, PAPER)
 		draw_colored_polygon(PackedVector2Array([foot + Vector2(-6, -1), foot + Vector2(6, -1), p + Vector2(0, -4)]), PAPER)
-		_line(box.position + Vector2(10, 20), s.text, 18)
+		_ink(box.position + Vector2(10, 20), s.text, 18)
 		return
 
 
@@ -868,7 +909,7 @@ func _draw_alarm(a: Dictionary) -> void:
 	var beat := 1.0 + 0.12 * sin(a.left * 7.0)
 	draw_circle(p, 18.0 * beat, INK)
 	draw_circle(p, 15.0 * beat, Color("#b03018") if a.bad else Color("#5c7f2a"))
-	draw_string(WGDeckHud.title_font(), p + Vector2(-16, 9), "!", HORIZONTAL_ALIGNMENT_CENTER, 32.0, 26, PAPER)
+	draw_string(WGStone.title_font(), p + Vector2(-16, 9), "!", HORIZONTAL_ALIGNMENT_CENTER, 32.0, 26, PAPER)
 
 
 ## What to do next, as long as the town needs telling.
@@ -913,7 +954,7 @@ func _draw_note() -> void:
 	var left := 296.0 if across - 296.0 > wide else 14.0
 	var box := Rect2(Vector2(maxf((across - wide) * 0.5, left), 14.0 if left > 20.0 else 134.0).floor(), Vector2(wide, 32))
 	_sheet(box)
-	_line(box.position + Vector2(16, 23), text, 20, RULE if _note_left > 0.0 else INK)
+	_line(box.position + Vector2(16, 23), text, 20, AMBER if _note_left > 0.0 else TEXT)
 
 
 ## What the hand is over, or what would happen if it opened.
@@ -952,7 +993,7 @@ func _draw_tag() -> void:
 	at.y = minf(at.y, size.y - 34.0)
 	var box := Rect2(at.floor(), Vector2(wide, 24))
 	_sheet(box)
-	_line(box.position + Vector2(8, 17), text, 17, Color("#b03018") if bad else INK)
+	_line(box.position + Vector2(8, 17), text, 17, BAD if bad else TEXT)
 
 
 func _order_text(target: Dictionary) -> String:
@@ -1036,8 +1077,8 @@ func _draw_hand() -> void:
 	elif _held.has("army"):
 		WGWarBook._flag(self, _mouse + Vector2(-2, 10), 2.2, view.towns.colors[player % view.towns.colors.size()])
 	elif _held.has("idea"):
-		_sheet(Rect2(_mouse + Vector2(-60, -30), Vector2(120, 28)), TILE)
-		_line(_mouse + Vector2(-60, -10), armies.idea(_held.idea).name, 18, INK, 120.0, HORIZONTAL_ALIGNMENT_CENTER)
+		_sheet(Rect2(_mouse + Vector2(-60, -30), Vector2(120, 28)))
+		_line(_mouse + Vector2(-60, -10), armies.idea(_held.idea).name, 18, TEXT, 120.0, HORIZONTAL_ALIGNMENT_CENTER)
 	paint_hand(self, _mouse, grips, points)
 
 

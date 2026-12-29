@@ -869,7 +869,15 @@ func _show_settings(config: WGConfig) -> void:
 
 func _build_ui() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
-	theme = WGStone.theme()
+	# In the editor the tab looks like the editor, at the editor's own size.
+	if not Engine.is_editor_hint():
+		theme = WGStone.theme()
+		var wall := TextureRect.new()
+		wall.texture = WGStone.texture("wall")
+		wall.stretch_mode = TextureRect.STRETCH_TILE
+		wall.set_anchors_preset(PRESET_FULL_RECT)
+		wall.mouse_filter = MOUSE_FILTER_IGNORE
+		add_child(wall)
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(PRESET_FULL_RECT)
 	row.add_theme_constant_override("separation", 0)

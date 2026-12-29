@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, menu. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "menu"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2909,4 +2909,88 @@ func voyage() -> void:
 		await process_frame
 	root.size = small
 	ui.queue_free()
+	await process_frame
+
+
+# --- The game around it ----------------------------------------------------------------------
+
+## The main menu, F1, the pause menu, and a campaign that is saved and continued.
+func menu() -> void:
+	var small := root.size
+	root.size = Vector2i(1280, 800)
+	var game := WGGameShell.new()
+	# Never touches the campaign somebody is playing.
+	game.save_file = "user://test_campaign.bgw"
+	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw"]:
+		if FileAccess.file_exists(file):
+			DirAccess.remove_absolute(file)
+	root.add_child(game)
+	await process_frame
+	var key := func(code: Key) -> void:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.pressed = true
+		root.push_input(e)
+	var arrive := func() -> void:
+		while game.at == WGGameShell.At.LOADING:
+			await process_frame
+	var plates := game.menu.buttons
+	ok(game.menu.visible and game.tool == null, "the game starts in the main menu, without a world")
+	ok(plates.multi.disabled and plates.cont.disabled and not plates.new.disabled, "what is not there yet cannot be pressed")
+	for shape in [Vector2(800, 600), Vector2(1920, 1080), Vector2(3440, 1440)]:
+		game.menu.size = shape
+		game.menu._lay_out()
+		ok(plates.values().all(func(b): return Rect2(Vector2.ZERO, shape).encloses(b.get_rect())), "every plate is on a screen of %s" % shape)
+	plates.new.pressed.emit()
+	ok(game._kind == "new", "New Game asks for the island first")
+	key.call(KEY_ESCAPE)
+	ok(game._kind == "" and game.at == WGGameShell.At.MENU, "Esc goes back")
+	game.start_game({"world_seed": 5, "size": 512, "player_count": 4, "sea_player_count": 1})
+	await arrive.call()
+	var tab: Control = game.tool
+	ok(game.at == WGGameShell.At.WORLD and tab.world.starts.size() == 4, "a new game makes its island")
+	ok(not tab.dev and not tab._panel.visible and not tab._toolbar.visible and not tab._town_tools.visible, "the dev tools are hidden")
+	for i in 20:
+		await process_frame
+	ok(tab._town_hud.visible and tab._towns.clock > 0.0, "the town is played without them")
+	key.call(KEY_F1)
+	ok(tab.dev and tab._panel.visible and tab._toolbar.visible and tab._town_tools.visible, "F1 shows the dev tools")
+	key.call(KEY_F1)
+	ok(not tab.dev and not tab._panel.visible and tab._town_hud.visible, "F1 hides them again")
+	# Esc first lets go of what is in the hand.
+	tab._town_hud._pressed = true
+	key.call(KEY_ESCAPE)
+	ok(not paused, "Esc does not pause while the hand is full")
+	tab._town_hud._let_go()
+	key.call(KEY_ESCAPE)
+	ok(paused and game._kind == "pause", "Esc pauses")
+	var clock: float = tab._towns.clock
+	for i in 10:
+		await process_frame
+	ok(tab._towns.clock == clock, "nothing happens during the pause")
+	key.call(KEY_ESCAPE)
+	ok(not paused and game._kind == "", "and Esc goes on")
+	tab._towns.towns[0].goods.wood = 77.0
+	ok(await game.save_game(), "the campaign is saved")
+	clock = tab._towns.clock
+	game.to_menu()
+	ok(game.menu.visible and game.tool == null and not plates.cont.disabled, "the main menu offers to continue")
+	plates.cont.pressed.emit()
+	await arrive.call()
+	ok(game.campaign and game.tool._towns.clock >= clock and game.tool._towns.towns[0].goods.wood >= 77.0, "Continue goes on where it was saved")
+	game.to_menu()
+	# A new campaign keeps the old file.
+	game.start_game({"world_seed": 6, "size": 256, "player_count": 2, "sea_player_count": 0})
+	await arrive.call()
+	ok(game.at == WGGameShell.At.WORLD and FileAccess.file_exists(game.save_file), "a new game does not touch the save by itself")
+	await game.save_game()
+	ok(FileAccess.file_exists("user://test_campaign_before.bgw"), "the campaign before is kept")
+	game.to_menu()
+	key.call(KEY_F1)
+	await arrive.call()
+	ok(game.tool.dev and not game.campaign and not game.tool._show_town.button_pressed, "F1 in the main menu opens the world generator")
+	ok(not await game.save_game(), "its worlds never replace the campaign")
+	game.queue_free()
+	auto_accept_quit = true
+	root.size = small
 	await process_frame

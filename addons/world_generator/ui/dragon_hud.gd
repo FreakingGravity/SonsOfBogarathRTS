@@ -131,8 +131,7 @@ func _draw_bubble(at: Rect2, letters: int) -> float:
 func _draw_standing(at: Rect2, letters: int) -> float:
 	var n := dragon.nations[player]
 	var y := at.position.y + letters
-	var font := text_font()
-	draw_string(font, Vector2(at.position.x, y), "Nation %d.  %s.  %s." % [player + 1, WGDragon.MOOD_NAMES[dragon.mood(player)], WGDragon.TREATY_NAMES[n.treaty]], HORIZONTAL_ALIGNMENT_LEFT, at.size.x, letters, PAPER)
+	WGStone.line(self, Vector2(at.position.x, y), "Nation %d.  %s.  %s." % [player + 1, WGDragon.MOOD_NAMES[dragon.mood(player)], WGDragon.TREATY_NAMES[n.treaty]], letters, WGStone.TEXT, at.size.x)
 	y += 8.0
 	var bar := Rect2(at.position.x, y, at.size.x, 12)
 	draw_rect(bar.grow(2), INK)
@@ -148,11 +147,11 @@ func _draw_standing(at: Rect2, letters: int) -> float:
 	var line := "You have %d power and %d sphere%s" % [stock.power, stock.spheres, "" if stock.spheres == 1 else "s"]
 	if not n.demand.is_empty():
 		line += ".  It waits %d s for its money" % ceili(n.demand.ends - dragon.clock)
-	draw_string(font, Vector2(at.position.x, y), line, HORIZONTAL_ALIGNMENT_LEFT, at.size.x, letters, MUTED_PAPER)
+	WGStone.line(self, Vector2(at.position.x, y), line, letters, WGStone.MUTED, at.size.x)
 	return y + 4.0
 
 
-## The answers as wooden signs. What can't be done now is dark and says why.
+## The answers on stone plates. What can't be done now is dark and says why.
 func _draw_answers(at: Rect2) -> void:
 	var some := dragon.options(player)
 	var across := 1 if some.size() * 38.0 <= at.size.y else 2
@@ -163,21 +162,10 @@ func _draw_answers(at: Rect2) -> void:
 		var o := some[i]
 		var box := Rect2(at.position + Vector2((i / rows) * (wide + 10.0), (i % rows) * high), Vector2(wide, high - 8.0))
 		var over: bool = o.can and _over.get("what", "") == "say" and _over.id == o.id
-		var wood := (Color("#a27044") if over else Color("#8a5c37")) if o.can else STONE_LIGHT.darkened(0.25)
-		draw_rect(box.grow(2), INK)
-		draw_rect(box, wood)
-		draw_rect(Rect2(box.position, Vector2(box.size.x, 2)), wood.lightened(0.18))
-		for k in 2:
-			draw_rect(Rect2(box.position + Vector2(5, box.size.y * (0.4 + 0.3 * k)), Vector2(box.size.x * (0.85 - 0.25 * k), 1)), wood.darkened(0.2))
+		WGStone.plate(self, box, over, not o.can)
 		var letters := clampi(int(high * 0.5), 12, 22)
 		var text: String = o.text if o.can else "%s. %s." % [o.text.trim_suffix("."), o.why]
-		while letters > 10 and text_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > box.size.x - 20.0:
-			letters -= 1
 		var foot := box.position + Vector2(12, box.size.y * 0.5 + letters * 0.36)
-		draw_string_outline(text_font(), foot, text, HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 16.0, letters, 5, INK)
-		draw_string(text_font(), foot, text, HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 16.0, letters, PAPER if o.can else PAPER.darkened(0.3))
+		WGStone.line(self, foot, text, letters, WGStone.TEXT if o.can else WGStone.OFF, box.size.x - 20.0)
 		if o.can:
 			_hits.append({"box": box, "what": "say", "id": o.id})
-
-
-const MUTED_PAPER := Color("#cbb98c")
