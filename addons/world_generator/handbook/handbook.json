@@ -44,6 +44,9 @@
 			"## Saving",
 			"The campaign saves itself every {shell.save_every|min} minutes and when you leave. Esc has a Save button too. The game can't save during a battle or while a world card is out.",
 			"There is one saved campaign, and **Continue** in the main menu goes on with it. When a new game saves for the first time, the old campaign is kept as campaign_before.bgw in the game's user data folder.",
+			"## Your nation",
+			"**Your nation**, in New Game and in the pause menu, is where you choose your color, your flag and how your goblins speak. Under **What they say** you can also write lines of your own.",
+			"It goes along into every campaign, and you can change it at any time. If another nation had your color, it takes a different one.",
 			"## Settings",
 			"Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
 			"**Multiplayer** is not in the game yet. For now you play against nations that run themselves."

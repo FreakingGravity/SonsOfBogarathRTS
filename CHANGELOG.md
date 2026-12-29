@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Your nation, your way.** New Game and the pause menu lead to a page where you choose the color of your nation, a flag
+  (ten patterns, eleven signs, any colors) and how your goblins speak. Five ways of speaking, and every line can be
+  replaced with your own. The color and flag show in town, on armies, borders, battles, the war map and the sea chart. If
+  another nation had your color, it takes a different one.
+- **Banners face you.** They used to be invisible edges when the view was turned, as in every battle.
 - **A handbook** in the game: 21 chapters on how to play and on everything there is, from the first goblin to the end
   of the world, with pictures and all the cards. It opens from the main menu, the pause menu and with H, and the
   game stands still while you read. Its numbers come from the roll tables, so they stay right when those change.

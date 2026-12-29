@@ -109,6 +109,11 @@ toolbar. Creatures, the World deck, driving and editing still need it.
 Campaigns are saved every three minutes and when you leave, but not during a battle or while a card is out. The save
 is `campaign.bgw` in the game's user data folder, and the one from before the last new game is `campaign_before.bgw`.
 
+**Your nation**, in New Game and in the pause menu, is where the player picks a color, a flag and what the goblins say. It
+is kept in `nation.json` in the user data folder and goes along into every campaign. Saved campaigns don't hold it. The
+ways of speaking are in `tables/96_voices.json`. Each has a `town` and a `battle` part with the same moments as
+`town_lines` and `battle_lines`, and a moment that is missing uses those. `WGNation` has the patterns and signs of the flag.
+
 **H** opens the handbook, which explains how to play. It is also in the main menu and the pause menu. Its words are in
 `addons/world_generator/handbook/handbook.json`. A number in `{ }`, such as `{campaign.city_folk}`, is read from the roll tables.
 
@@ -244,7 +249,7 @@ walking speed, what a villager eats, and the `plan` that nations follow when the
 `town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
 be hauled on) and `train` (armies and spies train there) say what it does. A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
-hut. `town_lines` is what goblins say.
+hut. `town_lines` is what goblins say, unless the player has picked another way of speaking.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that

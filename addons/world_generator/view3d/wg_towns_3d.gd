@@ -36,6 +36,8 @@ var world: WGWorld:
 var towns: WGTowns: set = _set_towns
 ## One for each nation.
 var colors: Array[Color] = [Color.WHITE]
+## Pictures of the flags that are more than one color, by player. Set them with fly().
+var flags := {}
 var clock := 0.0
 var dirty := true
 ## True while time passes and there are villagers close enough to see them move.
@@ -96,11 +98,22 @@ func _init() -> void:
 		_add("gear_" + kind, null, _skin)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
+	_add("flag", null, _look)
 	_add("far", null, _skin)
 	_add("near", null, _skin)
 	var sheet := QuadMesh.new()
 	sheet.size = Vector2(2, 2)
 	_add("glow", sheet, _light)
+
+
+## Dresses the nation of player. usual are the colors of all nations by themselves.
+func fly(nation: WGNation, usual: Array[Color], player := 0) -> void:
+	colors = nation.colors(usual, player)
+	flags.clear()
+	if nation.has_flag():
+		flags[player] = nation.texture()
+		_many.flag.mesh = WGBattleMeshes.flag_cloth(nation.image())
+	dirty = true
 
 
 func _exit_tree() -> void:
@@ -228,7 +241,7 @@ func _put_places(eye: Vector3) -> void:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
-		if not key in ["near", "far", "band", "sledge", "glow", "pole", "cloth"] and not key.begins_with("load_") and not key.begins_with("gear_"):
+		if not key in ["near", "far", "band", "sledge", "glow", "pole", "cloth", "flag"] and not key.begins_with("load_") and not key.begins_with("gear_"):
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		var at := _ground(Vector2(cell) + Vector2(0.5, 0.5))
@@ -511,11 +524,12 @@ func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3)
 func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
-	for key in ["near", "far", "band", "sledge", "glow", "load_food", "load_wood", "load_stone", "pole", "cloth"]:
+	for key in ["near", "far", "band", "sledge", "glow", "load_food", "load_wood", "load_stone", "pole", "cloth", "flag"]:
 		rows[key] = PackedFloat32Array()
 	for kind in GEAR:
 		rows["gear_" + kind] = PackedFloat32Array()
-	_put_armies(rows, eye)
+	var turn := WGBattleMeshes.facing(terrain.camera)
+	_put_armies(rows, eye, turn)
 	_put_spies(rows, eye)
 	for t in towns.towns:
 		var home := _ground(t.buildings[0].at)
@@ -525,6 +539,12 @@ func _put_villagers(eye: Vector3) -> void:
 		rows.glow.append_array([26.0 * s, 0.0, 0.0, home.x, 0.0, 26.0 * s, 0.0, 7.0 * s, 0.0, 0.0, 26.0 * s, home.z, FIRE.r, FIRE.g, FIRE.b, 1.0, 0.0, 0.0, fire, 0.0])
 		moving = moving or (running and away < GONE + 1500.0)
 		var color: Color = colors[t.player % colors.size()]
+		if flags.has(t.player) and away < GONE:
+			# A nation with a flag of its own flies it at the hearth.
+			var beside := home + Vector3(float(towns.kinds[t.buildings[0].kind].radius) * 1.5, 0, -6.0) * s
+			_put(rows.pole, beside, Vector3.ZERO, BANNER * 1.7 * s, turn)
+			_put(rows.flag, beside, Vector3.ZERO, BANNER * 1.7 * s, turn + 0.12 * sin(clock * 1.7), Color.WHITE)
+			moving = moving or running
 		for v: Dictionary in t.folk:
 			var lifted: bool = held.get("id", -1) == v.id and held.player == t.player
 			var cell: Vector2 = held.cell if lifted else towns.place_of(v)
@@ -582,7 +602,7 @@ func _put_villagers(eye: Vector3) -> void:
 
 
 ## Every army as its chief under a banner, with one goblin for each gang around it.
-func _put_armies(rows: Dictionary, eye: Vector3) -> void:
+func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 	seen_armies.clear()
 	if armies == null or not armies.exists():
 		return
@@ -601,8 +621,9 @@ func _put_armies(rows: Dictionary, eye: Vector3) -> void:
 			var walks: bool = not a.path.is_empty() and a.was != a.at
 			moving = moving or (running and (walks or far < GONE))
 			var tall := BANNER * clampf(pow(far / 700.0, 0.9), 1.0, 5.0)
-			_put(rows.pole, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, 0.0)
-			_put(rows.cloth, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, 0.12 * sin(clock * 2.1 + a.id), color)
+			_put(rows.pole, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, turn)
+			var own: bool = flags.has(t.player)
+			_put(rows.flag if own else rows.cloth, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, turn + 0.12 * sin(clock * 2.1 + a.id), Color.WHITE if own else color)
 			seen_armies.append({"player": t.player, "id": a.id, "at": at, "tall": tall})
 			if far > GONE:
 				continue

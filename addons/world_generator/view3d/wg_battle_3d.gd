@@ -14,6 +14,8 @@ var terrain: WGTerrain3D
 var battle: WGBattle
 ## One for each side.
 var colors: Array[Color] = [Color.WHITE, Color.GRAY]
+## The flag of each side as cloth, or null for a plain banner.
+var flags: Array[Mesh] = [null, null]
 ## Whose eyes these are: hidden gangs of the other side are not drawn. -1 sees everything.
 var side := 0
 var clock := 0.0
@@ -39,6 +41,8 @@ func _init() -> void:
 	_add("puff", WGBattleMeshes.puff(), _look)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
+	for i in 2:
+		_add("flag_%d" % i, null, _look)
 
 
 func _add(key: String, mesh: Mesh, material: Material) -> void:
@@ -128,9 +132,11 @@ func refresh(sketch: bool, delta: float) -> void:
 		_put(rows.stone, at, 8.0 + sin(clampf(t, 0.0, 1.0) * PI) * 26.0 * s.long - 3.0 * t, 2.1, clock * 9.0, Color(0.72, 0.76, 0.74))
 	for e in battle.effects:
 		_put_effect(rows.puff, e)
+	var turn := WGBattleMeshes.facing(terrain.camera)
 	for i in 2:
-		_put(rows.pole, battle.field.starts[i], 0.0, 40.0, 0.0)
-		_put(rows.cloth, battle.field.starts[i], 0.0, 40.0, 0.15 * sin(clock * 2.0 + i), colors[i])
+		_put(rows.pole, battle.field.starts[i], 0.0, 40.0, turn)
+		_many["flag_%d" % i].mesh = flags[i]
+		_put(rows["flag_%d" % i] if flags[i] else rows.cloth, battle.field.starts[i], 0.0, 40.0, turn + 0.15 * sin(clock * 2.0 + i), Color.WHITE if flags[i] else colors[i])
 	for key: String in rows:
 		_fill(key, rows[key])
 
