@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -4345,5 +4345,83 @@ func _nation_screen(t: WGTables, path: String) -> void:
 	game.queue_free()
 	DirAccess.remove_absolute(path)
 	auto_accept_quit = true
+	root.size = small
+	await process_frame
+
+
+## The switch that lets the player's nation decide for itself.
+func runs_itself() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var a: WGArmies = ui._armies
+	var hud: WGTownHud = ui._town_hud
+	var o: Control = ui._space.overlay
+	var click := func() -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = hud._switch.get_center()
+		o.gui_input.emit(e)
+		for down in [true, false]:
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = down
+			b.position = e.position
+			o.gui_input.emit(b)
+	ok(hud._switch.has_area() and not hud._switch.intersects(hud._stock) and not hud._switch.intersects(hud._chart), "the switch has a place of its own")
+	t.pass_time(20.0)
+	ok(not t.towns[0].auto and t.idle(0).size() == t.towns[0].folk.size(), "nobody does anything before it is on")
+	click.call()
+	ok(t.towns[0].auto, "a click turns it on")
+	ok(not hud._pressed and ui._space.aiming, "the hand stays empty and the land stays put")
+	ui._town_tools._tell()
+	ok(ui._town_tools._auto.button_pressed, "the dev tools show the same")
+	t.pass_time(20.0)
+	ok(t.idle(0).size() < t.towns[0].folk.size(), "goblins find work")
+	t.pass_time(500.0)
+	ok(t.towns[0].buildings.size() > 1, "and build")
+	ok(WGTowns.from_dict(t.to_dict(), ui.world, WGTables.load_default()).towns[0].auto, "a saved game remembers it")
+	# A battle without the battle screen, in both directions.
+	_rich(t, a, 0)
+	var mine: Dictionary = a.armies(0)[0]
+	for kind in ["clubs", "slings", "shields"]:
+		a.recruit(0, mine.id, kind)
+	for c in mine.cards:
+		c.done = 1.0
+	var foe: Dictionary = t.towns.filter(func(n): return n.player != 0 and n.home == t.towns[0].home)[0]
+	mine.at = foe.buildings[0].at + Vector2(3, 1)
+	hud._news.clear()
+	a._declare("town", [t.towns[0], mine], [foe, {}], foe.buildings[0].at, {})
+	ok(ui._battles.is_empty() and a.wars.size() == 1, "its battles don't wait for the player")
+	a.pass_time(WGArmies.FAR_BATTLE + 1.0)
+	ok(a.wars.is_empty() and Array(hud._news).any(func(n): return "battle with nation %d" % (foe.player + 1) in n), "the news tells how it went")
+	print("  news: ", hud._news)
+	click.call()
+	ok(not t.towns[0].auto, "another click takes the nation back")
+	var before: int = t.towns[0].buildings.size()
+	t.pass_time(120.0)
+	ok(t.towns[0].buildings.size() == before, "and nobody builds unasked")
+	# It stays on for the next island, but not in a new campaign.
+	for fresh in [false, true]:
+		hud.run_itself(true)
+		var old: WGTowns = ui._towns
+		ui._on_sail(fresh)
+		while ui._towns == old or ui._thread.is_started():
+			await process_frame
+		ok(ui._towns.towns[0].auto != fresh, "a new campaign starts with it off" if fresh else "it stays on when everybody sails on")
+	while ui._space.terrain.relief == null or ui._relief_thread:
+		await process_frame
+	ui.queue_free()
 	root.size = small
 	await process_frame

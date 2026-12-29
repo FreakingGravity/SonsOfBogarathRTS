@@ -82,6 +82,8 @@ var _guild_hud: WGGuildHud
 var _shows: Array[Array] = []
 var _showing := false
 var _sails := false
+## Whether the player's nation goes on running itself on the next island.
+var _runs_on := false
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -274,6 +276,8 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_space.landmarks.dragon = _dragon
 	_towns = WGTowns.from_dict(editor.base.towns, w, tables)
 	editor.base.towns = {}
+	if _sails and _runs_on and not _towns.towns.is_empty():
+		_towns.towns[0].auto = true
 	_towns.habit_ids = _creatures.habits(tables.habits)
 	_towns.sharp = _creatures.sharp()
 	_space.towns.world = w
@@ -384,6 +388,7 @@ func _on_sail(fresh: bool) -> void:
 	_generator.progress.connect(func(_step: String, share: float): _voyage_hud.sailed = share, CONNECT_DEFERRED)
 	_set_busy(true)
 	_sails = true
+	_runs_on = not fresh and _towns.towns[0].auto
 	_thread = Thread.new()
 	_thread.start(_work.bind(config, _generator, [null, {}, {}, crew, {}, {}, {}, {}], next))
 

@@ -125,6 +125,8 @@ func _process(delta: float) -> void:
 
 ## The other nations in one line.
 func _tell() -> void:
+	# The player has a switch of their own for this.
+	_auto.set_pressed_no_signal(towns.towns[_nation.selected].auto)
 	var words: PackedStringArray = []
 	for t in towns.towns:
 		if t.player != _nation.selected:
