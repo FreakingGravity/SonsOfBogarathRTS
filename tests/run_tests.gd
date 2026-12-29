@@ -2477,6 +2477,8 @@ func _rich(t: WGTowns, a: WGArmies, player: int) -> void:
 		t._add_building(town, k, t._choose_spot(town, k), 1.0)
 	for army in a.armies(player):
 		_led(t, player, army)
+	while a.armies(player).size() < 3:
+		a._add_army(town, t.person(town, WGTowns.take_id(town)))
 
 
 ## Gives an army a commander out of nowhere.
@@ -2485,14 +2487,21 @@ func _led(t: WGTowns, player: int, army: Dictionary) -> void:
 		army.chief = t.person(t.towns[player], WGTowns.take_id(t.towns[player]))
 
 
+## The first army of a nation. If there is none, a goblin out of nowhere makes one.
+func _first(a: WGArmies, player: int) -> Dictionary:
+	if a.armies(player).is_empty():
+		a._add_army(a.towns.towns[player], a.towns.person(a.towns.towns[player], WGTowns.take_id(a.towns.towns[player])))
+	return a.armies(player)[0]
+
+
 func armies() -> void:
 	var tables := WGTables.load_default()
 	var w := build({"world_seed": 5})
 	var crystals := WGBogarite.new(w, tables)
 	var t := WGTowns.new(w, tables)
 	var a := WGArmies.new(t, tables, crystals)
-	ok(a.armies(0).size() == 3 and a.slots(0) == 3, "three armies with three slots each")
-	var one: Dictionary = a.armies(0)[0]
+	ok(t.towns.all(func(n): return n.war.armies.is_empty()) and a.most_armies(0) == 3 and a.slots(0) == 3, "nobody has an army yet, and there is room for three with three slots each")
+	var one := _first(a, 0)
 	ok(a.recruit(0, one.id, "clubs") != "", "units need a Clubbing Ground")
 	_rich(t, a, 0)
 	var folk: int = t.towns[0].folk.size()
@@ -2514,7 +2523,7 @@ func armies() -> void:
 	ok(a.study(0, "spare_hat") == "", "a spare hat can be thought of")
 	for i in 190:
 		a.pass_time(1.0)
-	ok(a.armies(0).size() == 4 and a.armies(0)[3].cards.is_empty(), "a fourth army")
+	ok(a.armies(0).size() == 3 and a.most_armies(0) == 4 and a.guild.raise(0, t.towns[0].folk[-1].id) == "" and a.armies(0).size() == 4 and a.armies(0)[3].cards.is_empty(), "room for a fourth army, once somebody commands it")
 	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
 	ok(a.talk(0) == 0 and a.study(0, "talking_drums") == "", "drums can be thought of")
 	for i in 130:
@@ -2560,7 +2569,7 @@ func armies() -> void:
 	var x: Dictionary = lost.armies(0)[0]
 	lost.recruit(0, x.id, "clubs")
 	x.cards[0].done = 1.0
-	lost._declare("kingdom", [lost.towns.towns[0], x], [lost.towns.towns[foe.player], lost.armies(foe.player)[0]], x.at, {})
+	lost._declare("kingdom", [lost.towns.towns[0], x], [lost.towns.towns[foe.player], _first(lost, foe.player)], x.at, {})
 	var war: Dictionary = lost.wars[0]
 	var r := lost.settle(war, {"winner": 1, "best": {}, "fates": [{"side": 0, "card": x.cards[0].id, "kind": "clubs", "out": "dead", "left": 0.0, "kills": 1}]})
 	ok(x.cards.is_empty() and r.lost[0] == ["clubs"], "a gang that falls is lost for good")
@@ -2592,24 +2601,39 @@ func guild() -> void:
 	ok(g.rename(0, one, "  Sir\nPotato  ") == "Sir Potato" and t.villager(0, one).who.own, "the player can name a goblin")
 	ok(g.rename(0, one, "x".repeat(99)).length() == WGTowns.NAME_LONG and g.rename(0, one, "  ") == old and not me.folk[0].who.own, "names have an end, and nobody goes without")
 	g.rename(0, one, "Potato")
-	# No commander, no army.
-	var first: Dictionary = a.armies(0)[0]
+	# Every commander makes an army.
 	me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
 	t._add_building(me, "yard", t._choose_spot(me, "yard"), 1.0)
-	ok("Guild Hall" in a.recruit(0, first.id, "clubs") and g.appoint(0, first.id, one) != "", "an army needs a commander, and that takes a Guild Hall")
+	ok(a.armies(0).is_empty() and "Guild Hall" in g.raise(0, one) and a.armies(0).is_empty(), "an army needs a commander, and that takes a Guild Hall")
 	for i in 24:
 		t._add_villager(me, i)
 	ok(t.build(0, "guild", t._choose_spot(me, "guild")) == "", "a Guild Hall can be built")
 	me.buildings[-1].done = 1.0
-	ok("commander" in a.recruit(0, first.id, "clubs"), "the hall alone is not enough")
+	a.pass_time(5.0)
+	ok(a.armies(0).is_empty() and g.raise_refusal(0) == "", "the hall alone makes no army")
 	var people := t.people(0)
-	ok(g.appoint(0, first.id, one) == "" and first.chief.name == "Potato" and t.villager(0, one).is_empty() and t.people(0) == people, "a goblin of the town becomes commander, and still eats")
-	ok(g.appoint(0, first.id, me.folk[0].id) != "" and g.appoint(0, a.armies(0)[1].id, one) != "", "one commander for one army")
+	ok(g.raise(0, one) == "" and a.armies(0).size() == 1, "a commander does")
+	var first: Dictionary = a.armies(0)[0]
+	ok(first.cards.is_empty() and a.slots_used(first) == 0 and a.is_home(0, first), "and takes none of its slots")
+	ok(first.chief.name == "Potato" and t.villager(0, one).is_empty() and t.people(0) == people, "a goblin of the town becomes commander, and still eats")
+	ok(g.appoint(0, first.id, me.folk[0].id) != "" and g.raise(0, one) != "" and g.raise(0, 99999) != "" and a.armies(0).size() == 1, "one commander for one army")
 	for kind in ["clubs", "slings", "shields"]:
 		ok(a.recruit(0, first.id, kind) == "", "now it can have " + kind)
 	ok(first.cards.all(func(c): return c.who.name != "" and not c.who.own), "somebody leads every gang")
 	ok(t.people(0) == people and g.everybody(0).size() == people, "everybody is on the list")
-	ok(g.appoint_refusal(0, a.armies(0)[1].id, first.cards[0].who.id) != "", "whoever leads a gang has no time for an army")
+	ok(a.slots_used(first) == a.slots(0) and a.recruit(0, first.id, "clubs") != "", "all three slots are for gangs")
+	# As many armies as there is room for, and none that nobody commands.
+	var trio := [me.folk[0].id, me.folk[1].id, me.folk[2].id]
+	ok(g.raise(0, trio[0]) == "" and g.raise(0, trio[1]) == "" and "more than 3" in g.raise(0, trio[2]) and a.armies(0).size() == 3, "three commanders, three armies")
+	ok(a.armies(0).map(func(x): return WGWarBook.army_name(x)) == ["First army", "Second army", "Third army"], "each has a name")
+	var third: int = a.armies(0)[2].id
+	ok(g.relieve(0, a.armies(0)[1].id, "retire").do == "nothing" and a.armies(0).size() == 2 and WGWarBook.army_name(a.army(0, third)) == "Third army", "an army without gangs is gone with its commander, and the others keep their names")
+	ok(g.relieve(0, third, "retire", trio[2]).do == "nothing" and a.army(0, third).chief.id == trio[2], "but it stays if somebody takes over")
+	ok(g.raise(0, trio[0]) == "" and a.armies(0).size() == 3 and WGWarBook.army_name(a.armies(0)[2]) == "Second army", "a new one gets the free name")
+	ok(g.relieve(0, a.armies(0)[2].id, "rest").do == "nothing" and g.relieve(0, third, "retire").do == "nothing" and a.armies(0) == [first], "one army again")
+	ok(g.raise(0, trio[0]) == "" and g.bench(0).is_empty(), "somebody off duty can command a new army too")
+	people = t.people(0)
+	ok(g.appoint_refusal(0, a.armies(0)[1].id, first.cards[0].who.id) != "" and g.raise_refusal(0, first.cards[0].who.id) != "", "whoever leads a gang has no time for an army")
 	# What a commander is good for.
 	first.chief.merge({"brawn": 5, "voice": 5, "nerve": 1, "charm": 3}, true)
 	for c in first.cards:
@@ -2662,6 +2686,9 @@ func guild() -> void:
 		var out := a2.guild.relieve(0, first.id, "retire")
 		came[out.do] += 1
 		var left: Dictionary = a2.army(0, first.id)
+		if out.do == "defect":
+			fair = fair and left.is_empty()
+			left = {"chief": {}, "cards": []}
 		match out.do:
 			"defect":
 				fair = fair and left.cards.is_empty() and t2.towns.size() == t.towns.size() + 1 and t2.people(0) == folk - 4
@@ -2693,17 +2720,19 @@ func guild() -> void:
 	var back := WGArmies.new(WGTowns.from_dict(bytes_to_var(var_to_bytes(t.to_dict())), w, tables), tables)
 	ok(back.towns.to_dict() == t.to_dict(), "commanders, names and loyalty are saved")
 	var ancient: Dictionary = bytes_to_var(kept)
+	ancient.towns[0].war.armies.append(ancient.towns[0].war.armies[0].duplicate(true).merged({"id": 7000, "cards": []}, true))
 	for n in ancient.towns:
 		n.war.erase("bench")
 		for v in n.folk:
 			v.erase("who")
 		for army in n.war.armies:
+			army.erase("n")
 			army.erase("chief")
 			for c in army.cards:
 				for key in ["who", "to", "bond"]:
 					c.erase(key)
 	var woken := WGArmies.new(WGTowns.from_dict(ancient, w, tables), tables)
-	ok(woken.armies(0)[0].chief.name != "" and woken.armies(0)[1].chief.is_empty() and woken.guild.everybody(0).all(func(o): return o.who.name != ""), "older saves get names, and commanders for armies that have gangs")
+	ok(woken.armies(0).size() == 1 and woken.armies(0)[0].chief.name != "" and woken.armies(0)[0].n == 0 and woken.guild.everybody(0).all(func(o): return o.who.name != ""), "older saves get names, commanders for armies that have gangs, and lose the empty ones")
 	ok(woken.order_refusal(0, first.id, {"cell": at + Vector2(3, 3)}) == "", "so those armies still march")
 	woken.pass_time(20.0)
 	# The rebels.
@@ -2726,11 +2755,12 @@ func guild() -> void:
 	for i in 600:
 		split.pass_time(1.0)
 	ok(t2.towns[them].buildings.size() >= 5 and t2.people(them) <= 14 and t2.towns[them].buildings.any(func(q): return q.kind == "guild"), "they build, and stay small")
-	ok(split.order_refusal(0, 99, {}) != "" and split.army(0, first.id).chief.is_empty(), "the army they left behind has nobody")
-	split.guild.pick(0, first.id)
-	split.recruit(0, first.id, "clubs")
-	split.army(0, first.id).cards[0].done = 1.0
-	ok(split.order_refusal(0, first.id, {"player": them, "town": true}) == "", "they can be stormed like anybody else")
+	ok(split.order_refusal(0, 99, {}) != "" and split.army(0, first.id).is_empty(), "the army they left is gone")
+	split.guild.raise(0, split.guild.best(0))
+	var fresh: Dictionary = split.armies(0)[-1]
+	split.recruit(0, fresh.id, "clubs")
+	fresh.cards[0].done = 1.0
+	ok(split.order_refusal(0, fresh.id, {"player": them, "town": true}) == "", "they can be stormed like anybody else")
 	# The caves have rebels too, and theirs stay down there.
 	var under := build({"world_seed": 5, "homes": PackedStringArray(["deep", "land", "land", "sea"]), "player_count": 4})
 	var t3 := WGTowns.new(under, tables)
@@ -2772,6 +2802,8 @@ func guild() -> void:
 					c.towns.towns[p].folk.erase(n)
 					led.chief = n.who
 					break
+			if not led in c.armies.armies(p):
+				c.towns.towns[p].war.armies.push_front(led)
 			if not mine in led.cards:
 				led.cards.append(mine)
 			mine.to = led.chief.id
@@ -2780,7 +2812,7 @@ func guild() -> void:
 	var r := nations
 	ok(c._record(prize).player == r and c._record("honest_axe").player == p, "a gang takes its rare item along")
 	ok(not c.is_cold(r) and c.towns.boon(r, "gather") > 0.99, "they have no embers, and don't mind")
-	_led(c.towns, p, led)
+	led = _first(c.armies, p)
 	_storm(c, p, r)
 	ok(c.stands[p].taken == 0 and c.stands[r].taken == 0, "there is no ember to win from them")
 	_storm(c, r, p)
@@ -2985,8 +3017,8 @@ func _settle_on(c: WGCampaign, conf: WGConfig) -> WGWorld:
 
 ## Lets nation them lose a town battle against nation who. fates are of the gangs of both.
 func _storm(c: WGCampaign, who: int, them: int, fates := [], winner := 0) -> void:
-	var a: Dictionary = c.armies.armies(who)[0]
-	c.armies._declare("town", [c.towns.towns[who], a], [c.towns.towns[them], c.armies.armies(them)[0]], c.towns.hearth(them).at, {})
+	var a := _first(c.armies, who)
+	c.armies._declare("town", [c.towns.towns[who], a], [c.towns.towns[them], _first(c.armies, them)], c.towns.hearth(them).at, {})
 	var war: Dictionary = c.armies.wars[-1]
 	if war.has("task"):
 		WorkerThreadPool.wait_for_task_completion(war.task)
@@ -2998,8 +3030,7 @@ func _gang(c: WGCampaign, who: int, kind := "clubs") -> Dictionary:
 	var t := c.towns.towns[who]
 	var card := {"id": t.war.next, "kind": kind, "done": 1.0, "left": 1.0, "kills": 0, "won": 0}
 	t.war.next += 1
-	c.armies.armies(who)[0].cards.append(card)
-	_led(c.towns, who, c.armies.armies(who)[0])
+	_first(c.armies, who).cards.append(card)
 	return card
 
 
@@ -3196,8 +3227,7 @@ func voyage() -> void:
 	ok(not hud.visible, "the chart rolls up")
 	# The world ends.
 	var card: Dictionary = {"id": 900, "kind": "clubs", "done": 1.0, "left": 0.5, "kills": 30, "won": 3}
-	c.armies.armies(0)[0].cards.append(card)
-	_led(c.towns, 0, c.armies.armies(0)[0])
+	_first(c.armies, 0).cards.append(card)
 	c._award(0, card, "Test.", "glory")
 	c.stands[0].taken = 2
 	c.omens = 3
@@ -3782,8 +3812,7 @@ func guild_screen() -> void:
 	button.call("Close").pressed.emit()
 	ok(not panel.visible, "and it closes")
 	_rich(t, a, 0)
-	for army in a.armies(0):
-		army.chief = {}
+	t.towns[0].war.armies.clear()
 	t.towns[0].buildings.filter(func(b): return b.kind == "guild")[0].done = 1.0
 	# A goblin on the map.
 	var v: Dictionary = t.towns[0].folk[0]
@@ -3798,7 +3827,7 @@ func guild_screen() -> void:
 	ok(v.who.name == "Grandma Fungus" and v.who.own, "a name can be written")
 	for i in 3:
 		await process_frame
-	button.call("Lead the first army").pressed.emit()
+	button.call("Command a new army").pressed.emit()
 	var first: Dictionary = a.armies(0)[0]
 	ok(first.chief.get("name", "") == "Grandma Fungus", "one click makes a commander")
 	for kind in ["clubs", "slings"]:

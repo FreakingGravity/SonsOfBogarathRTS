@@ -3,8 +3,9 @@ class_name WGGuild
 extends RefCounted
 ## The Guild Hall: who leads which army, who is off duty, and what an army thinks of its commander. WGArmies holds it.
 ##
-## An army needs a commander before it can have gangs or march. Commanders are goblins of the town, picked with
-## appoint(). Gangs grow loyal to whoever leads them, in time and in battles. Whoever takes a commander away with
+## Picking a commander makes an army: raise() takes a goblin of the town and gives it an army of its own, with all slots
+## free. An army without a commander can't train gangs or march until somebody takes over with appoint(), and one that has
+## no gangs either is gone. Gangs grow loyal to whoever leads them, in time and in battles. Whoever takes a commander away with
 ## relieve() may lose some of those gangs, or all of them together with the commander, who then founds a small nation.
 ##
 ## outlook() lists everything that can come of it with its chance, so nobody is taken by surprise. Nothing else can
@@ -46,6 +47,11 @@ func settle_in(t: Dictionary) -> void:
 		for c: Dictionary in a.cards:
 			if not c.has("who"):
 				c.who = towns.person(t, WGTowns.take_id(t))
+	if not t.war.armies.all(func(a): return a.has("n")):
+		# Before armies came with their commanders, every nation had a few empty ones.
+		for i in t.war.armies.size():
+			t.war.armies[i].n = i
+		tidy(t)
 	var s: Dictionary = t.war.get("spy", {})
 	if not s.is_empty() and not s.has("who"):
 		s.who = towns.person(t, WGTowns.take_id(t))
@@ -171,6 +177,14 @@ func appoint_refusal(player: int, army: int, id: int, instead := false) -> Strin
 		return "That takes a Guild Hall."
 	if not armies.is_home(player, a):
 		return "That army is not at home."
+	var why := _taken(player, id, army)
+	if why == "" and not instead and not a.chief.is_empty():
+		return "%s leads them already." % a.chief.name
+	return why
+
+
+## Why a goblin has no time to command an army, or "".
+func _taken(player: int, id: int, army := -1) -> String:
 	var one := find(player, id)
 	if one.is_empty():
 		return "Nobody there."
@@ -181,24 +195,46 @@ func appoint_refusal(player: int, army: int, id: int, instead := false) -> Strin
 		"folk":
 			if towns.towns[player].folk.size() <= int(armies.rules.keep_folk):
 				return "Too few goblins to spare one."
-	if not instead and not a.chief.is_empty():
-		return "%s leads them already." % a.chief.name
 	return ""
 
 
-## Makes a goblin of the town, or a commander off duty, the commander of an army. Returns why not, or "".
+## Why a nation can't have one more army, or "". With id, also why that goblin can't command it.
+func raise_refusal(player: int, id := -1) -> String:
+	if not exists():
+		return "Nobody knows how."
+	if hall(player).is_empty():
+		return "That takes a Guild Hall."
+	if armies.armies(player).size() >= armies.most_armies(player):
+		return "You can't have more than %d armies." % armies.most_armies(player) if armies.most_armies(player) > 1 else "You can't have more than one army."
+	return _taken(player, id) if id >= 0 else ""
+
+
+## Makes a goblin of the town, or a commander off duty, the commander of a new army. All of its slots are free. It is the
+## last one in WGArmies.armies(). Returns why not, or "".
+func raise(player: int, id: int) -> String:
+	var why := raise_refusal(player, id) if id >= 0 else "Nobody there."
+	if why == "":
+		armies._add_army(towns.towns[player], _call(player, id))
+	return why
+
+
+## Makes a goblin of the town, or a commander off duty, the commander of an army that has none. Returns why not, or "".
 func appoint(player: int, army: int, id: int) -> String:
 	var why := appoint_refusal(player, army, id)
-	if why != "":
-		return why
+	if why == "":
+		armies.army(player, army).chief = _call(player, id)
+	return why
+
+
+## Takes a goblin away from the town or the bench, to command an army.
+func _call(player: int, id: int) -> Dictionary:
 	var one := find(player, id)
 	var t := towns.towns[player]
 	if one.post == "bench":
 		t.war.bench.erase(one.who)
 	else:
 		t.folk.erase(towns.villager(player, id))
-	armies.army(player, army).chief = one.who
-	return ""
+	return one.who
 
 
 ## Why the commander of an army can't be taken away, or "". how is one of HOW. With next, that goblin takes over.
@@ -253,7 +289,7 @@ func outlook(player: int, army: int, how: String) -> Array[Dictionary]:
 
 
 ## Takes the commander of an army away: off duty ("rest"), where they wait in the Guild Hall, or for good ("retire"), back
-## to work as a goblin like any other. With next, that goblin takes over. Returns { why } if it can't be done, or
+## to work as a goblin like any other. With next, that goblin takes over. An army that is left with nobody is gone. Returns { why } if it can't be done, or
 ## else one of outlook(), with them (the number of the new nation) if there is one.
 func relieve(player: int, army: int, how: String, next := -1) -> Dictionary:
 	var why := relieve_refusal(player, army, how, next)
@@ -295,8 +331,15 @@ func relieve(player: int, army: int, how: String, next := -1) -> Dictionary:
 			towns._add_villager(t, t.folk.size(), who)
 	if next >= 0:
 		appoint(player, army, next)
+	tidy(t)
 	told.emit(player, {"defect": "rebels", "shrink": "left", "nothing": "stayed"}[out.do], out.get("them", -1), out.gangs, spot)
 	return out
+
+
+## An army that has neither a commander nor a gang is no army any more.
+func tidy(t: Dictionary) -> void:
+	if exists():
+		t.war.armies = t.war.armies.filter(func(a): return a.busy >= 0 or not a.chief.is_empty() or not a.cards.is_empty())
 
 
 ## Sends a commander who is off duty back to work. Nobody minds. Returns why not, or "".
@@ -372,9 +415,15 @@ func _bind(c: Dictionary, who: Dictionary, more: float) -> void:
 
 # --- Nations that run themselves -----------------------------------------------------------
 
-## Finds a commander for an army: the best of those off duty and of the goblins in the town.
+## Finds a commander for an army that has none.
 func pick(player: int, army: int) -> bool:
-	var best := {}
+	var id := best(player)
+	return id >= 0 and appoint(player, army, id) == ""
+
+
+## The number of the best commander among those off duty and the goblins in the town, or -1.
+func best(player: int) -> int:
+	var out := -1
 	var most := -1
 	for one in everybody(player):
 		if not one.post in ["folk", "bench"]:
@@ -384,5 +433,5 @@ func pick(player: int, army: int) -> bool:
 			worth += int(one.who[skill])
 		if worth > most:
 			most = worth
-			best = one.who
-	return not best.is_empty() and appoint(player, army, best.id) == ""
+			out = one.who.id
+	return out
