@@ -414,6 +414,11 @@ static func record(who: Dictionary) -> String:
 	return " ".join(out) if not out.is_empty() else "Has done nothing worth writing down yet."
 
 
+func _focus(b: Button) -> void:
+	if is_instance_valid(b) and b.is_inside_tree():
+		b.grab_focus()
+
+
 func choose(id: int) -> void:
 	_keep_name()
 	chosen = id
@@ -498,7 +503,7 @@ func _fill_question() -> void:
 		b.custom_minimum_size.y = 44
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		foot.add_child(b)
-	stay.grab_focus.call_deferred()
+	_focus.call_deferred(stay)
 
 
 ## One of the things that can happen, with its chance.
@@ -579,4 +584,4 @@ func _fill_result() -> void:
 	on.custom_minimum_size.y = 44
 	on.size_flags_horizontal = SIZE_EXPAND_FILL
 	foot.add_child(on)
-	on.grab_focus.call_deferred()
+	_focus.call_deferred(on)

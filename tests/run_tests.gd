@@ -3449,6 +3449,117 @@ func spy_screen() -> void:
 	ui.queue_free()
 
 
+## The panel of the Guild Hall: opened from the map, names, picking commanders and the question before one goes.
+func guild_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var a: WGArmies = ui._armies
+	var hud: WGTownHud = ui._town_hud
+	var panel: WGGuildHud = ui._guild_hud
+	var o: Control = ui._space.overlay
+	var click := func(at: Vector2) -> void:
+		var m := InputEventMouseMotion.new()
+		m.position = at
+		o.gui_input.emit(m)
+		await process_frame
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+			e.position = at
+			o.gui_input.emit(e)
+			await process_frame
+	var button := func(text: String) -> Button:
+		for b in panel._slab.find_children("*", "Button", true, false):
+			if b.text == text and not b.is_queued_for_deletion():
+				return b
+		return null
+	var all_text := func() -> String:
+		return "\n".join(panel._slab.find_children("*", "Label", true, false).map(func(l): return l.text))
+	await click.call(hud._stock.get_center())
+	ok(panel.visible and "Set down a Guild Hall" in all_text.call(), "a click on the stock shows everybody, also without a hall")
+	ok(panel._lists.folk.find_children("*", "Button", true, false).size() == t.people(0), "one line for each goblin")
+	var clock := t.clock
+	ui._town_tools._pause.button_pressed = false
+	for i in 20:
+		await process_frame
+	ok(t.clock == clock, "the world stands still meanwhile")
+	ui._town_tools._pause.button_pressed = true
+	button.call("Close").pressed.emit()
+	ok(not panel.visible, "and it closes")
+	_rich(t, a, 0)
+	for army in a.armies(0):
+		army.chief = {}
+	t.towns[0].buildings.filter(func(b): return b.kind == "guild")[0].done = 1.0
+	# A goblin on the map.
+	var v: Dictionary = t.towns[0].folk[0]
+	ui._space.look_at_cell(v.at, 60.0, true)
+	for i in 20:
+		await process_frame
+	await click.call(hud._on_screen(ui._space.terrain.to_world(v.at, true)))
+	ok(panel.visible and panel.chosen >= 0 and not t.villager(0, panel.chosen).is_empty(), "a click on a goblin opens it there")
+	panel.choose(v.id)
+	panel._field.text = "Grandma Fungus"
+	panel._field.text_submitted.emit("Grandma Fungus")
+	ok(v.who.name == "Grandma Fungus" and v.who.own, "a name can be written")
+	for i in 3:
+		await process_frame
+	button.call("Lead the first army").pressed.emit()
+	var first: Dictionary = a.armies(0)[0]
+	ok(first.chief.get("name", "") == "Grandma Fungus", "one click makes a commander")
+	for kind in ["clubs", "slings"]:
+		a.recruit(0, first.id, kind)
+	for c in first.cards:
+		c.done = 1.0
+		c.bond = 1.0
+		c.to = first.chief.id
+	# The question. Everything it says is in the rules.
+	for how in WGGuild.HOW:
+		panel.ask(first.id, how)
+		var said: String = all_text.call()
+		ok(a.guild.outlook(0, first.id, how).all(func(x): return "%d%%" % roundi(x.chance * 100.0) in said), "%s: all chances are shown" % how)
+		var before := var_to_bytes(t.to_dict())
+		panel.back()
+		ok(panel.visible and panel.asked.is_empty() and var_to_bytes(t.to_dict()) == before, "%s: thinking better of it costs nothing" % how)
+	# It fits every window.
+	for wide in [Vector2i(1024, 640), Vector2i(1920, 1080), Vector2i(1280, 860)]:
+		root.size = wide
+		for view in 2:
+			if view == 1:
+				panel.ask(first.id, "retire")
+			for i in 4:
+				await process_frame
+			var room := Rect2(Vector2.ZERO, panel.size).grow(1.0)
+			ok(room.encloses(panel._slab.get_rect()) and panel._slab.get_rect().grow(1.0).encloses(Rect2(panel._slab.position, panel._slab.get_combined_minimum_size())), "%s, view %d: it fits" % [wide, view])
+			panel.asked = {}
+			panel._fill()
+	panel.ask(first.id, "retire")
+	panel.decide()
+	ok(panel.asked.came.do in ["defect", "shrink", "nothing"] and first.chief.is_empty(), "it happens")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	panel._input(escape)
+	ok(panel.visible and panel.asked.is_empty(), "Escape goes one step back")
+	panel._input(escape)
+	ok(not panel.visible, "and then out")
+	root.size = small
+	ui.queue_free()
+
+
 ## The old map that takes over from far away.
 func war_map() -> void:
 	for changes: Dictionary in [{"world_seed": 5}, {"world_seed": 9, "size": 256, "land_amount": 0.2}, {"world_seed": 12, "land_amount": 0.85, "mountain_amount": 0.0}]:
