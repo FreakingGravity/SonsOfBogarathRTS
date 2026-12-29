@@ -387,6 +387,7 @@ func think(player: int) -> void:
 			if fit_refusal(player, id) != "" or not rich.call(parts[id].cost):
 				continue
 			var worth := WGHash.unit(_salt(player), 9701, id.hash())
+			worth += 0.6 if KINDS[_turn(player, o.card.hash()) % 3] == parts[id].for else 0.0
 			worth += 2.0 if bad in parts[id].get("proof", []) and bad != "" else 0.0
 			worth += 2.0 if "floats" in parts[id].get("does", []) and _t(player).buildings.any(func(b): return b.get("ruin", false)) else 0.0
 			# It would rather fill an empty slot than put away what it has.
@@ -405,7 +406,7 @@ func think(player: int) -> void:
 		var some := pool(kind)
 		if some.is_empty():
 			continue
-		var one := some[int(WGHash.unit(_salt(player), 9702, kind.hash()) * some.size())]
+		var one := some[_turn(player, kind.hash()) % some.size()]
 		if rich.call(one.cost):
 			take_base(player, one.id)
 			return
@@ -416,12 +417,21 @@ func _make_room(player: int, o: Dictionary, rich: Callable) -> bool:
 	if o.parts.any(func(id): return parts[id].slot in base(player, parts[id].for).get("slots", [])):
 		return false
 	var m := of(player)
-	for id: String in o.parts:
+	var turn := _turn(player, o.card.hash())
+	for i: int in o.parts.size():
+		var id: String = o.parts[(turn + i) % o.parts.size()]
 		var p: Dictionary = parts[id]
-		for b in pool(p.for):
+		var some := pool(p.for)
+		for n in some.size():
+			var b := some[(turn + n) % some.size()]
 			if b.id != m[p.for].base and p.slot in b.slots and rich.call(b.cost) and rich.call(p.cost):
 				return take_base(player, b.id) == "" and fit(player, id) == ""
 	return false
+
+
+## Nations take turns with what they like, so that neighbours don't all become the same.
+func _turn(player: int, about: int) -> int:
+	return player + int(WGHash.unit(_towns.get_ref()._world.final_seed, 9703, about) * 60.0)
 
 
 func _salt(player: int) -> int:
@@ -442,16 +452,32 @@ func ballot(deck: WGDeck, number: int, count := 3) -> PackedStringArray:
 	var salt := WGHash.combine(_towns.get_ref()._world.final_seed, 9710, number)
 	# What came last time can wait, and so can what is still going on.
 	some.sort_custom(func(a, b): return int(_busy(deck, a)) < int(_busy(deck, b)) if _busy(deck, a) != _busy(deck, b) else WGHash.unit(salt, a.hash()) < WGHash.unit(salt, b.hash()))
-	for id: String in some.slice(0, count):
-		out.append(id)
+	# Never two that teach the same, such as snow and ice, or there would be nothing to choose.
+	var taught := {}
+	# What came last has had its turn.
+	if not deck.plays.is_empty():
+		taught[_lesson(deck.plays[-1].card)] = true
+	for id: String in some:
+		var lesson := _lesson(id)
+		if out.size() < count and not taught.has(lesson):
+			taught[lesson] = true
+			out.append(id)
 	return out
 
 
-static func _busy(deck: WGDeck, id: String) -> bool:
-	return deck.plays.any(func(p): return p.card == id)
+func _busy(deck: WGDeck, id: String) -> bool:
+	return deck.plays.any(func(p): return _lesson(p.card) == _lesson(id))
 
 
-## What a nation that runs itself votes for: a card it has an answer to, or one that it can learn something from.
+## What a world card teaches, the same for cards that bring the same pieces.
+func _lesson(card: String) -> String:
+	for id: String in parts:
+		if card in parts[id].from:
+			return parts[id].from[0]
+	return card
+
+
+## What a nation that runs itself votes for: above all one that has not taught it anything yet.
 func choice(player: int, cards: PackedStringArray, number: int) -> String:
 	var m := of(player)
 	var best := ""
@@ -459,8 +485,8 @@ func choice(player: int, cards: PackedStringArray, number: int) -> String:
 	for id in cards:
 		var worth := WGHash.unit(_salt(player), 9711, number, id.hash())
 		for p in fitted(player):
-			worth += 0.5 if id in p.from else 0.0
-		worth += 0.25 if parts.keys().any(func(k): return id in parts[k].from and not k in m.own) else 0.0
+			worth += 0.15 if id in p.from else 0.0
+		worth += 0.6 if not parts.keys().any(func(k): return id in parts[k].from and k in m.own) else 0.0
 		if worth > most:
 			most = worth
 			best = id

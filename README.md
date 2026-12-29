@@ -277,6 +277,13 @@ be hauled on) `train` (armies and spies train there) and `muster` (commanders ar
 the template of a town: `home`, `work`, `store` (near places to gather) or `edge` (by a road out of town). A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
 hut. `town_lines` is what goblins say, unless the player has picked another way of speaking.
 
+`tables/75_makes.json` has the homes, tools and weapons. `make_bases` are the bases: what they are `for` (home, tool or
+weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
+the `price` of a hut. `make_parts` are the pieces: the `slot` they go in, the world cards they come `from`, and what they
+do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). `makes.woes` says
+which cards and biomes slow down a town and by how much, and `vote_seconds` and `vote_cards` are for the vote. The shapes
+of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_makes.gd` for the rules.
+
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
 nation notices spies with: `eyes`, `nose`, `web` or `steps`. `grows` is what the player reads about the template while

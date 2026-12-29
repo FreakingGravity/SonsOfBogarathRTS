@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Homes, tools and weapons work like the creatures.** Every nation has a base for each, and changes it with pieces, on
+  the new Makes page of the book. The Stone Age has nine bases: Bone Hut, Hide Tent and Mud Den, Hand Axe, Digging Stick
+  and Hammer Stone, Heavy Club, Long Spear and Throwing Stick. Later ages can add their own to the pool in the tables.
+  Huts, villagers and gangs show what their nation chose.
+- **The world teaches the pieces.** When a world card lands, every nation may take one of the three pieces that answer
+  it. There are twelve: Stilts, Reed Raft and Fish Hook for floods, Fur Walls, Fur Mittens and Ice Tooth for snow, Smoke
+  Pots, Cap Knife and Spore Bag for blight, Deep Well, Water Skin and Dust Cloth for drought.
+- **The nations vote on how the world changes**, every four minutes. Drop a pebble on one of three world cards. Whoever
+  put the most on the winner picks the place, and that can be a town. Two new rare items give one more vote each.
+- **The land matters to towns.** Floods leave ruins, which can be put up again for half the price once the ground is dry.
+  Snow, blight and drought slow down the work until a piece makes them harmless. Hearths always stay dry and nobody dies.
+- Armies with rafts cross rivers and lakes. Nobody fights on the water.
 - **Gather rates.** Under your food, wood and stone stands how much each of them grows or shrinks in a minute. Point at
   them to see what is brought home, what is eaten, what new goblins take, what waits at camps and how long the food
   lasts. Pointing at a goblin, a Storage Camp or a Mushroom Patch shows what it brings in a minute.

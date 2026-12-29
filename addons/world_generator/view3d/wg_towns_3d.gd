@@ -817,7 +817,7 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 			var afloat := armies.afloat(t, a)
 			if afloat:
 				at.y = terrain.surface_height(Vector2(at.x, at.z))
-				_put(rows.make_raft, at, Vector3(0, at.y - terrain.surface_height(Vector2(at.x, at.z), true), 0), 58.0 * grow, a.yaw)
+				_put(rows.make_raft, at, Vector3(0, at.y - terrain.surface_height(Vector2(at.x, at.z), true), 0), 50.0 * grow, a.yaw)
 			for i in some.size() + 1:
 				var kind: String = "chief" if i == 0 else (some[i - 1].kind if some[i - 1].kind in WGPeople.GEAR else "clubs")
 				var off := Vector2(0, -9.0) if i == 0 else Vector2(((i - 1) % 3 - 1) * 14.0, 9.0 + 13.0 * ((i - 1) / 3))
