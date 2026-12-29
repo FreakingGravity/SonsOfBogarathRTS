@@ -1324,7 +1324,7 @@ func _rise(who: Dictionary) -> void:
 	var up := 0.0
 	if who.get("how", "") == "fly" and not who.path.is_empty():
 		up = clampf(who.at.distance_to(who.path[-1]) * _world.cell_meters() / 70.0, 0.0, 1.0)
-	elif who.get("high", 0.0) == 0.0:
+	elif not who.has("high"):
 		return
 	who.high_was = who.get("high", 0.0)
 	who.high = move_toward(who.high_was, up, STEP * 0.8)
@@ -1426,6 +1426,16 @@ func _on_foot(player: int, from: Vector2, to: Vector2, home: String, ways := [])
 	out.append_array(middle.slice(1, -1))
 	out.append(to)
 	return out
+
+
+## Whether a way leads over the ground that feet wear paths into, and not through water, rock or the air.
+func on_ground(home: String, way: PackedVector2Array) -> bool:
+	if natures.is_empty():
+		return true
+	for i in way.size() - 1:
+		if not _straight(home, way[i], way[i + 1]):
+			return false
+	return true
 
 
 func _straight(home: String, from: Vector2, to: Vector2) -> bool:

@@ -172,6 +172,8 @@ func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dict
 				web.append(Vector3(p.x, p.y, gone + long * share))
 			gone += long
 	for way in towns.supply_lines(t.player):
+		if not towns.on_ground(t.home, way.path):
+			continue
 		var line := PackedVector2Array()
 		for i in range(way.path.size() - 1, -1, -1):
 			line.append((way.path[i] - middle) * m)
@@ -224,7 +226,7 @@ func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dict
 		if from.distance_to(goal.at) < 9.0:
 			continue
 		var way := towns.route(t.player, from / m + middle, goal.at / m + middle)
-		if way.is_empty():
+		if way.is_empty() or not towns.on_ground(t.home, way):
 			continue
 		var line := PackedVector2Array()
 		if way.size() == 2:

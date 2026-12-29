@@ -6,6 +6,8 @@ extends Node3D
 ## after something was built.
 
 ## A villager is drawn this many metres tall and wide, much larger than life, like the animals.
+## How high people fly, in metres.
+const FLIGHT := 26.0
 const VILLAGER := 13.0
 const NODE := 27.0
 const STONE := 17.0
@@ -405,7 +407,7 @@ func _put_places(eye: Vector3) -> void:
 			_put(rows.rag, at, Vector3.ZERO, s, turn, color)
 		if eye.distance_to(home) < GONE:
 			for line in _lines[t.player]:
-				_put_path(rows.pebble, line.path, eye)
+				_put_path(rows.pebble, line.path, eye, t.home)
 	if guide:
 		_put_guide(rows, eye)
 	if ghost:
@@ -713,7 +715,7 @@ func _put_heaps(rows: Dictionary, at: Vector3, s: float, b: Dictionary, t: Dicti
 
 
 ## Flat stones along both sides of a trodden path.
-func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3) -> void:
+func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3, home: String) -> void:
 	var m := world.cell_meters()
 	var gone := 26.0
 	for i in path.size() - 1:
@@ -726,6 +728,10 @@ func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3)
 		while gone < long:
 			var k := int(gone / 13.0)
 			var spot := from + way * (gone / long)
+			if not towns._stands(home, spot):
+				# Nobody lays stones in the water.
+				gone += 13.0
+				continue
 			for out: float in [-1.0, 1.0]:
 				var wobble := WGHash.unit(95, k, i, int(out) + 1)
 				var at := _ground(spot + side * out * (0.8 + 0.5 * wobble))
@@ -786,6 +792,13 @@ func _put_villagers(eye: Vector3) -> void:
 			var wings := -1.0
 			if kind.swims and t.home == "sea" and not hauls:
 				spot.y += size * (0.28 + 0.06 * sin(clock * 1.1 + v.id))
+			var up := 0.0 if lifted else _aloft(v, spot, yaw, size)
+			if up > 0.0:
+				spot.y += up
+				wings = _beat(v)
+				pace = 0.0
+			elif not lifted:
+				spot.y -= _under(t, cell, spot, size)
 			if lifted:
 				wings = 1.0
 				spot.y += 9.0 + sin(clock * 5.0) * 0.8
@@ -841,10 +854,12 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 			var walks: bool = not a.path.is_empty() and a.was != a.at
 			moving = moving or (running and (walks or far < GONE))
 			var tall := BANNER * clampf(pow(far / 700.0, 0.9), 1.0, 5.0)
-			_put(rows.pole, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, turn)
+			# The banner goes up with whoever carries it.
+			var up := 0.0 if lifted else _aloft(a, at, a.yaw, VILLAGER)
+			_put(rows.pole, at, Vector3(0, 3.0 if lifted else up, 0), tall, turn)
 			var own: bool = flags.has(t.player)
-			_put(rows.flag if own else rows.cloth, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, turn + 0.12 * sin(clock * 2.1 + a.id), Color.WHITE if own else color)
-			seen_armies.append({"player": t.player, "id": a.id, "at": at, "tall": tall})
+			_put(rows.flag if own else rows.cloth, at, Vector3(0, 3.0 if lifted else up, 0), tall, turn + 0.12 * sin(clock * 2.1 + a.id), Color.WHITE if own else color)
+			seen_armies.append({"player": t.player, "id": a.id, "at": at + Vector3(0, up, 0), "tall": tall})
 			var folk := people(t.player)
 			if far > GONE or not folk.ready:
 				continue
@@ -863,13 +878,18 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 				var spot := Vector3(at.x + off.x, 0, at.z + off.y)
 				spot.y = at.y + 5.0 * grow if afloat else terrain.surface_height(Vector2(spot.x, spot.z), true)
 				var size := VILLAGER * grow * (1.12 if i == 0 else 1.0)
-				if folk.swims and t.home == "sea":
+				if folk.swims and t.home == "sea" and up == 0.0:
 					spot.y += size * (0.28 + 0.06 * sin(clock * 1.1 + i))
+				if up > 0.0:
+					# All at one height, whatever lies below.
+					spot.y = at.y + up + sin(clock * 1.7 + i * 2.1) * 1.5
+				elif not afloat:
+					spot.y -= _under(t, _cell_at(spot), spot, size)
 				var yaw: float = a.yaw + (0.0 if walks else sin(clock * 0.6 + i * 2.0) * 0.4)
 				var c := cos(yaw) * size
 				var n := sin(yaw) * size
 				var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, size, 0.0, spot.y, -n, 0.0, c, spot.z, 1.0, 1.0, 1.0, 1.0,
-					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks else 0.0, -1.0, WGHash.unit(a.id, 98, i)])
+					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks and up == 0.0 else 0.0, _beat(a), WGHash.unit(a.id, 98, i)])
 				_wear(rows, folk, "near" if far < CLOSE else "far", row)
 				_wear(rows, folk, "arms_" + arms if kind == "clubs" and arms != "" else "gear_" + kind, row)
 				if i > 0 and kind != "shields" and kind != "sneaks":
@@ -897,16 +917,54 @@ func _put_spies(rows: Dictionary, eye: Vector3) -> void:
 		var size := VILLAGER * clampf(pow(far / 600.0, 0.9), 1.0, 2.4) * 1.05
 		if lifted:
 			at.y += 9.0
+		else:
+			var up := _aloft(s, at, s.yaw, size)
+			at.y += up if up > 0.0 else -_under(t, _cell_at(at), at, size)
 		var yaw: float = s.yaw + (0.0 if walks else sin(clock * 0.9) * 0.7)
 		var c := cos(yaw) * size
 		var n := sin(yaw) * size
 		var hidden: bool = s.seen.is_empty() and s.phase != "home"
 		var tone := Color(0.72, 0.78, 1.0) if hidden else Color.WHITE
 		var row := PackedFloat32Array([c, 0.0, n, at.x, 0.0, size, 0.0, at.y, -n, 0.0, c, at.z, tone.r, tone.g, tone.b, 1.0,
-			fposmod(s.gone / (size * 0.62), 64.0) if walks else 0.0, 0.5 if walks else 0.0, -1.0, WGHash.unit(t.player, 99)])
+			fposmod(s.gone / (size * 0.62), 64.0) if walks else 0.0, 0.5 if walks and not s.has("high") else 0.0, _beat(s), WGHash.unit(t.player, 99)])
 		_wear(rows, kind, "near" if far < CLOSE else "far", row)
 		_wear(rows, kind, "gear_spy", row)
 		seen_spies.append({"player": t.player, "at": at, "tall": size * kind.tall})
+
+
+## How far above the ground somebody flies, in metres. Hills and cliffs on the way are passed at an even height.
+func _aloft(who: Dictionary, at: Vector3, yaw: float, size: float) -> float:
+	if not who.has("high"):
+		return 0.0
+	var high := smoothstep(0.0, 1.0, towns.height_of(who))
+	var way := Vector2(-sin(yaw), -cos(yaw))
+	var here := Vector2(at.x, at.z)
+	var ground := terrain.surface_height(here)
+	var even := 0.0
+	for i in 7:
+		even += terrain.surface_height(here + way * (i - 3) * 22.0) / 7.0
+	var top := maxf(even + FLIGHT + size * 0.5 + 6.0 * WGHash.unit(int(who.get("id", 0)), 95), ground + FLIGHT * 0.5)
+	return maxf(lerpf(maxf(ground, at.y), top, high) - at.y, 0.01)
+
+
+## The wings: folded on the ground, and beating in the air. See creature.gdshader.
+func _beat(who: Dictionary) -> float:
+	return lerpf(-1.0, 1.0, clampf(towns.height_of(who) * 6.0, 0.0, 1.0)) if who.has("high") else -1.0
+
+
+## How far somebody sinks into what it swims or digs through. Above 0 only for creatures that can do that.
+func _under(t: Dictionary, cell: Vector2, at: Vector3, size: float) -> float:
+	var ways: Array = towns.nature(t.player).get("ways", [])
+	if ways.is_empty() or t.home == "sea" or towns._stands(t.home, cell):
+		return 0.0
+	if towns._wet(t.home, cell):
+		# Up to the neck in the water, or on the bottom where it is shallow.
+		return minf(at.y - terrain.surface_height(Vector2(at.x, at.z)) + size * 0.4, 0.0) if ways.has("sea") else 0.0
+	return size * 1.6 if ways.has("dig") and not (ways.has("climb") and t.home == "land") else 0.0
+
+
+func _cell_at(at: Vector3) -> Vector2:
+	return terrain.to_cell(at)
 
 
 func _ground(cell: Vector2) -> Vector3:

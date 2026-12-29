@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself", "makes", "makes_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -1235,6 +1235,129 @@ func flood(mask: PackedByteArray, n: int, from: int) -> PackedByteArray:
 
 
 ## Townspeople and units look like the creature of their nation, whatever it is.
+## What creatures can do by nature: ways over ground where goblins don't get, and traits that count.
+func nature() -> void:
+	var tables := WGTables.load_default()
+	var c := WGCreatures.new(null, tables)
+	var by: Dictionary = tables.town.nature
+	var kind := func(body: String, cards := [], home := "land") -> Dictionary:
+		return WGNature.of(c.make(body, cards, home), home, by, c.bodies[body].get("skills", {}))
+	ok(WGNature.of({}, "land", by).is_empty(), "goblins have no special nature")
+	ok(kind.call("winged").ways == ["air"] and kind.call("gloomwing", [], "deep").ways == ["air"], "wings fly")
+	ok(kind.call("serpent", [], "sea").ways == ["land"] and kind.call("swimmer", [], "sea").ways.is_empty(), "serpents leave the water")
+	ok(kind.call("digger", [], "deep").ways == ["dig"] and kind.call("four_legged", ["miners_hands"]).ways == ["dig"], "claws dig")
+	ok(kind.call("four_legged", ["tidal_feet"]).ways == ["sea"] and kind.call("many_legged").ways == ["sea", "climb"], "webbed feet swim and many legs climb")
+	ok(kind.call("four_legged").carry > 1.4 and kind.call("two_legged").build > 1.2, "bodies without special ways are good at work")
+	for body: String in c.bodies:
+		for home in ["land", "sea", "deep"]:
+			for card: String in c.cards:
+				var n: Dictionary = kind.call(body, [card], home)
+				var fair: bool = n.ways.all(func(w): return w in WGNature.WAYS + PackedStringArray(["land"]))
+				for key in ["pace", "carry", "gather", "build", "stone", "swim", "heal", "grow", "hide"]:
+					fair = fair and n[key] > 0.6 and n[key] < 2.4
+				if not fair:
+					ok(false, "%s with %s in %s is fair: %s" % [body, card, home, n])
+	ok(WGNature.describe(kind.call("winged"), by).size() > 0, "it can be told in words")
+
+	var w := build({"world_seed": 5}, tables)
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, WGBogarite.new(w, tables))
+	var m := w.cell_meters()
+	var me := 0
+	while t.towns[me].home != "land":
+		me += 1
+	var home: Vector2 = t.hearth(me).at
+	var set_nature := func(n: Dictionary) -> void:
+		var list: Array = []
+		for i in t.towns.size():
+			list.append(n if i == me else {})
+		t.natures = list
+
+	# Places on the land that are hard to get to on foot.
+	var goals: Array[Vector2] = []
+	for i in 4000:
+		var spot := home + Vector2.from_angle(i * 2.4) * lerpf(150.0, 1400.0, i / 4000.0) / m
+		if t._stands("land", spot) and i % 9 == 0:
+			goals.append(spot)
+	var plain: Array = goals.map(func(g): return t.trip(me, home, g))
+	var checks := {"winged": "fly", "four_legged+tidal_feet": "swim", "many_legged": "climb", "four_legged+miners_hands": "dig"}
+	for who: String in checks:
+		var parts := Array(who.split("+"))
+		set_nature.call(kind.call(parts[0], parts.slice(1)))
+		var from := Time.get_ticks_msec()
+		var shorter := 0
+		var worse := 0
+		var good := true
+		var opened := 0
+		for i in goals.size():
+			var way := t.trip(me, home, goals[i])
+			shorter += int(way.long < plain[i].long * 0.95)
+			opened += int(plain[i].long == INF and way.long < INF)
+			worse += int(way.long > plain[i].long + 0.01)
+			for k in way.path.size():
+				good = good and way.path[k].is_finite()
+			if not way.path.is_empty():
+				good = good and way.path[0] == home and way.path[-1] == goals[i]
+			if checks[who] == "swim" and way.path != plain[i].path:
+				for k in range(1, way.path.size() - 2):
+					good = good and t._straight("land+sea", way.path[k], way.path[k + 1])
+		print("%s: %d of %d ways shorter, %d new, %d ms" % [who, shorter, goals.size(), opened, Time.get_ticks_msec() - from])
+		ok(good and worse == 0, "%s: ways are whole and never longer (%d are)" % [who, worse])
+		ok(shorter > 0, "%s: some ways are shorter" % who)
+
+	# Flying: long trips only, up and down again, and faster.
+	set_nature.call(kind.call("winged"))
+	var near := goals[0]
+	for g in goals:
+		if g.distance_to(home) * m > 700.0:
+			near = g
+			break
+	ok(t.trip(me, home, home + Vector2(20.0 / m, 0)).how == "", "nobody flies across the yard")
+	var town := t.towns[me]
+	var v: Dictionary = town.folk[0]
+	v.at = home
+	t._send(town, v, near)
+	ok(v.how == "fly" and v.path.size() == 1, "a long trip is flown straight")
+	var top := 0.0
+	var from_clock := t.clock
+	while not v.path.is_empty() and t.clock < 300.0:
+		t.pass_time(WGTowns.STEP)
+		top = maxf(top, t.height_of(v))
+	var took := t.clock - from_clock
+	ok(top == 1.0, "it goes all the way up")
+	ok(v.at.is_equal_approx(near) and t.height_of(v) < 0.35, "and comes down where it wanted to go (%.2f)" % t.height_of(v))
+	ok(took < near.distance_to(home) * m / float(t.rules.walk) * 0.65, "it takes much less time than walking (%.0f s)" % took)
+	t.pass_time(2.0)
+	ok(not v.has("high"), "then it stands on the ground")
+
+	# Work goes on across the water, and is saved.
+	t.pass_time(40.0)
+	var again := WGTowns.from_dict(t.to_dict(), w, tables)
+	again.natures = t.natures
+	WGArmies.new(again, tables, WGBogarite.new(w, tables))
+	t.pass_time(20.0)
+	again.pass_time(20.0)
+	ok(t.to_dict().towns[me].folk.hash() == again.to_dict().towns[me].folk.hash(), "saved towns fly on the same way")
+
+	# Carrying.
+	set_nature.call(kind.call("four_legged"))
+	var load := t._armful(town)
+	ok(load == 15, "a four-legged creature carries half as much again (%d)" % load)
+
+	# Battles.
+	for one in [[["too_much_porridge"], 1], [["pocket_edition"], -1]]:
+		set_nature.call(kind.call("four_legged", one[0]))
+		var army: Dictionary = a.armies(me)[0] if not a.armies(me).is_empty() else {}
+		if army.is_empty():
+			continue
+		army.chief = town.folk[1].who
+		army.cards = [{"id": 991, "kind": "clubs", "done": 1.0, "left": 1.0}]
+		var set_up := a.setup_of({"type": "kingdom", "seed": 1, "at": home, "sides": [{"player": me, "army": army.id}]})
+		var boon: Dictionary = set_up.sides[0].gangs[0].boon
+		ok(signf(boon.hit - 1.0) == one[1] and signf(boon.health - 1.0) == one[1], "%s counts in battle (%s)" % [one[0][0], boon])
+		army.cards = []
+
+
 func people() -> void:
 	var tables := WGTables.load_default()
 	var c := WGCreatures.new(null, tables)
