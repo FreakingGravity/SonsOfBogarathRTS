@@ -255,6 +255,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.color = Color(str(tables.bogarite.color))
 	_space.landmarks.world = w
+	_space.war_map.show_world(w, _campaign)
 	for key in images:
 		_images[key] = ImageTexture.create_from_image(images[key])
 	_dot_colors.clear()
@@ -407,6 +408,7 @@ func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> v
 	_space.visitors.dirty = true
 	_space.herds.show_world(w)
 	_space.landmarks.world = w
+	_space.war_map.show_world(w)
 	_describe_world()
 	_map.queue_redraw()
 	_space.wake()
@@ -512,6 +514,8 @@ func _draw_markers_3d(canvas: Control) -> void:
 		return
 	var near := _space.distance() / world.config.world_meters
 	_draw_markers(canvas, clampf(2.0 / sqrt(maxf(near, 0.05)), 2.0, 6.0), _space.to_screen)
+	if _space.war_map.covers():
+		return
 	var text := "%s terrain triangles" % String.num_int64(_space.triangles()).insert(maxi(str(_space.triangles()).length() - 3, 1), ",")
 	canvas.draw_string(get_theme_default_font(), Vector2(10, canvas.size.y - 10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(TEXT, 0.6))
 
@@ -556,6 +560,8 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 	var layer := _layer()
 	var font := get_theme_default_font()
 	var middle := Vector2(0.5, 0.5)
+	# The war map has signs of its own for all but the resources and the cards.
+	var inked := canvas != _map and _space.war_map.shown()
 	if _show_resources.button_pressed:
 		for n in world.resources:
 			if n.layer != layer:
@@ -582,7 +588,7 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			if p != Vector2.INF:
 				canvas.draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), INK)
 				canvas.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color("#ffd23f"))
-	if layer <= 0:
+	if layer <= 0 and not inked:
 		for e in world.entrances:
 			var p: Vector2 = place.call(Vector2(e.pos) + middle)
 			var r: float = {"small": 5.0, "medium": 7.0, "huge": 10.0}[e.size]
@@ -594,9 +600,9 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			var p: Vector2 = place.call(play.at * world.size)
 			if p != Vector2.INF:
 				WGDeckHud.draw_tag(canvas, p, play)
-	if layer < 0 and _dragon:
+	if layer < 0 and _dragon and not inked:
 		_draw_visitors(canvas, place)
-	if layer < 0:
+	if layer < 0 and not inked:
 		for s in world.starts:
 			var p: Vector2 = place.call(Vector2(s.pos) + middle)
 			if p == Vector2.INF or (_show_town.button_pressed and canvas != _map and _space.distance() < 2500.0):
@@ -951,6 +957,12 @@ func _build_ui() -> void:
 	wild.button_pressed = true
 	wild.toggled.connect(func(on: bool): _space.herds.visible = on; _space.herds.dirty = true; _space.herds.moving = false; _space.wake())
 	_tools_3d.add_child(wild)
+	var old_map := CheckBox.new()
+	old_map.text = "War map"
+	old_map.button_pressed = true
+	old_map.tooltip_text = "From far away, show the world as an old inked map"
+	old_map.toggled.connect(func(on: bool): _space.war_map.enabled = on)
+	_tools_3d.add_child(old_map)
 	_tools_3d.add_child(_label("Height", MUTED, false))
 	var tall := HSlider.new()
 	tall.min_value = 1.0
@@ -959,7 +971,7 @@ func _build_ui() -> void:
 	tall.value = 2.0
 	tall.custom_minimum_size.x = 90
 	tall.size_flags_vertical = SIZE_SHRINK_CENTER
-	tall.value_changed.connect(func(v: float): _space.terrain.height_scale = v; _space.wake())
+	tall.value_changed.connect(func(v: float): _space.tallness = v)
 	_tools_3d.add_child(tall)
 	var whole := Button.new()
 	whole.text = "Whole map"

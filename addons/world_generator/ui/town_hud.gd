@@ -107,6 +107,8 @@ func show_hand(on: bool) -> void:
 		return
 	_on = on
 	visible = on
+	view.war_map.player = player if on else -1
+	view.wake()
 	_let_go()
 	book.player = player
 	view.towns.eyes = player
@@ -321,6 +323,9 @@ func _find(at: Vector2) -> Dictionary:
 		var top := _on_screen(s.at + Vector3(0, s.tall, 0))
 		if foot != Vector2.INF and top != Vector2.INF and at.distance_to((foot + top) * 0.5) < maxf(foot.distance_to(top) * 0.62, 14.0):
 			return {"spy": s.player}
+	var block := view.war_map.army_at(at)
+	if block:
+		return block
 	for a in view.towns.seen_armies:
 		var pole := _on_screen(a.at)
 		var tip := _on_screen(a.at + Vector3(0, a.tall, 0))
@@ -523,6 +528,9 @@ func _army_target(cell: Vector2) -> Dictionary:
 		var middle := _on_screen(s.at + Vector3(0, s.tall * 0.5, 0))
 		if s.player != player and middle != Vector2.INF and middle.distance_to(_mouse) < 30.0:
 			return {"spy": s.player}
+	var block := view.war_map.army_at(_mouse)
+	if block and block.player != player:
+		return {"player": block.player, "army": block.army}
 	for a in view.towns.seen_armies:
 		var tip := _on_screen(a.at + Vector3(0, a.tall * 0.7, 0))
 		if a.player != player and tip != Vector2.INF and tip.distance_to(_mouse) < 30.0:
