@@ -34,6 +34,9 @@ var gangs: Array[Dictionary] = []
 var battle_plans: Array[Dictionary] = []
 var battle_cards: Array[Dictionary] = []
 var battle_lines := {}
+## Armies on the map and what the Thinking Rock finds out. See WGArmies.
+var army := {}
+var ideas: Array[Dictionary] = []
 var errors: PackedStringArray = []
 
 
@@ -67,7 +70,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -77,7 +80,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["battle", battle], ["battle_lines", battle_lines]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["battle", battle], ["battle_lines", battle_lines], ["army", army]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -420,8 +423,30 @@ func _check_battles() -> void:
 			errors.append(title + ": on must be own, foe or all")
 		if not c.get("effects") is Array or c.effects.is_empty() or not c.effects.all(func(e): return e is Dictionary and str(e.get("do", "")) in WGBattle.EFFECTS):
 			errors.append("%s needs effects, each one of %s" % [title, ", ".join(WGBattle.EFFECTS)])
+	_check_armies()
 	if not battle_lines.values().all(func(l): return l is Array):
 		errors.append("battle_lines must be lists of sentences")
+
+
+func _check_armies() -> void:
+	for key in ["armies", "slots", "keep_folk", "pace", "heal_seconds", "rest_seconds"]:
+		_check_number(army, key, "Army", 0.1)
+	for key in ["attack_after", "town_share", "town_most", "ambush_least", "ambush_most", "hill_power", "field_food"]:
+		_check_number(army, key, "Army", 0.0)
+	if battle_plans.is_empty():
+		errors.append("Battle: there must be at least one plan")
+	var before := {}
+	for i in ideas:
+		var title := "Idea \"%s\"" % i.id
+		if str(i.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		_check_goods(i.get("cost"), title)
+		_check_number(i, "seconds", title, 1.0)
+		if not i.get("gives") is Dictionary or not i.gives.keys().all(func(k): return k in ["slots", "armies", "talk"]):
+			errors.append(title + ": gives must hold slots, armies or talk")
+		if i.get("needs", "") != "" and not before.has(i.needs):
+			errors.append("%s: needs an idea that comes before it" % title)
+		before[i.id] = true
 
 
 func _check_goods(goods: Variant, title: String) -> void:

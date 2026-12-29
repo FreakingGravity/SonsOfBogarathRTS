@@ -20,6 +20,28 @@
 			"ambush": {"name": "Ambush", "goal": "Raiders have to stop the sledges. Everybody else has to get them across.", "seconds": 200, "sledges": 2}
 		}
 	},
+	"army": {
+		"armies": 3,
+		"slots": 3,
+		"keep_folk": 3,
+		"pace": 1.25,
+		"heal_seconds": 90,
+		"rest_seconds": 210,
+		"attack_after": 660,
+		"town_share": 0.5,
+		"town_most": 200,
+		"ambush_least": 25,
+		"ambush_most": 90,
+		"hill_power": 60,
+		"field_food": 50
+	},
+	"ideas": [
+		{"id": "fourth_name", "name": "A Fourth Name", "text": "The chief can now remember four. He is very tired.", "rule": "Every army has one more card slot.", "cost": {"food": 60, "wood": 60, "stone": 40}, "seconds": 60, "gives": {"slots": 1}},
+		{"id": "talking_drums", "name": "Talking Drums", "text": "One knock is yes. Two knocks is soup.", "rule": "Orders reach further, are never misheard, and gangs can guard and fall back.", "cost": {"food": 40, "wood": 120}, "seconds": 75, "gives": {"talk": 1}},
+		{"id": "spare_hat", "name": "A Spare Hat", "text": "Whoever wears it is in charge. Nobody asked who made it.", "rule": "One more army.", "needs": "fourth_name", "cost": {"food": 120, "wood": 90, "stone": 60}, "seconds": 90, "gives": {"armies": 1}},
+		{"id": "fifth_finger", "name": "The Fifth Finger", "text": "It was a thumb all along.", "rule": "Every army has one more card slot.", "needs": "fourth_name", "cost": {"food": 140, "wood": 120, "stone": 120}, "seconds": 100, "gives": {"slots": 1}},
+		{"id": "hive_mind", "name": "Hive Mind", "text": "Everybody thinks the same thing. It is mostly about lunch.", "rule": "Gangs hear you anywhere and at once, and you can steer them by hand. If the chief falls, all of them reel.", "needs": "talking_drums", "cost": {"food": 200, "wood": 120, "stone": 160}, "seconds": 140, "gives": {"talk": 1}}
+	],
 	"gangs": [
 		{"id": "clubs", "name": "Clubbers", "act": "line", "text": "Walk up. Hit. Repeat.", "rule": "Go for the nearest foe and stay together. Good at everything, best at nothing.",
 			"slots": 1, "cost": {"wood": 10, "stone": 10}, "seconds": 14, "folk": 9, "health": 5, "pace": 30, "hit": 0.6, "hurt": 1, "every": 1.0, "steady": 1.0},

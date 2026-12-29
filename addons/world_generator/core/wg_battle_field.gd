@@ -24,7 +24,7 @@ var middle := Vector2.ZERO
 var starts: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 ## Plants and rocks: { kind, at, tall, tint, turn }.
 var plants: Array[Dictionary] = []
-## Buildings of a town that stand here: { kind, at, turn, radius }.
+## Buildings of a town that stand here: { kind, at, turn, radius, player }.
 var buildings: Array[Dictionary] = []
 ## What kind of place this is, for the deck: some of "woods", "water", "high", "cold", "hot", "wet", "sea" and "town".
 var tags: PackedStringArray = []
@@ -45,7 +45,7 @@ static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, so
 	for b: Dictionary in some:
 		var at: Vector2 = b.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
 		if at.distance_to(f.middle) < ARENA:
-			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius)})
+			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius), "player": int(b.get("player", 0))})
 	if not f.buildings.is_empty():
 		f.plants = f.plants.filter(func(p): return f.buildings.all(func(b): return p.at.distance_to(b.at) > b.radius + 10.0))
 	f._find_ways(come)

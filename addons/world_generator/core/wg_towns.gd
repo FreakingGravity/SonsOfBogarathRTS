@@ -15,7 +15,7 @@ extends RefCounted
 ## or building it is about.
 signal happened(player: int, what: String, id: int)
 ## Something between two nations. what is "seen" (raiders on the land of player), "robbed" (they took a load
-## from player) or "beaten" (player sent a fighter of theirs home). at is the place in cells.
+## from player), "army" (an army of theirs is on the land of player) or "beaten" (player sent a fighter of theirs home). at is the place in cells.
 signal clash(player: int, them: int, what: String, at: Vector2)
 
 const GOODS: PackedStringArray = ["food", "wood", "stone"]
@@ -176,6 +176,14 @@ func beds(player: int) -> int:
 	return _sum(player, "beds")
 
 
+## Everybody who eats and sleeps here: villagers, and one goblin for every gang in the armies. See WGArmies.
+func people(player: int) -> int:
+	var out: int = towns[player].folk.size()
+	for a: Dictionary in towns[player].get("war", {}).get("armies", []):
+		out += a.cards.size()
+	return out
+
+
 func _sum(player: int, key: String) -> int:
 	var out := 0
 	for b: Dictionary in towns[player].buildings:
@@ -188,7 +196,7 @@ func _sum(player: int, key: String) -> int:
 func rank(player: int) -> String:
 	var out := ""
 	for r in rules.ranks:
-		if towns[player].folk.size() >= int(r.folk):
+		if people(player) >= int(r.folk):
 			out = r.name
 	return out
 
@@ -491,12 +499,12 @@ func place_of(v: Dictionary) -> Vector2:
 
 
 func _step(t: Dictionary) -> void:
-	t.goods.food = maxf(t.goods.food - t.folk.size() * float(rules.eat) * STEP / 60.0, 0.0)
+	t.goods.food = maxf(t.goods.food - people(t.player) * float(rules.eat) * STEP / 60.0, 0.0)
 	var hungry: bool = t.goods.food <= 0.0
 	if hungry and not t.hungry:
 		happened.emit(t.player, "hungry", t.folk[0].id)
 	t.hungry = hungry
-	if t.folk.size() < mini(beds(t.player), int(rules.most_folk)) and t.goods.food >= float(rules.birth_food):
+	if people(t.player) < mini(beds(t.player), int(rules.most_folk)) and t.goods.food >= float(rules.birth_food):
 		t.grown += STEP
 		if t.grown >= float(rules.birth_seconds):
 			t.grown = 0.0
@@ -957,7 +965,7 @@ func _think(t: Dictionary) -> void:
 					break
 	if t.buildings.all(func(b): return b.done >= 1.0):
 		var plan: Array = rules.plan
-		var next: String = plan[t.buildings.size() - 1] if t.buildings.size() <= plan.size() else ("hut" if t.folk.size() >= beds(t.player) and t.folk.size() < int(rules.most_folk) else "")
+		var next: String = plan[t.buildings.size() - 1] if t.buildings.size() <= plan.size() else ("hut" if people(t.player) >= beds(t.player) and people(t.player) < int(rules.most_folk) else "")
 		if next != "" and lacks(t.player, next) == "":
 			var spot := _choose_spot(t, next)
 			if spot != Vector2.INF:

@@ -58,7 +58,7 @@ var _left := 0.0
 var _slow: Array[float] = []
 
 
-## war is { type, seed, sides: [{ player, auto, talk (0 to 2), gangs: [{ kind, card }] }, ...] }.
+## war is { type, seed, sides: [{ player, auto, talk (0 to 2), gangs: [{ kind, card, left (0 to 1) }] }, ...] }.
 func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void:
 	if tables:
 		rules = tables.battle
@@ -79,7 +79,7 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 		sides.append({"player": from.player, "auto": from.get("auto", true), "talk": talk, "hand": [], "deck": _shuffled(i), "next_card": 3.0, "rest": 0.0,
 			"ready": false, "points": 0.0, "stunned": 0.0, "think": 2.0 + i})
 		for card: Dictionary in from.gangs:
-			_add_group(i, card.kind, card.get("card"))
+			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)))
 		_add_group(i, "chief", null)
 	for i in int(type_rules().get("mobs", 0)):
 		_add_group(1, "mob", null)
@@ -116,12 +116,13 @@ func _shuffled(side: int) -> Array:
 	return out
 
 
-func _add_group(side: int, kind: String, card: Variant) -> void:
+func _add_group(side: int, kind: String, card: Variant, left := 1.0) -> void:
 	var k: Dictionary = kinds[kind]
+	var count := maxi(roundi(int(k.folk) * left), 1)
 	var g := {"id": groups.size(), "side": side, "kind": kind, "card": card, "at": Vector2.ZERO, "path": PackedVector2Array(), "folk": [], "mode": "walk", "foe": -1,
 		"order": {}, "heard": {}, "nerve": 1.0, "hidden": false, "lurks": type == "ambush" and side == 0, "stones": int(k.get("stones", 0)), "clock": 0.0,
-		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0}
-	for i in int(k.folk):
+		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": count, "whole": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0}
+	for i in count:
 		g.folk.append({"at": Vector2.ZERO, "was": Vector2.ZERO, "yaw": 0.0, "gone": 0.0, "health": float(k.health), "wait": WGHash.unit(_seed, 9511, g.id, i), "aim": -1, "stuck": 0.0})
 	groups.append(g)
 
@@ -1151,6 +1152,22 @@ func _judge() -> void:
 			_end(-1)
 
 
+## Fights the rest without anybody watching.
+func play_out() -> void:
+	for s in sides:
+		s.auto = true
+	for i in 2:
+		ready(i)
+	while stage == "fight":
+		pass_time(STEP)
+
+
+## A side has had enough.
+func give_up(side: int) -> void:
+	if stage != "over":
+		_end(1 - side)
+
+
 func _end(who: int) -> void:
 	stage = "over"
 	winner = who
@@ -1165,7 +1182,7 @@ func result() -> Dictionary:
 	for g in groups:
 		if g.card == null:
 			continue
-		var one := {"side": g.side, "card": g.card, "kind": g.kind, "out": g.out, "left": strength(g) if g.out != "dead" else 0.0, "kills": g.kills}
+		var one := {"side": g.side, "card": g.card, "kind": g.kind, "out": g.out, "left": strength(g) * g.size / g.whole if g.out != "dead" else 0.0, "kills": g.kills}
 		fates.append(one)
 		if g.kills >= 10 and g.out != "dead" and (best.is_empty() or g.kills > best.kills):
 			best = one
