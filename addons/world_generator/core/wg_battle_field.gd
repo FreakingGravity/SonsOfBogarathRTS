@@ -53,7 +53,7 @@ static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, so
 	for b: Dictionary in some:
 		var at: Vector2 = b.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
 		if at.distance_to(f.middle) < ARENA:
-			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius), "player": int(b.get("player", 0)), "habit": str(b.get("habit", "crowd")), "age": int(b.get("age", 0))})
+			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius), "player": int(b.get("player", 0)), "habit": str(b.get("habit", "crowd")), "age": int(b.get("age", 0)), "base": str(b.get("base", ""))})
 	if not f.buildings.is_empty():
 		f.plants = f.plants.filter(func(p): return f.buildings.all(func(b): return p.at.distance_to(b.at) > b.radius + 10.0))
 	f._find_ways(come)

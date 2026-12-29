@@ -26,6 +26,8 @@ var draws := 0
 ## Cards keep this rule wherever they land, by chance or by hand. Switch it off to let them hit home bases.
 var spare_starts := true
 var deck_seed := 0
+## Hearths that no flood may reach: { x, y (0 to 1), metres }. A card keeps those of the moment it is played.
+var hearths: Array = []
 
 
 func _init(tables: WGTables = null, world_seed := 0) -> void:
@@ -142,6 +144,8 @@ func place(card: Dictionary, world: WGWorld, layer := -2, cell := Vector2.INF) -
 	var play := {"card": card.id, "name": card.name, "kind": card.get("kind", "weather"), "color": card.get("color", "#d8dcd0"),
 		"layer": layer, "at": cell / n, "radius": radius, "seed": roll, "age": 0,
 		"grow": int(card.get("grow", 0)), "lasts": int(card.get("lasts", 0)), "effects": card.effects}
+	if not hearths.is_empty():
+		play.spare = hearths.duplicate()
 	if cell != Vector2.INF:
 		return play
 	const TRIES := 6000

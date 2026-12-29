@@ -155,7 +155,7 @@ func order_refusal(player: int, target: Dictionary) -> String:
 			return "They live where this spy can't breathe."
 	elif not towns._stands(t.home, target.cell):
 		return "Nobody can stand there."
-	return "There is no way to it." if towns.route(player, s.at, _goal(t, _job(target, t.home))).is_empty() else ""
+	return "There is no way to it." if towns.march(player, s.at, _goal(t, _job(target, t.home))).is_empty() else ""
 
 
 ## Sends the spy somewhere. target is { home: true }, { steal: player } to take one thing from their town, or
@@ -210,7 +210,7 @@ func _goal(t: Dictionary, job: Dictionary) -> Vector2:
 
 func _set_out(t: Dictionary, s: Dictionary) -> void:
 	var goal := _goal(t, s.job)
-	var way := towns.route(t.player, s.at, goal)
+	var way := towns.march(t.player, s.at, goal)
 	s.phase = "back" if s.job.do == "home" else "go"
 	s.wait = 0.0
 	if way.is_empty():

@@ -580,17 +580,21 @@ static func bundle(good: String, people := WGPeople.new(), hauled := false) -> A
 
 
 ## What makes a villager a fighter: a studded club over the shoulder and half a skull for a hat.
-static func club(people := WGPeople.new()) -> Array:
+## A weapon that the nation made takes the place of the club. See WGMakes.
+static func club(people := WGPeople.new(), arms := {}) -> Array:
 	var m := WGPropMeshes.new()
-	var grip := Vector3(0.27, 0.30, -0.16)
-	var top := Vector3(0.36, 0.98, 0.10)
-	m.limb(grip, grip.lerp(top, 0.5), 0.034, WOOD_DARK, 6)
-	m.limb(grip.lerp(top, 0.42), top, 0.085, WOOD, 8)
-	m.blob(top, Vector3(0.105, 0.10, 0.105), WOOD.lightened(0.08), 0.1, 8, 5)
-	for i in 7:
-		var way := _way(i, 7) * 0.10
-		m.cone(grip.lerp(top, 0.62 + 0.13 * (i % 3)) + way * 0.75, 0.030, 0.0, 0.075, BONE, 5)
-	people.fit(m, 0, "hand")
+	if arms.get("base", "") != "":
+		WGMakeMeshes.hold(m, arms, people)
+	else:
+		var grip := Vector3(0.27, 0.30, -0.16)
+		var top := Vector3(0.36, 0.98, 0.10)
+		m.limb(grip, grip.lerp(top, 0.5), 0.034, WOOD_DARK, 6)
+		m.limb(grip.lerp(top, 0.42), top, 0.085, WOOD, 8)
+		m.blob(top, Vector3(0.105, 0.10, 0.105), WOOD.lightened(0.08), 0.1, 8, 5)
+		for i in 7:
+			var way := _way(i, 7) * 0.10
+			m.cone(grip.lerp(top, 0.62 + 0.13 * (i % 3)) + way * 0.75, 0.030, 0.0, 0.075, BONE, 5)
+		people.fit(m, 0, "hand")
 	var from := m.points.size()
 	var h := _head()
 	m.blob(h.at + h.up * h.r * 0.80 - h.face * h.r * 0.10, Vector3(1.02, 0.62, 1.02) * h.r, BONE, 0.05, 9, 6)

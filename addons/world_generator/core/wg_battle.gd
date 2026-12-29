@@ -83,7 +83,7 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 		if float(lead.get("reach", 1.0)) != 1.0:
 			talk = talk.merged({"reach": float(talk.reach) * float(lead.reach)}, true)
 		var firm := float(lead.get("steady", 1.0))
-		sides.append({"player": from.player, "auto": from.get("auto", true), "talk": talk, "hand": [], "deck": _shuffled(i), "next_card": 3.0, "rest": 0.0,
+		sides.append({"player": from.player, "arms": from.get("arms", {}), "auto": from.get("auto", true), "talk": talk, "hand": [], "deck": _shuffled(i), "next_card": 3.0, "rest": 0.0,
 			"ready": false, "points": 0.0, "stunned": 0.0, "think": 2.0 + i})
 		for card: Dictionary in from.gangs:
 			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)), _firmer(card.get("boon", {}), firm))

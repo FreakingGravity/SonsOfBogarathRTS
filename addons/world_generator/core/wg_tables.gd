@@ -51,6 +51,10 @@ var voices: Array[Dictionary] = []
 var ages: Array[Dictionary] = []
 var endings: Array[Dictionary] = []
 var items: Array[Dictionary] = []
+## Homes, tools and weapons, and the pieces that change them. See WGMakes and 75_makes.json.
+var makes := {}
+var make_bases: Array[Dictionary] = []
+var make_parts: Array[Dictionary] = []
 var errors: PackedStringArray = []
 
 
@@ -84,7 +88,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices], ["make_bases", make_bases], ["make_parts", make_parts]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -94,7 +98,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -149,6 +153,7 @@ func validate() -> void:
 	_check_towns(known)
 	_check_battles()
 	_check_campaign()
+	_check_makes()
 	if biomes.size() > 255:
 		errors.append("At most 255 biomes are supported")
 
@@ -578,6 +583,71 @@ func _check_campaign() -> void:
 			errors.append(title + ": for must be gang or town")
 			continue
 		_check_factors(i.get("gives"), WGCampaign.GANG if i.for == "gang" else WGCampaign.TOWN, title)
+
+
+func _check_makes() -> void:
+	if makes.is_empty():
+		return
+	for key in ["think", "spare_metres", "vote_seconds"]:
+		_check_number(makes, key, "Makes", 1.0)
+	_check_number(makes, "ruin_share", "Makes", 0.0)
+	_check_number(makes, "vote_clear", "Makes", 0.0)
+	var known := {}
+	for c in cards:
+		known[c.id] = true
+	var lands := {}
+	for b in biomes:
+		lands[b.id] = true
+	for id in makes.get("vote_cards", []):
+		if not known.has(id):
+			errors.append("Makes: vote_cards names an unknown world card \"%s\"" % id)
+	var woes: Dictionary = makes.get("woes", {})
+	for woe: String in woes:
+		var title := "Woe \"%s\"" % woe
+		for key in ["gather", "farm", "grow"]:
+			_check_number(woes[woe], key, title, 0.05)
+		for id in woes[woe].get("cards", []):
+			if not known.has(id):
+				errors.append("%s names an unknown world card \"%s\"" % [title, id])
+		for id in woes[woe].get("biomes", []):
+			if not lands.has(id):
+				errors.append("%s names an unknown biome \"%s\"" % [title, id])
+	for b in make_bases:
+		var title := "Base \"%s\"" % b.id
+		if not str(b.get("for", "")) in WGMakes.KINDS:
+			errors.append("%s: for must be one of %s" % [title, ", ".join(WGMakes.KINDS)])
+			continue
+		if not ages.is_empty() and not ages.any(func(a): return a.id == b.get("age", "")):
+			errors.append(title + ": age must be a known age")
+		if not b.get("slots") is Array or not b.slots.all(func(s): return s in WGMakes.SLOTS[b.for]):
+			errors.append("%s: slots must be some of %s" % [title, ", ".join(WGMakes.SLOTS[b.for])])
+		_check_goods(b.get("cost"), title)
+		_check_factors(b.get("gives", {}), WGMakes.GIVES[b.for], title)
+		if b.for == "home":
+			_check_number(b, "beds", title, 1.0)
+			_check_goods(b.get("price"), title)
+	for kind: String in makes.get("start", {}):
+		if not make_bases.any(func(b): return b.id == makes.start[kind] and b.get("for", "") == kind):
+			errors.append("Makes: start needs a known base for \"%s\"" % kind)
+	for p in make_parts:
+		var title := "Piece \"%s\"" % p.id
+		if not str(p.get("for", "")) in WGMakes.KINDS:
+			errors.append("%s: for must be one of %s" % [title, ", ".join(WGMakes.KINDS)])
+			continue
+		if not p.get("slot", "") in WGMakes.SLOTS[p.for]:
+			errors.append("%s: slot must be one of %s" % [title, ", ".join(WGMakes.SLOTS[p.for])])
+		if not p.get("from") is Array or p.from.is_empty() or not p.from.all(func(id): return known.has(id)):
+			errors.append(title + ": from must list known world cards")
+		if not p.get("proof", []).all(func(w): return woes.has(w)):
+			errors.append(title + ": proof must list known woes")
+		if not p.get("does", []).all(func(d): return d in WGMakes.DOES):
+			errors.append("%s: does must be some of %s" % [title, ", ".join(WGMakes.DOES)])
+		_check_goods(p.get("cost"), title)
+		_check_factors(p.get("gives", {}), WGMakes.GIVES[p.for], title)
+		for g: String in p.get("on", {}):
+			if g != "wet" and not woes.has(g):
+				errors.append("%s: on must hold known woes or \"wet\"" % title)
+			_check_factors(p.on[g], WGMakes.GIVES[p.for], title)
 
 
 func _check_factors(some: Variant, known: PackedStringArray, title: String) -> void:

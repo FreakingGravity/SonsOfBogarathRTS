@@ -19,6 +19,8 @@ extends RefCounted
 
 ## The clock ran down to an omen. card is the world card to play.
 signal omen(card: String, number: int)
+## Time for the nations to vote on how the world changes. number counts them on this island, from 1.
+signal vote(number: int)
 ## A rare item found an owner, or a new one. how is "glory", "luck" or "taken".
 signal awarded(item: Dictionary, how: String)
 ## Something everybody should know: "ember" (player took one from them), "cold" (them has none left), "city"
@@ -31,7 +33,7 @@ signal ended(outcome: Dictionary)
 const HOW: PackedStringArray = ["embers", "city", "crown", "doom"]
 ## What a boon can change for a gang (rules of a unit) and for a nation.
 const GANG: PackedStringArray = ["health", "pace", "hit", "hurt", "every", "steady", "range", "throw", "throw_every", "stones"]
-const TOWN: PackedStringArray = ["gather", "grow", "build", "march", "heal", "train", "study", "slots"]
+const TOWN: PackedStringArray = ["gather", "grow", "build", "march", "heal", "train", "study", "slots", "votes"]
 
 var rules := {}
 var ages: Array[Dictionary] = []
@@ -59,6 +61,8 @@ var clock := 0.0
 ## How this island ends if nobody wins it, an id from endings.
 var doom := ""
 var omens := 0
+## How many votes on the next world card there have been.
+var ballots := 0
 ## By player: { home (embers of its own), taken, city (seconds), sat (seconds) }.
 var stands: Array[Dictionary] = []
 var feats := {"glory": 0, "luck": 0}
@@ -119,6 +123,7 @@ func open(with: WGArmies, config: WGConfig) -> void:
 func _land() -> void:
 	clock = 0.0
 	omens = 0
+	ballots = 0
 	over = {}
 	_told = {}
 	feats = {"glory": 0, "luck": 0}
@@ -295,8 +300,23 @@ func _step() -> void:
 	if omens < some.size() and clock >= float(some[omens]) * float(rules.doom_seconds):
 		omens += 1
 		omen.emit(ending(doom).omen, omens)
+	_call_vote(some)
 	if clock >= float(rules.doom_seconds):
 		_end(_leader(), "doom")
+
+
+## Every few minutes, but not right before or after an omen, or when the world is about to end.
+func _call_vote(omens_at: Array) -> void:
+	if not towns.makes.exists():
+		return
+	var every := float(towns.makes.rules.vote_seconds)
+	if clock < every * (ballots + 1):
+		return
+	ballots += 1
+	var clear := float(towns.makes.rules.vote_clear)
+	var end := float(rules.doom_seconds)
+	if clock < end - clear * 2.0 and not omens_at.any(func(share): return absf(clock - float(share) * end) < clear):
+		vote.emit(ballots)
 
 
 func _is_wild(id: int) -> bool:
@@ -562,7 +582,7 @@ func _refresh() -> void:
 			if items[one.id].for != "town":
 				continue
 			for key: String in items[one.id].gives:
-				out[key] = out.get(key, 0.0) + items[one.id].gives[key] if key == "slots" else out.get(key, 1.0) * items[one.id].gives[key]
+				out[key] = out.get(key, 0.0) + items[one.id].gives[key] if key in ["slots", "votes"] else out.get(key, 1.0) * items[one.id].gives[key]
 		if stands.size() > t.player and is_cold(t.player):
 			out.gather = out.get("gather", 1.0) * float(rules.cold_gather)
 		t.boons = out
@@ -663,7 +683,7 @@ func mark(world: WGWorld, tables: WGTables) -> WGDeck:
 
 # --- Saving --------------------------------------------------------------------------------
 
-const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "first", "clock", "doom", "omens", "stands", "feats", "tries", "over", "final"]
+const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "first", "clock", "doom", "omens", "ballots", "stands", "feats", "tries", "over", "final"]
 
 
 func untouched() -> bool:

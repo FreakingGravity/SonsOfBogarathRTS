@@ -65,6 +65,8 @@ var _world: WGWorld
 ## The ground the nations of every home live on, by home. See WGWorld.ground().
 var _lands := {}
 var _left := 0.0
+## What every nation lives in, works with and fights with. See WGMakes.
+var makes: WGMakes
 var _grids := {}
 ## Which piece of connected ground every cell belongs to, by home. 0 is closed.
 var _pieces := {}
@@ -85,6 +87,7 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 			habits[h.id] = h
 		for b in tables.town_buildings:
 			kinds[b.id] = b
+		makes = WGMakes.new(self, tables)
 	if world and exists():
 		use(world)
 		for s in world.starts:
@@ -297,7 +300,20 @@ func boon(player: int, what: String, otherwise := 1.0) -> float:
 
 
 func beds(player: int) -> int:
-	return _sum(player, "beds")
+	var home := makes.base(player, "home") if makes else {}
+	if home.is_empty():
+		return _sum(player, "beds")
+	var out := 0
+	for b: Dictionary in towns[player].buildings:
+		if b.done >= 1.0:
+			out += int(home.beds if b.kind == "hut" else kinds[b.kind].get("beds", 0))
+	return out
+
+
+## What a building costs a nation. Homes depend on what they are made of.
+func cost_of(player: int, kind: String) -> Dictionary:
+	var home := makes.base(player, "home") if makes and kind == "hut" else {}
+	return kinds[kind].cost if home.is_empty() else home.price
 
 
 ## Everybody who eats and sleeps here: villagers, one goblin for every gang in the armies, the commanders, and the
@@ -435,6 +451,9 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 		var kind: Dictionary = kinds[b.kind]
 		goal = b.at
 		if b.done < 1.0:
+			var why := makes.clear_ruin(player, b)
+			if why != "":
+				return why
 			job = {"do": "build", "id": b.id}
 		elif kind.has("farm"):
 			if workers(player, b.id) >= int(kind.get("workers", 1)) and v.job.get("id", -1) != b.id:
@@ -487,8 +506,9 @@ func build(player: int, kind: String, cell: Vector2, plot := {}) -> String:
 	if why != "":
 		return why
 	var t := towns[player]
-	for good: String in kinds[kind].cost:
-		t.goods[good] -= float(kinds[kind].cost[good])
+	var cost := cost_of(player, kind)
+	for good: String in cost:
+		t.goods[good] -= float(cost[good])
 	var b := _add_building(t, kind, cell, 0.0)
 	if plot:
 		b.turn = plot.turn
@@ -584,7 +604,7 @@ func lacks(player: int, kind: String) -> String:
 	if k.has("most") and towns[player].buildings.filter(func(b): return b.kind == kind).size() >= int(k.most):
 		return "One is enough."
 	for good in GOODS:
-		var missing: float = float(k.cost.get(good, 0)) - towns[player].goods[good]
+		var missing: float = float(cost_of(player, kind).get(good, 0)) - towns[player].goods[good]
 		if missing > 0.0:
 			return "%d %s short." % [ceili(missing), good]
 	return ""
@@ -695,7 +715,7 @@ func flow(player: int) -> Dictionary:
 			out[good].camps += b.store[good]
 	out.food.eaten = people(player) * float(rules.eat)
 	if _growing(t):
-		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") / float(rules.birth_seconds)
+		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") * makes.growth(player) / float(rules.birth_seconds)
 	for good in GOODS:
 		out[good].net = out[good].income - out[good].eaten - out[good].born
 	return out
@@ -729,7 +749,7 @@ func _step(t: Dictionary) -> void:
 	t.hungry = hungry
 	t.most = most_people(t.player)
 	if _growing(t):
-		t.grown += STEP * boon(t.player, "grow")
+		t.grown += STEP * boon(t.player, "grow") * makes.growth(t.player)
 		if t.grown >= float(rules.birth_seconds):
 			t.grown = 0.0
 			t.goods.food -= float(rules.birth_food)
@@ -778,12 +798,12 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 			if b.done >= 1.0:
 				_free(t, v)
 				return
-			b.done = minf(b.done + STEP * pace * boon(t.player, "build") / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
+			b.done = minf(b.done + STEP * pace * boon(t.player, "build") * (makes.gain(t.player, "home", "raise") if b.kind == "hut" else 1.0) / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
 			if b.done >= 1.0:
 				happened.emit(t.player, "built", b.id)
 				_free(t, v)
 		"gather", "farm":
-			v.wait -= STEP * pace * _haste(t)
+			v.wait -= STEP * pace * _haste(t) * _works(t, v)
 			if v.wait <= 0.0:
 				_fill(t, v)
 		"haul":
@@ -821,6 +841,14 @@ func _haste(t: Dictionary) -> float:
 		if b.done >= 1.0:
 			out *= float(kinds[b.kind].get("gather", 1.0))
 	return out
+
+
+## How well a villager works where it is, with its tools and in this weather.
+func _works(t: Dictionary, v: Dictionary) -> float:
+	if v.job.do == "farm":
+		var b := building(t.player, v.job.id)
+		return makes.pace(t.player, str(kinds[b.kind].farm), b.at, true) if b else 1.0
+	return makes.pace(t.player, str(_nodes.get(v.job.node, {}).get("good", "")), Vector2(v.job.node) + Vector2(0.5, 0.5))
 
 
 static func _total(load: Dictionary) -> float:
@@ -873,6 +901,15 @@ func _begin(t: Dictionary, v: Dictionary) -> void:
 		v.job = {}
 		v.then = {}
 		v.phase = ""
+
+
+## Everybody who worked at a building looks for something else, such as when it is a ruin.
+func leave(t: Dictionary, id: int) -> void:
+	for v: Dictionary in t.folk:
+		if v.then.get("id", -1) == id:
+			v.then = {}
+		if v.job.get("id", -1) == id:
+			_free(t, v)
 
 
 ## Back to what it did before, or nothing.
@@ -978,14 +1015,16 @@ func _find_node(t: Dictionary, good: String, near: Vector2, meters: float) -> Ve
 func _think(t: Dictionary) -> void:
 	for b: Dictionary in t.buildings:
 		if b.done < 1.0:
-			if workers(t.player, b.id) == 0:
+			if workers(t.player, b.id) == 0 and makes.clear_ruin(t.player, b) == "":
 				_call_builder(t, b)
 		elif kinds[b.kind].get("line", false) and workers(t.player, b.id) < mini(ceili(_total(b.store) / 120.0), 3) and _total(b.store) >= float(rules.carry):
 			for v: Dictionary in t.folk:
 				if v.job.get("do", "") == "gather":
 					assign(t.player, v.id, {"id": b.id})
 					break
-	if t.buildings.all(func(b): return b.done >= 1.0):
+	if fposmod(clock + t.player * 0.4, THINK * 2.0) < STEP:
+		makes.think(t.player)
+	if t.buildings.all(func(b): return b.done >= 1.0 or b.get("ruin", false)):
 		var next := _next_in_plan(t)
 		if next == "" and people(t.player) >= beds(t.player) and people(t.player) < _most(t):
 			next = "hut"
@@ -1091,7 +1130,9 @@ func _stands(home: String, cell: Vector2) -> bool:
 	var i := _world.index(c)
 	if home == "sea":
 		return _world.sea_passable[i] == 1
-	var land: WGWorld = _lands[home]
+	var land: WGWorld = _lands["land" if home == "raft" else home]
+	if home == "raft" and land.water[i] in [WGWorld.Water.LAKE, WGWorld.Water.RIVER]:
+		return true
 	return land.passable[i] == 1 and land.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]
 
 
@@ -1111,16 +1152,21 @@ func _send(t: Dictionary, v: Dictionary, to: Vector2) -> bool:
 	return not way.is_empty()
 
 
+## The way of an army or a spy, who take rafts over lakes and rivers once their nation has them.
+func march(player: int, from: Vector2, to: Vector2) -> PackedVector2Array:
+	return route(player, from, to, makes != null and towns[player].home == "land" and makes.does(player, "rafts"))
+
+
 ## The way between two places for the people of a nation, in cells, with both ends. Empty if there is none.
-func route(player: int, from: Vector2, to: Vector2) -> PackedVector2Array:
-	var home: String = towns[player].home
+func route(player: int, from: Vector2, to: Vector2, raft := false) -> PackedVector2Array:
+	var home: String = "raft" if raft else towns[player].home
 	if _stands(home, to) and _stands(home, from) and _straight(home, from, to):
 		return PackedVector2Array([from, to])
-	var key := [player, Vector2i(from.floor()), Vector2i(to.floor())]
+	var key := [-1 if raft else player, Vector2i(from.floor()), Vector2i(to.floor())]
 	if not _routes.has(key):
 		if _routes.size() > 4000:
 			_routes.clear()
-		_routes[key] = _search(player, key[1], key[2])
+		_routes[key] = _search(player, key[1], key[2], home)
 	var middle: PackedVector2Array = _routes[key]
 	if middle.is_empty():
 		return middle
@@ -1138,8 +1184,7 @@ func _straight(home: String, from: Vector2, to: Vector2) -> bool:
 	return true
 
 
-func _search(player: int, from: Vector2i, to: Vector2i) -> PackedVector2Array:
-	var home: String = towns[player].home
+func _search(player: int, from: Vector2i, to: Vector2i, home: String) -> PackedVector2Array:
 	var wide := _wide_grid(home)
 	from = _free_cell(wide, from)
 	to = _free_cell(wide, to)
@@ -1150,8 +1195,10 @@ func _search(player: int, from: Vector2i, to: Vector2i) -> PackedVector2Array:
 	if piece[_world.index(from)] != piece[_world.index(to)]:
 		return PackedVector2Array()
 	var cells: Array[Vector2i] = []
-	var here := _nation_around(player, from, to)
-	if here >= 0:
+	var here := _nation_around(player, from, to) if home != "raft" else -1
+	if home == "raft":
+		pass
+	elif here >= 0:
 		cells = _grid_of(here).get_id_path(from, to)
 	else:
 		cells = _far_cells(player, from, to)
@@ -1284,9 +1331,17 @@ func _wide_grid(home: String) -> AStarGrid2D:
 	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	g.update()
 	var sea := home == "sea"
-	var land: WGWorld = _lands[home]
+	var land: WGWorld = _lands["land" if home == "raft" else home]
 	var walk := land.sea_passable if sea else land.passable
 	var water := land.water
+	if home == "raft":
+		walk = walk.duplicate()
+		for i in water.size():
+			if water[i] == WGWorld.Water.LAKE or water[i] == WGWorld.Water.RIVER:
+				walk[i] = 1
+			elif water[i] == WGWorld.Water.OCEAN:
+				walk[i] = 0
+		sea = true
 	var ford := WGWorld.Water.FORD
 	var none := WGWorld.Water.NONE
 	var piece := PackedInt32Array()

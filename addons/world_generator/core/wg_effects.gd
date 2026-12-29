@@ -90,12 +90,17 @@ static func apply(play: Dictionary, base: WGWorld, mix: WGEdits, area: Rect2i) -
 			"water":
 				var level: PackedFloat32Array = part.water
 				# The sea outside the map does not move, so changes fade towards the border.
+				# Hearths that this card leaves dry, in cells.
+				var dry: Array = play.get("spare", []).map(func(s): return Vector3(s.x * n, s.y * n, s.z / base.config.world_meters * n))
 				var border := 700.0 / base.config.world_meters * n
 				for y in range(area.position.y, area.end.y):
 					for x in range(area.position.x, area.end.x):
 						if far[o] < 1.0:
 							var inside := minf(minf(x, y), minf(n - 1 - x, n - 1 - y)) / border
-							level[y * n + x] += metres * (1.0 - smoothstep(0.55, 1.0, far[o])) * smoothstep(0.1, 1.0, inside)
+							var much := metres * (1.0 - smoothstep(0.55, 1.0, far[o])) * smoothstep(0.1, 1.0, inside)
+							for s: Vector3 in dry:
+								much *= smoothstep(0.65, 1.2, Vector2(x + 0.5 - s.x, y + 0.5 - s.y).length() / s.z)
+							level[y * n + x] += much
 						o += 1
 			"freeze":
 				var ice: PackedByteArray = part.ice

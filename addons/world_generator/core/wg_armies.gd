@@ -376,7 +376,7 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 	var goal := _goal(t, a, _job(target))
 	if goal == Vector2.INF or not towns._stands(t.home, goal):
 		return "Nobody can stand there."
-	return "There is no way to it." if towns.route(player, a.at, goal).is_empty() else ""
+	return "There is no way to it." if towns.march(player, a.at, goal).is_empty() else ""
 
 
 ## Sends an army somewhere. target is { home: true }, { cell }, { crystal: id }, { player, town: true }, { player,
@@ -445,7 +445,7 @@ func _open_spot(t: Dictionary, at: Vector2, meters: float) -> Vector2:
 
 ## The middle of the supply line from a camp.
 func _half_way(player: int, camp: Dictionary) -> Vector2:
-	var way := towns.route(player, camp.at, towns.hearth(player).at)
+	var way := towns.march(player, camp.at, towns.hearth(player).at)
 	var left := 0.0
 	for i in way.size() - 1:
 		left += way[i].distance_to(way[i + 1]) * 0.5
@@ -460,7 +460,7 @@ func _half_way(player: int, camp: Dictionary) -> Vector2:
 func _set_out(t: Dictionary, a: Dictionary) -> void:
 	a.wait = 2.0
 	var goal := _goal(t, a, a.job)
-	var way := towns.route(t.player, a.at, goal) if goal != Vector2.INF else PackedVector2Array()
+	var way := towns.march(t.player, a.at, goal) if goal != Vector2.INF else PackedVector2Array()
 	if way.is_empty():
 		a.path = way
 		if a.job.do == "home":
@@ -544,7 +544,7 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	if a.path.is_empty():
 		return
 	var m := _world.cell_meters()
-	var reach := float(towns.rules.walk) * float(rules.pace) * towns.boon(t.player, "march") * (1.35 if a.runs else 1.0) * WGTowns.STEP / m
+	var reach := float(towns.rules.walk) * float(rules.pace) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * WGTowns.STEP / m
 	while reach > 0.0 and not a.path.is_empty():
 		var way: Vector2 = a.path[0] - a.at
 		var far := way.length()
@@ -574,7 +574,7 @@ func _meet() -> void:
 	var out: Array[Array] = []
 	for t in towns.towns:
 		for a: Dictionary in t.war.armies:
-			if a.busy < 0 and not a.runs and not (a.job.do == "home" and a.path.is_empty()) and not fit(a).is_empty():
+			if a.busy < 0 and not a.runs and not (a.job.do == "home" and a.path.is_empty()) and not fit(a).is_empty() and not afloat(t, a):
 				out.append([t, a])
 	var m := _world.cell_meters()
 	for i in out.size():
@@ -602,6 +602,11 @@ func _meet() -> void:
 			_declare("town", one, [them, _defender(them, towns.hearth(them.player).at)], towns.hearth(them.player).at, {})
 		elif a.job.do == "rob" and a.path.is_empty() and a.at.distance_to(_goal(one[0], a, a.job)) * m < MEET:
 			_declare("ambush", one, [them, _defender(them, a.at)], a.at, {"building": a.job.id})
+
+
+## On a raft, where nobody can fight.
+func afloat(t: Dictionary, a: Dictionary) -> bool:
+	return t.home == "land" and not a.path.is_empty() and towns._stands("raft", a.at) and not towns._stands("land", a.at)
 
 
 func _crystal_near(at: Vector2, meters: float, home: String) -> Dictionary:
@@ -682,9 +687,19 @@ func setup_of(war: Dictionary) -> Dictionary:
 	var sides := []
 	for s: Dictionary in war.sides:
 		var a := army(s.player, s.army) if s.army >= 0 else {}
+		var arms := towns.makes.boon(s.player, war.get("at", Vector2(-1, -1))) if towns.towns[s.player].home == "land" else towns.makes.boon(s.player, Vector2(-1, -1))
 		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": guild.lead(a),
-			"gangs": fit(a).map(func(c): return {"kind": c.kind, "card": c.id, "left": c.left, "boon": perks.get(c.get("item", ""), {})}) if a else []})
+			"arms": towns.makes.of(s.player).weapon.duplicate(true) if towns.makes.exists() else {},
+			"gangs": fit(a).map(func(c): return {"kind": c.kind, "card": c.id, "left": c.left, "boon": _gifts(perks.get(c.get("item", ""), {}), arms)}) if a else []})
 	return {"type": war.type, "seed": war.seed, "sides": sides, "age": age}
+
+
+## What a rare item and the weapons of a nation do for a gang together.
+static func _gifts(item: Dictionary, arms: Dictionary) -> Dictionary:
+	var out := item.duplicate()
+	for what: String in arms:
+		out[what] = float(out.get(what, 1.0)) * float(arms[what])
+	return out
 
 
 func _land_of(war: Dictionary) -> Dictionary:
@@ -695,7 +710,7 @@ func _land_of(war: Dictionary) -> Dictionary:
 		for b: Dictionary in t.buildings:
 			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < 600.0:
 				some.append({"kind": b.kind, "at": b.at, "turn": b.turn, "radius": float(towns.kinds[b.kind].radius), "player": t.player,
-					"habit": towns.habit(t.player), "age": towns.age})
+					"habit": towns.habit(t.player), "age": towns.age, "base": towns.makes.base(t.player, "home").get("id", "")})
 	return {"at": war.at, "come": war.come, "home": towns.towns[war.sides[0].player].home, "buildings": some,
 		"mound": float(_tables.battle.types[war.type].get("mound", 0.0))}
 
@@ -804,7 +819,7 @@ func temper(player: int) -> Dictionary:
 
 func _think(t: Dictionary) -> void:
 	var p: int = t.player
-	if t.buildings.any(func(b): return b.done < 1.0):
+	if t.buildings.any(func(b): return b.done < 1.0 and not b.get("ruin", false)):
 		return
 	if not _house(p, "study").is_empty() and t.war.study == "":
 		for i in ideas:

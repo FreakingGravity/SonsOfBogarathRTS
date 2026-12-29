@@ -25,6 +25,8 @@ var _look := ShaderMaterial.new()
 var _skin := ShaderMaterial.new()
 var _many := {}
 var _beasts := {}
+## Whether each side fights with a weapon of its own instead of clubs. See WGMakes.
+var _armed: Array[bool] = [false, false]
 var _tables: WGTables
 
 
@@ -79,6 +81,12 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 			if not _many.has("%s@%d" % [key, i]):
 				_add("%s@%d" % [key, i], null, _skin)
 			_many["%s@%d" % [key, i]].mesh = peoples[i].meshes[key]
+		var arms: Dictionary = battle.sides[i].get("arms", {})
+		_armed[i] = arms.get("base", "") != ""
+		if _armed[i]:
+			if not _many.has("arms@%d" % i):
+				_add("arms@%d" % i, null, _skin)
+			_many["arms@%d" % i].mesh = WGCreatureMesh.mesh_of(WGTownMeshes.club(peoples[i], arms))
 	for id: String in beasts:
 		if not _beasts.has(id):
 			_add("beast_" + id, WGCreatureMesh.mesh_of(beasts[id].made), _skin)
@@ -93,7 +101,7 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 	for b in battle.field.buildings:
 		var key := _house_key(b)
 		if not _many.has(key):
-			_add(key, WGCityMeshes.hut(b.habit, b.age) if b.kind == "hut" else WGTownMeshes.building(b.kind, b.age), _look)
+			_add(key, (WGMakeMeshes.home(b.base) if b.get("base", "") in ["hide_tent", "mud_den"] else WGCityMeshes.hut(b.habit, b.age)) if b.kind == "hut" else WGTownMeshes.building(b.kind, b.age), _look)
 	for key: String in _many:
 		if key.begins_with("house_"):
 			rows[key] = PackedFloat32Array()
@@ -104,7 +112,7 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 
 
 func _house_key(b: Dictionary) -> String:
-	return "house_%s_%d_%s" % [b.kind, b.age, b.habit if b.kind == "hut" else ""]
+	return "house_%s_%d_%s" % [b.kind, b.age, b.habit + b.get("base", "") if b.kind == "hut" else ""]
 
 
 func refresh(sketch: bool, delta: float) -> void:
@@ -200,7 +208,7 @@ func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
 			continue
 		rows["%s@%d" % ["near" if far < CLOSE else "far", g.side]].append_array(row)
 		if WGPeople.GEAR.has(g.kind) and (g.kind != "sledges" or i % 2 == 0):
-			rows["gear_%s@%d" % [g.kind, g.side]].append_array(row)
+			rows["arms@%d" % g.side if g.kind == "clubs" and _armed[g.side] else "gear_%s@%d" % [g.kind, g.side]].append_array(row)
 		if not g.kind in ["shields", "sneaks", "chief", "mob"] or i == 0 and g.kind != "chief":
 			_band(rows["band@%d" % g.side], row, colors[g.side])
 

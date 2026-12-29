@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself", "makes"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -4542,3 +4542,191 @@ func runs_itself() -> void:
 	ui.queue_free()
 	root.size = small
 	await process_frame
+
+
+## Bases and pieces for homes, tools and weapons, what the world does to towns, and the vote.
+func makes() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables of the makes are right %s" % [tables.errors])
+	var w := build({"world_seed": 5}, tables)
+	var t := WGTowns.new(w, tables)
+	var k := t.makes
+	var me := t.towns[0]
+	k.look(w, [])
+	ok(k.base(0, "home").id == "bone_hut" and k.base(0, "tool").is_empty() and k.pool("tool").size() == 3, "a nation starts with bone huts, and three tools to choose from")
+	var seen := {}
+	for id: String in k.parts:
+		var p: Dictionary = k.parts[id]
+		ok(k.bases.values().filter(func(b): return b.for == p.for and p.slot in b.slots).size() >= 2, "%s fits at least two bases" % p.name)
+		for card in p.from:
+			seen[card] = true
+	ok(k.rules.vote_cards.all(func(id): return seen.has(id)), "every card that can be voted for brings pieces")
+
+	# Bases.
+	me.goods = {"food": 0.0, "wood": 0.0, "stone": 0.0}
+	ok(k.take_base(0, "hand_axe") != "" and me.makes.tool.base == "", "a base has to be paid for")
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	ok(k.take_base(0, "hand_axe") == "" and me.goods.wood == 885.0, "and then it is")
+	ok(is_equal_approx(k.gain(0, "tool", "wood"), 1.3) and k.gain(0, "tool", "food") == 1.0, "an axe helps with wood alone")
+	ok(t.cost_of(0, "hut").get("stone", 0) == 0, "bone huts need no stone")
+	ok(k.take_base(0, "mud_den") == "" and t.cost_of(0, "hut").stone == 25, "mud dens do")
+	var spot := t._choose_spot(me, "hut")
+	ok(t.build(0, "hut", spot) == "", "a den can be built")
+	var den: Dictionary = me.buildings[-1]
+	var had := t.beds(0)
+	den.done = 1.0
+	ok(t.beds(0) == had + 4, "and sleeps four")
+
+	# Pieces.
+	ok(k.fit(0, "stilt_feet") != "", "nobody can use a piece the world has not taught")
+	k.offer("weeping_cap")
+	k.offer("low_moon")
+	ok(me.makes.offers.size() == 1 and me.makes.offers[0].parts.size() == 3, "a flood brings three pieces, and a second one no more while they lie there")
+	ok(k.fit(0, "stilt_feet").contains("no place"), "a den has no feet")
+	k.take_base(0, "bone_hut")
+	ok(k.fit(0, "stilt_feet") == "" and k.does(0, "floats"), "a bone hut goes up on stilts")
+	ok(me.makes.offers.is_empty() and k.fit(0, "fish_hook") != "", "and the other two are gone")
+	k.offer("low_moon")
+	ok(me.makes.offers.size() == 1 and not "stilt_feet" in me.makes.offers[0].parts, "the next flood brings what is left")
+	k.take_base(0, "mud_den")
+	ok(not k.does(0, "floats") and "stilt_feet" in me.makes.own, "a piece without a slot is put away")
+	k.take_base(0, "bone_hut")
+	var wood: float = me.goods.wood
+	ok(k.fit(0, "stilt_feet") == "" and me.goods.wood == wood, "and goes back on for nothing")
+	k.offer("long_thirst")
+	ok(k.fit(0, "deep_well") == "" and not k.does(0, "floats"), "two pieces for one slot take turns")
+	var saved: Dictionary = bytes_to_var(var_to_bytes(t.to_dict()))
+	ok(str(WGTowns.from_dict(saved, w, tables).towns[0].makes) == str(me.makes), "all of it is saved")
+
+	# Weather.
+	var home: Vector2 = t.hearth(0).at
+	var deck := WGDeck.new(tables, 5)
+	deck.hearths = k.hearths()
+	var snow := deck.place(deck.cards["white_feathers"], w, -1, home)
+	var e := WGEditor.new(w)
+	var full := {-1: Rect2i(0, 0, w.size, w.size)}
+	var white: WGWorld = e.rebuild_all(e.edits, full, [snow] as Array[Dictionary]).world
+	t.use(white)
+	k.look(white, [snow])
+	ok(k.woe(0) == "cold", "snow at the hearth is felt")
+	var slow := k.pace(0, "food", home)
+	ok(is_equal_approx(slow, 0.65) and k.growth(0) < 1.0, "everybody works slower in it")
+	k.offer("white_feathers")
+	ok(k.fit(0, "fur_mittens") == "" and is_equal_approx(k.pace(0, "food", home), 1.0) and k.pace(0, "food", home, true) < 1.0, "mittens help the hands, and not the patches")
+	k.take_base(0, "heavy_club")
+	k.offer("pale_helm")
+	ok(k.fit(0, "ice_tooth") == "" and is_equal_approx(k.boon(0, home).hit, 1.25), "an ice tooth bites on snow")
+	t.use(w)
+	k.look(w, [])
+	ok(k.woe(0) == "" and k.boon(0, home).hit < 1.1, "and it all passes with the weather")
+
+	# A flood.
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	var far := Vector2.INF
+	for b in 5:
+		var at := t._choose_spot(me, "totem")
+		if at != Vector2.INF and t.build(0, "totem", at) == "":
+			me.buildings[-1].done = 1.0
+	var flood := deck.place(deck.cards["weeping_cap"], w, -1, home)
+	flood.effects = [{"do": "water", "metres": 60}]
+	var wet: WGWorld = e.rebuild_all(e.edits, full, [flood] as Array[Dictionary]).world
+	ok(wet.water[wet.index(Vector2i(home))] == WGWorld.Water.NONE, "no flood reaches a hearth")
+	var worker: Dictionary = me.folk[0]
+	t.assign(0, worker.id, {"node": t._find_node(me, "wood", home, 900.0)})
+	t.pass_time(20.0)
+	t.use(wet)
+	k.look(wet, [flood])
+	var ruins: Array = me.buildings.filter(func(b): return b.get("ruin", false))
+	ok(not ruins.is_empty() and not me.buildings[0].get("ruin", false), "what stood in the water is a ruin (%d of %d)" % [ruins.size(), me.buildings.size()])
+	ok(me.folk.all(func(v): return v.phase == "held" or t._stands("land", v.at)), "nobody is left in the water")
+	if not ruins.is_empty():
+		ok(t.assign(0, worker.id, {"id": ruins[0].id}) != "", "nobody builds under water")
+		t.use(w)
+		k.look(w, [])
+		var before: float = me.goods.wood
+		ok(t.assign(0, worker.id, {"id": ruins[0].id}) == "" and me.goods.wood < before and not ruins[0].has("ruin"), "once it is gone, a ruin goes up again for a share")
+		t.pass_time(240.0)
+		ok(ruins[0].done > 0.0, "and it gets built")
+		k.take_base(0, "hide_tent")
+		k.fit(0, "stilt_feet")
+		for b in me.buildings:
+			b.done = 1.0
+			b.erase("ruin")
+		t.use(wet)
+		k.look(wet, [flood])
+		ok(not me.buildings.any(func(b): return b.get("ruin", false)), "on stilts everything stays")
+
+	# Rafts.
+	t.use(w)
+	k.look(w, [])
+	k.take_base(0, "digging_stick")
+	me.makes.own.append("reed_raft")
+	var lakes: Array[Vector2] = []
+	for i in range(0, w.water.size(), 7):
+		if w.water[i] == WGWorld.Water.LAKE:
+			lakes.append(Vector2(i % w.size, i / w.size) + Vector2(0.5, 0.5))
+	var better := 0
+	var worse := 0
+	var goals := t.towns.filter(func(o): return o.home == "land" and o.player != 0).map(func(o): return o.buildings[0].at)
+	for goal: Vector2 in goals:
+		me.makes.tool.parts.erase("bag")
+		var round_way := _length(t.march(0, home, goal))
+		k.fit(0, "reed_raft")
+		var raft_way := _length(t.march(0, home, goal))
+		better += int(raft_way < round_way - 1.0 or round_way == 0.0 and raft_way > 0.0)
+		worse += int(raft_way > round_way * 1.12 and round_way > 0.0)
+	ok(worse == 0, "rafts never make a way longer (%d shorter, %d longer of %d)" % [better, worse, goals.size()])
+	for one in lakes.slice(0, 1):
+		ok(t._stands("raft", one) and not t._stands("land", one), "rafts float on lakes")
+
+	# Nations that run themselves.
+	var them := t.towns.filter(func(o): return o.auto and o.home == "land")
+	for o in them:
+		o.goods = {"food": 600.0, "wood": 600.0, "stone": 600.0}
+	k.offer("weeping_cap")
+	k.offer("violet_cough")
+	for i in 6:
+		for o in them:
+			k.think(o.player)
+	ok(them.all(func(o): return o.makes.tool.base != "" and not o.makes.own.is_empty()), "nations that run themselves choose tools and pieces")
+	ok(them.map(func(o): return str(o.makes)).all(func(one): return one != "") and _unlike(them.map(func(o): return str([o.makes.home, o.makes.tool, o.makes.weapon]))) > 1, "and not all the same")
+
+	# The vote.
+	var cards := k.ballot(deck, 1)
+	ok(cards.size() == 3 and cards == k.ballot(deck, 1) and _unlike(Array(cards)) == 3, "three different cards are up for the vote")
+	var r := k.count(cards, [{"player": 0, "card": cards[1], "votes": 2}, {"player": 1, "card": cards[0], "votes": 1}], 1)
+	ok(r.card == cards[1] and r.by == 0 and not r.tied, "most votes win, and who gave them picks the place")
+	r = k.count(cards, [{"player": 0, "card": cards[1], "votes": 1}, {"player": 1, "card": cards[0], "votes": 1}], 1)
+	ok(r.tied and r.card != cards[2] and r == k.count(cards, [{"player": 0, "card": cards[1], "votes": 1}, {"player": 1, "card": cards[0], "votes": 1}], 1), "the world settles a tie, the same way every time")
+	ok(k.choice(1, cards, 1) in cards, "nations that run themselves vote")
+	t.towns[0].boons = {"votes": 1.0}
+	ok(k.votes(0) == 2 and k.votes(1) == 1, "a rare item gives a second vote")
+	var armies := WGArmies.new(t, tables)
+	var c := WGCampaign.new(tables)
+	c.open(armies, w.config)
+	var called: Array = []
+	c.vote.connect(func(n): called.append(n))
+	while c.clock < float(c.rules.doom_seconds) - 5.0 and c.over.is_empty():
+		c.clock += 1.0
+		c._call_vote(c.rules.omens)
+	ok(called.size() >= 5 and called.size() <= 8, "the nations vote %d times on an island" % called.size())
+
+	var broken := WGTables.load_default()
+	broken.make_parts.append({"id": "bad", "for": "home", "slot": "head", "from": ["nothing"], "cost": {}, "gives": {"hurt": 2}})
+	broken.errors.clear()
+	broken._check_makes()
+	ok(broken.errors.size() == 3, "mistakes in the tables are found %s" % [broken.errors])
+
+
+func _unlike(some: Array) -> int:
+	var out := {}
+	for one in some:
+		out[one] = true
+	return out.size()
+
+
+func _length(way: PackedVector2Array) -> float:
+	var out := 0.0
+	for i in way.size() - 1:
+		out += way[i].distance_to(way[i + 1])
+	return out

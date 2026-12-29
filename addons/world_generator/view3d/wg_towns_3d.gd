@@ -99,6 +99,8 @@ func _init() -> void:
 	_add("stone", WGTownMeshes.border_stone(), _look)
 	_add("rag", WGTownMeshes.rag(), _look)
 	_add("pebble", WGTownMeshes.pebble(), _look)
+	_add("make_ruin", WGMakeMeshes.ruin(), _look)
+	_add("make_raft", WGMakeMeshes.raft(), _look)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	_add("flag", null, _look)
@@ -147,6 +149,8 @@ func _set_towns(t: WGTowns) -> void:
 	guide = {}
 	held = {}
 	if t:
+		if t.makes:
+			t.makes.happened.connect(func(_p, _w, _i): dirty = true)
 		for kind: String in t.kinds:
 			if not _many.has("house_" + kind):
 				_add("house_" + kind, WGTownMeshes.building(kind, _age), _look)
@@ -318,15 +322,14 @@ func _put_places(eye: Vector3) -> void:
 	if _age != towns.age:
 		_dress()
 	for t in _here():
-		if not _many.has("hut_" + towns.habit(t.player)):
-			_add("hut_" + towns.habit(t.player), WGCityMeshes.hut(towns.habit(t.player), _age), _look)
+		_know_home(t.player)
 	var cities: Array[Dictionary] = []
 	for t in _here():
 		if eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
-		if not key in ["glow", "pole", "cloth", "flag"] and not "@" in key:
+		if not key in ["glow", "pole", "cloth", "flag", "make_raft"] and not "@" in key:
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		if towns.layer_at(cell) != terrain.relief.layer:
@@ -349,13 +352,21 @@ func _put_places(eye: Vector3) -> void:
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
 			var r := float(towns.kinds[b.kind].radius)
 			var house := _house_key(b.kind, t.player)
+			if b.get("ruin", false):
+				_put(rows.make_ruin, at, Vector3.ZERO, r / 12.0 * s, b.turn)
+				continue
+			var up := _raised(rows, b, at, r, s, t.player)
 			if b.done < 1.0:
 				_put(rows.site, at, Vector3.ZERO, r * s, b.turn)
 				if b.done > 0.0:
 					# It grows out of the ground while they work on it.
-					_put(rows[house], at, Vector3.ZERO, s, b.turn, Color(0.9, 0.86, 0.8), 0.12 + 0.88 * b.done)
+					_put(rows[house], at, up, s, b.turn, Color(0.9, 0.86, 0.8), 0.12 + 0.88 * b.done)
 				continue
-			_put(rows[house], at, Vector3.ZERO, s, b.turn)
+			_put(rows[house], at, up, s, b.turn)
+			if b.kind == "hut":
+				for p in towns.makes.fitted(t.player, "home"):
+					if p.id != "stilt_feet" and rows.has("make_" + p.id):
+						_put(rows["make_" + p.id], at, up, s, b.turn)
 			if b.kind == "totem" or b == t.buildings[0]:
 				var side := Vector3(-r * 0.86, 0, r * 0.3) * s
 				_put(rows.stone, at + side, Vector3.ZERO, 24.0 * s, 0.0)
@@ -421,7 +432,45 @@ func _put_plot(out: PackedFloat32Array, p: Dictionary, r: float, wide: float, ti
 # --- Cities --------------------------------------------------------------------------------
 
 func _house_key(kind: String, player: int) -> String:
-	return "hut_" + towns.habit(player) if kind == "hut" else "house_" + kind
+	if kind != "hut":
+		return "house_" + kind
+	var base: String = towns.makes.base(player, "home").get("id", "") if towns.makes else ""
+	var key: String = "make_" + base if base in ["hide_tent", "mud_den"] else "hut_" + towns.habit(player)
+	return "up_" + key if towns.makes and towns.makes.does(player, "floats") else key
+
+
+## Makes the meshes for the homes of a nation that are missing.
+func _know_home(player: int) -> void:
+	var key := _house_key("hut", player)
+	if not _many.has(key):
+		_add(key, _home_mesh(key), _look)
+	if towns.makes:
+		for p in towns.makes.fitted(player, "home"):
+			if not _many.has("make_" + p.id):
+				_add("make_" + p.id, WGMakeMeshes.added(p.id), _look)
+
+
+func _home_mesh(key: String) -> ArrayMesh:
+	if key.begins_with("up_"):
+		return WGMakeMeshes.off_ground(_home_mesh(key.trim_prefix("up_")))
+	if key.begins_with("make_"):
+		return WGMakeMeshes.home(key.trim_prefix("make_"))
+	return WGCityMeshes.hut(key.trim_prefix("hut_"), _age)
+
+
+## Puts the stilts of a nation under a building, and says how far up it stands. Huts always stand on them, and the
+## rest only where there is water.
+func _raised(rows: Dictionary, b: Dictionary, at: Vector3, r: float, s: float, player: int) -> Vector3:
+	if towns.makes == null or not rows.has("make_stilt_feet") or not towns.makes.does(player, "floats"):
+		return Vector3.ZERO
+	var spot := Vector2(at.x, at.z)
+	var deep := maxf(terrain.surface_height(spot) - terrain.surface_height(spot, true), 0.0)
+	if b.kind != "hut" and deep < 0.5:
+		return Vector3.ZERO
+	var grow := s if b.kind == "hut" else s * r / 13.0
+	var more := maxf(deep - (WGMakeMeshes.LIFT - 2.5) * grow, 0.0)
+	_put(rows.make_stilt_feet, at, Vector3(0, more, 0), grow, b.turn)
+	return Vector3(0, more + WGMakeMeshes.LIFT * grow, 0)
 
 
 ## Everything is built the way the age builds.
@@ -432,7 +481,9 @@ func _dress() -> void:
 		if key.begins_with("house_"):
 			_many[key].mesh = WGTownMeshes.building(key.trim_prefix("house_"), _age)
 		elif key.begins_with("hut_"):
-			_many[key].mesh = WGCityMeshes.hut(key.trim_prefix("hut_"), _age)
+			_many[key].mesh = _home_mesh(key)
+		elif key.begins_with("up_hut_"):
+			_many[key].mesh = _home_mesh(key)
 		elif key.begins_with("city_"):
 			_many[key].mesh = _city_mesh(key)
 
@@ -650,7 +701,7 @@ func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
 	for key: String in _many:
-		if key in ["glow", "pole", "cloth", "flag"] or "@" in key:
+		if key in ["glow", "pole", "cloth", "flag", "make_raft"] or "@" in key:
 			rows[key] = PackedFloat32Array()
 	var turn := WGBattleMeshes.facing(terrain.camera)
 	_put_armies(rows, eye, turn)
@@ -672,6 +723,9 @@ func _put_villagers(eye: Vector3) -> void:
 		var kind := people(t.player)
 		if not kind.ready:
 			continue
+		var tool := WGMakeMeshes.key_of(towns.makes.of(t.player).tool) if towns.makes and towns.makes.exists() else ""
+		if tool != "" and not kind.meshes.has("tool_" + tool):
+			kind.meshes["tool_" + tool] = WGMakeMeshes.held(towns.makes.of(t.player).tool, kind)
 		for v: Dictionary in t.folk:
 			var lifted: bool = held.get("id", -1) == v.id and held.player == t.player
 			var cell: Vector2 = held.cell if lifted else towns.place_of(v)
@@ -709,6 +763,8 @@ func _put_villagers(eye: Vector3) -> void:
 			_wear(rows, kind, "near" if far < CLOSE else "far", row)
 			seen.append({"player": t.player, "id": v.id, "at": spot, "tall": size * kind.tall})
 			_wear(rows, kind, "band", _tinted(row, color))
+			if tool != "" and not hauls:
+				_wear(rows, kind, "tool_" + tool, row)
 			if hauls:
 				_wear(rows, kind, "sledge", row)
 			var i := 0
@@ -755,12 +811,19 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 			if far > GONE or not folk.ready:
 				continue
 			var grow := clampf(pow(far / 600.0, 0.9), 1.0, 1.8)
+			var arms := WGMakeMeshes.key_of(towns.makes.of(t.player).weapon) if towns.makes and towns.makes.exists() else ""
+			if arms != "" and not folk.meshes.has("arms_" + arms):
+				folk.meshes["arms_" + arms] = WGCreatureMesh.mesh_of(WGTownMeshes.club(folk, towns.makes.of(t.player).weapon))
+			var afloat := armies.afloat(t, a)
+			if afloat:
+				at.y = terrain.surface_height(Vector2(at.x, at.z))
+				_put(rows.make_raft, at, Vector3(0, at.y - terrain.surface_height(Vector2(at.x, at.z), true), 0), 58.0 * grow, a.yaw)
 			for i in some.size() + 1:
 				var kind: String = "chief" if i == 0 else (some[i - 1].kind if some[i - 1].kind in WGPeople.GEAR else "clubs")
 				var off := Vector2(0, -9.0) if i == 0 else Vector2(((i - 1) % 3 - 1) * 14.0, 9.0 + 13.0 * ((i - 1) / 3))
 				off = off.rotated(-a.yaw) * grow
 				var spot := Vector3(at.x + off.x, 0, at.z + off.y)
-				spot.y = terrain.surface_height(Vector2(spot.x, spot.z), true)
+				spot.y = at.y + 5.0 * grow if afloat else terrain.surface_height(Vector2(spot.x, spot.z), true)
 				var size := VILLAGER * grow * (1.12 if i == 0 else 1.0)
 				if folk.swims and t.home == "sea":
 					spot.y += size * (0.28 + 0.06 * sin(clock * 1.1 + i))
@@ -770,7 +833,7 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 				var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, size, 0.0, spot.y, -n, 0.0, c, spot.z, 1.0, 1.0, 1.0, 1.0,
 					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks else 0.0, -1.0, WGHash.unit(a.id, 98, i)])
 				_wear(rows, folk, "near" if far < CLOSE else "far", row)
-				_wear(rows, folk, "gear_" + kind, row)
+				_wear(rows, folk, "arms_" + arms if kind == "clubs" and arms != "" else "gear_" + kind, row)
 				if i > 0 and kind != "shields" and kind != "sneaks":
 					_wear(rows, folk, "band", _tinted(row, color))
 
