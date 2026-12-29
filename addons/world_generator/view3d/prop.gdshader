@@ -26,11 +26,15 @@ varying flat float is_shadow;
 varying flat vec2 root;
 // Height of the water surface here, or far below where it is dry.
 varying flat float waterline;
+// How far this is above what has been built so far, in metres.
+varying float unbuilt;
 
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	vec3 from_root = VERTEX - origin;
 	is_shadow = 1.0 - COLOR.a;
+	// Buildings go up from the ground. INSTANCE_CUSTOM.w is then minus the height they have.
+	unbuilt = planted && INSTANCE_CUSTOM.w < 0.0 && is_shadow < 0.5 ? from_root.y + INSTANCE_CUSTOM.w : -100.0;
 	facing = NORMAL;
 	root = origin.xz;
 	vec2 foot = ground_shape(shape_map, origin.xz / world_size + 0.5, cells);
@@ -40,7 +44,7 @@ void vertex() {
 		float s = INSTANCE_CUSTOM.x;
 		// Three in four shrink away and the fourth takes their place before the patch below changes size.
 		float grow = s > 0.0
-				? mix(1.0, INSTANCE_CUSTOM.y * 2.0, smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * mod(INSTANCE_CUSTOM.w, 2.0))
+				? mix(1.0, INSTANCE_CUSTOM.y * 2.0, smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * mod(max(INSTANCE_CUSTOM.w, 0.0), 2.0))
 				: 1.0 - smoothstep(-s * 0.6, -s, d);
 		// During a cutscene old growth withers where the event arrives, and new growth follows.
 		if (scene_time.z > 0.5 && INSTANCE_CUSTOM.w > 1.5) {
@@ -68,6 +72,13 @@ void vertex() {
 }
 
 void fragment() {
+	if (unbuilt > -3.0) {
+		// The top is as uneven as anything goblins build.
+		vec2 post = floor((at.xz - root) / 2.2);
+		if (unbuilt > -2.6 * fract(sin(dot(post, vec2(12.9, 78.2))) * 43758.5)) {
+			discard;
+		}
+	}
 	float far = length(at - CAMERA_POSITION_WORLD);
 	vec3 result;
 	if (is_shadow > 0.5) {

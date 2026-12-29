@@ -53,6 +53,13 @@ static func scenery(kind: String) -> ArrayMesh:
 			m.limb(Vector3(0.18, 0.31, 0), Vector3(0.19, 0.54, 0), 0.045, Color("#789a4c"))
 			m.limb(Vector3(0, 0.38, 0), Vector3(-0.17, 0.42, 0), 0.04, Color("#6a8a45"))
 			m.limb(Vector3(-0.16, 0.40, 0), Vector3(-0.17, 0.58, 0), 0.04, Color("#789a4c"))
+		"stump":
+			m.shadow(0.42, 0.25)
+			m.cone(Vector3.ZERO, 0.46, 0.30, 0.42, Color("#6e472a"), 7, 0.06)
+			m.cone(Vector3(0, 0.40, 0), 0.30, 0.28, 0.04, Color("#dcb47c"), 7)
+			m.limb(Vector3(0.2, 0.12, 0.1), Vector3(0.62, 0.0, 0.3), 0.09, Color("#6e472a"))
+			m.limb(Vector3(-0.2, 0.12, 0.05), Vector3(-0.60, 0.0, -0.16), 0.08, Color("#7a5030"))
+			m.limb(Vector3(0.75, 0.10, -0.5), Vector3(-0.35, 0.10, -0.72), 0.10, Color("#7a5030"))
 		"rock":
 			m.shadow(0.42, 0.2)
 			m.blob(Vector3(0, 0.14, 0), Vector3(0.40, 0.30, 0.32), Color("#8a8276"), 0.34)

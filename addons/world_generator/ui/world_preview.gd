@@ -1169,6 +1169,10 @@ func _build_ui() -> void:
 	_town_tools.grew.connect(_on_town_grew)
 	_space.towns.built.connect(_space.wake)
 	_space.towns.spread.connect(_on_city_grew)
+	_space.towns.ground_changed.connect(func(area: Rect2):
+		_space.scenery.clear_area(area)
+		_space.wake())
+	_space.scenery.bare = _space.towns.ground.at
 	_hud = WGDeckHud.new()
 	add_child(_hud)
 	_creature_hud = WGCreatureHud.new()

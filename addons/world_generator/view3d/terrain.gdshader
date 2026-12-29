@@ -35,6 +35,14 @@ uniform vec4 live_area = vec4(2.0);
 uniform vec3 ring = vec3(0.0);
 uniform vec3 ink : source_color = vec3(0.14, 0.11, 0.09);
 
+// Ground that towns have worn bare, one picture for each, and its middle and reach in metres.
+const int TOWNS = 12;
+uniform sampler2DArray bare : filter_linear, repeat_disable;
+uniform vec4 bare_spots[TOWNS];
+uniform int bare_count = 0;
+uniform vec3 trail : source_color = vec3(0.769, 0.604, 0.384);
+uniform vec3 mud : source_color = vec3(0.518, 0.337, 0.204);
+
 const float PATCH = 64.0;
 const float SPLIT = 2.5;
 
@@ -94,11 +102,35 @@ void fragment() {
 	paint *= 1.0 + (soft.r - 0.5) * 0.35 + (mid.g - 0.5) * 0.34 * closer + (near.r - 0.5) * 0.5 * close;
 	paint = mix(paint, paint.gbr, (soft.g - 0.5) * 0.12);
 
+	// Trodden ground has a ragged edge, with tufts left between the trails.
+	float worn = 0.0;
+	if (bare_count > 0 && !use_overlay) {
+		vec2 stray = at.xz + (vec2(mid.r, mid.g) - 0.5) * 11.0;
+		for (int i = 0; i < bare_count; i++) {
+			vec2 q = (stray - bare_spots[i].xy) / (2.0 * bare_spots[i].z) + 0.5;
+			if (bare_spots[i].w > 0.0 && q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0) {
+				worn = max(worn, textureLod(bare, vec3(q, float(i)), 0.0).r);
+			}
+		}
+		if (worn > 0.02) {
+			float edge = worn + (mid.r - 0.5) * 0.3 * closer + (near.r - 0.5) * 0.45 * close;
+			vec3 dirt = mix(colour_in(mud, OUTPUT_IS_SRGB), colour_in(trail, OUTPUT_IS_SRGB), smoothstep(0.35, 0.85, edge + (near.g - 0.5) * 0.5 * close));
+			// The dust has something of the land it comes from.
+			dirt = mix(dirt, paint * (dot(dirt, vec3(0.34)) / max(dot(paint, vec3(0.34)), 0.02)), 0.22);
+			dirt *= 1.0 + (mid.g - 0.5) * 0.3 * closer + (near.r - 0.5) * 0.35 * close;
+			worn = smoothstep(0.26, 0.52, edge);
+			paint = mix(paint, dirt, worn * 0.92);
+		} else {
+			worn = 0.0;
+		}
+	}
+
 	vec3 stone = mix(vec3(0.19, 0.16, 0.13), vec3(0.40, 0.355, 0.30), mid.r * 0.6 + near.g * 0.4 * close + 0.2 * (1.0 - close));
 	// Layers in the rock follow the height, like strata.
 	stone *= 0.86 + 0.28 * smoothstep(0.35, 0.65, texture(brush, vec2(at.y / 90.0 + mid.r * 0.25, 0.3)).r);
 	stone = mix(stone, paint, 0.22);
 	float rock = smoothstep(0.62, 1.0, steep + (mid.r - 0.5) * 0.5);
+	rock *= 1.0 - worn * 0.7;
 	paint = mix(paint, stone, rock);
 	if (underground) {
 		// Solid rock is cut open, so its top is plain and dark.

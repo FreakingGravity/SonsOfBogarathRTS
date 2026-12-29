@@ -139,6 +139,16 @@ func show_live_area(cells: Rect2i) -> void:
 	_moved = true
 
 
+## Shows where towns have worn the ground bare. See WGTownGround.
+func show_bare(pictures: Texture2DArray, spots: PackedVector4Array) -> void:
+	var some := spots.duplicate()
+	some.resize(WGTownGround.MOST)
+	_material.set_shader_parameter("bare", pictures)
+	_material.set_shader_parameter("bare_spots", some)
+	_material.set_shader_parameter("bare_count", spots.size() if pictures else 0)
+	_moved = true
+
+
 ## Draws a ring on the ground. The radius is in cells, 0 hides it.
 func show_ring(cell: Vector2, radius: float) -> void:
 	var side := relief.world_meters if relief else 1.0

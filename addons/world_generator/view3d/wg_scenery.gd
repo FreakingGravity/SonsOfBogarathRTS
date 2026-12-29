@@ -6,7 +6,9 @@ extends Node3D
 ## plants are too, like the trees drawn on a paper map. Nothing here affects the world itself.
 
 const KINDS: PackedStringArray = ["conifer", "broadleaf", "jungle", "acacia", "dead_tree", "cactus",
-	"rock", "spire", "mushroom", "kelp", "coral", "tuft"]
+	"rock", "spire", "mushroom", "kelp", "coral", "tuft", "stump"]
+## What leaves a stump when somebody clears the land.
+const TREES: PackedStringArray = ["conifer", "broadleaf", "jungle", "acacia", "dead_tree"]
 ## Plants along one side of a patch.
 const ACROSS := 10
 ## Small growth close to the camera: tile width and how far it reaches, in metres.
@@ -19,6 +21,8 @@ const BUDGET_USEC := 4000
 
 ## More cells that plants stay away from, such as around the dragon's lair.
 var keep_clear: PackedVector2Array = []
+## How bare the ground is at a place in metres, see WGTownGround.at. Nothing grows on paths.
+var bare := Callable()
 var terrain: WGTerrain3D
 var world: WGWorld: set = _set_world
 var material := ShaderMaterial.new()
@@ -28,6 +32,8 @@ var _meshes: Array[MultiMesh] = []
 ## Finished patches: a buffer of instances for each kind.
 var _patches := {}
 var _props: Array[Dictionary] = []
+## Finished patches that are shown until they are filled again.
+var _stale := {}
 var _keep_patches := false
 ## During a cutscene: the world to come, the changed part of the map, and finished patches of it.
 var _next: WGWorld
@@ -74,6 +80,7 @@ func _set_world(w: WGWorld) -> void:
 
 func clear() -> void:
 	_patches.clear()
+	_stale.clear()
 	_after.clear()
 
 
@@ -94,7 +101,7 @@ func replant(w: WGWorld, area: Rect2i) -> void:
 func clear_area(area: Rect2) -> void:
 	for key: Vector4i in _patches.keys():
 		if area.intersects(_cells_of(key)):
-			_patches.erase(key)
+			_stale[key] = true
 
 
 func _cells_of(key: Vector4i) -> Rect2:
@@ -205,6 +212,13 @@ func refresh() -> bool:
 				missing = true
 				continue
 			_patches[key] = _fill_new(key)
+			_stale.erase(key)
+		elif _stale.has(key):
+			if Time.get_ticks_usec() > until:
+				missing = true
+			else:
+				_patches[key] = _fill_new(key)
+				_stale.erase(key)
 		var patch: Dictionary = _patches[key]
 		for k: int in patch:
 			rows[k].append_array(patch[k])
@@ -237,6 +251,7 @@ func _fill(key: Vector4i) -> Dictionary:
 	var cave: Dictionary = world.underground[layer] if layer >= 0 else {}
 	var room := Rect2(Vector2(key.y, key.z) * spacing * ACROSS, Vector2.ONE * spacing * ACROSS).grow(CLEARING)
 	var clearings: Array[Vector2] = []
+	var cleared: Array[Vector2] = []
 	for c in world.crystals + world.shrines:
 		var spot := (Vector2(c.pos) + Vector2(0.5, 0.5)) / n * side
 		if c.get("layer", -1) == layer and room.has_point(spot):
@@ -252,7 +267,8 @@ func _fill(key: Vector4i) -> Dictionary:
 		for cell in keep_clear:
 			var spot := cell / n * side
 			if room.has_point(spot):
-				clearings.append(spot)
+				cleared.append(spot)
+	var walked := layer <= 0 and bare.is_valid()
 	for i in ACROSS * ACROSS:
 		var c := Vector2i(key.y * ACROSS + i % ACROSS, key.z * ACROSS + i / ACROSS)
 		var id := c
@@ -263,6 +279,15 @@ func _fill(key: Vector4i) -> Dictionary:
 		var salt := 200 if near else 100
 		var at := (Vector2(id) + Vector2(WGHash.unit(salt, 1, id.x, id.y), WGHash.unit(salt, 2, id.x, id.y))) * fine
 		if not clearings.is_empty() and clearings.any(func(c): return at.distance_squared_to(c) < CLEARING * CLEARING):
+			continue
+		var least := INF
+		for spot in cleared:
+			least = minf(least, at.distance_squared_to(spot))
+		var cut := least < CLEARING * CLEARING
+		if cut and (near or least < 18.0 * 18.0 or key.x > 1):
+			continue
+		var trail: float = bare.call(at - Vector2.ONE * side * 0.5) if walked else 0.0
+		if trail > (0.42 if near else 0.3):
 			continue
 		var cell := Vector2i(at / side * n).clampi(0, n - 1)
 		var j := cell.y * n + cell.x
@@ -278,10 +303,15 @@ func _fill(key: Vector4i) -> Dictionary:
 		var kind := _roll(_props[biome], WGHash.unit(salt, 3, id.x, id.y), near)
 		if kind < 0:
 			continue
+		if cut and (not KINDS[kind] in TREES or WGHash.unit(salt, 6, id.x, id.y) > 0.6):
+			continue
 		var chance := WGHash.unit(salt, 4, id.x, id.y)
 		var tall := spacing * lerpf(0.62, 1.05, chance) * (0.42 if near else 1.0)
 		if KINDS[kind] == "rock" and not near:
 			tall *= 0.55
+		if cut:
+			kind = KINDS.find("stump")
+			tall = 9.0 + 5.0 * chance
 		# Leaves lean towards the colour of the ground they grow on.
 		var tint := Color.WHITE.lerp(Color(str(world.biomes[biome].color)).lightened(0.35), 0.35) * lerpf(0.86, 1.08, WGHash.unit(salt, 5, id.x, id.y))
 		var parent := Vector2i(c.x >> 1, c.y >> 1)
