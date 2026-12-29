@@ -57,6 +57,8 @@ var habits := {}
 var habit_ids: PackedStringArray = []
 ## Nations whose creature has true sight. See WGSpies.
 var sharp: Array = []
+## What the people of every nation can do because of their creature, see WGNature. Empty for plain goblins.
+var natures: Array = []: set = _set_natures
 ## The number of the age, from 0. Only the looks of the towns follow from it.
 var age := 0
 
@@ -74,6 +76,7 @@ var _grids := {}
 var _pieces := {}
 var _roads := {}
 var _routes := {}
+var _opens := {}
 var _blocked: Array[Vector3] = []
 ## The template of every nation: { habit, plots }.
 var _templates := {}
@@ -111,6 +114,7 @@ func use(world: WGWorld) -> void:
 	_pieces.clear()
 	_roads.clear()
 	_routes.clear()
+	_opens.clear()
 	_blocked.clear()
 	_lands.clear()
 	world.forget_ground()
@@ -324,6 +328,7 @@ func _add_villager(t: Dictionary, i: int, who := {}) -> Dictionary:
 	if who.is_empty():
 		who = person(t, id)
 	var at := _beside(t, hearth(t.player), id)
+	# how is "fly", "dig" or "" for everything else, and high how far up in the air it is, from 0 to 1.
 	var v := {"who": who, "id": id, "at": at, "was": at, "yaw": i * 1.3, "gone": 0.0, "job": {}, "then": {}, "phase": "", "wait": 0.0, "load": {}, "path": PackedVector2Array()}
 	t.folk.append(v)
 	return v
@@ -485,7 +490,9 @@ func supply_lines(player: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for b: Dictionary in towns[player].buildings:
 		if b.done >= 1.0 and kinds[b.kind].get("line", false):
-			out.append({"id": b.id, "path": route(player, b.at, hearth(player).at), "haulers": workers(player, b.id)})
+			# Paths are for feet. Only where none leads home, the line goes through the air.
+			var way := _on_foot(player, b.at, hearth(player).at, towns[player].home)
+			out.append({"id": b.id, "path": way if not way.is_empty() else route(player, b.at, hearth(player).at), "haulers": workers(player, b.id)})
 	return out
 
 
@@ -801,7 +808,7 @@ func flow(player: int) -> Dictionary:
 			out[good].camps += b.store[good]
 	out.food.eaten = people(player) * float(rules.eat)
 	if _growing(t):
-		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") * makes.growth(player) / float(rules.birth_seconds)
+		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") * gift(player, "grow") * makes.growth(player) / float(rules.birth_seconds)
 	for good in GOODS:
 		out[good].net = out[good].income - out[good].eaten - out[good].born
 	return out
@@ -835,7 +842,7 @@ func _step(t: Dictionary) -> void:
 	t.hungry = hungry
 	t.most = most_people(t.player)
 	if _growing(t):
-		t.grown += STEP * boon(t.player, "grow") * makes.growth(t.player)
+		t.grown += STEP * boon(t.player, "grow") * gift(t.player, "grow") * makes.growth(t.player)
 		if t.grown >= float(rules.birth_seconds):
 			t.grown = 0.0
 			t.goods.food -= float(rules.birth_food)
@@ -853,9 +860,10 @@ func _step(t: Dictionary) -> void:
 
 func _live(t: Dictionary, v: Dictionary) -> void:
 	v.was = v.at
+	_rise(v)
 	var pace := 0.5 if t.hungry else 1.0
 	if not v.path.is_empty():
-		var reach := float(rules.walk) * STEP * pace / _world.cell_meters()
+		var reach := float(rules.walk) * STEP * pace * speed(t, v) / _world.cell_meters()
 		while reach > 0.0 and not v.path.is_empty():
 			var way: Vector2 = v.path[0] - v.at
 			var far := way.length()
@@ -885,7 +893,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 			if b.done >= 1.0:
 				_free(t, v)
 				return
-			b.done = minf(b.done + STEP * pace * boon(t.player, "build") * (makes.gain(t.player, "home", "raise") if b.kind == "hut" else 1.0) / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
+			b.done = minf(b.done + STEP * pace * boon(t.player, "build") * gift(t.player, "build") * (makes.gain(t.player, "home", "raise") if b.kind == "hut" else 1.0) / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
 			if b.done >= 1.0:
 				happened.emit(t.player, "built", b.id)
 				_free(t, v)
@@ -898,7 +906,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 			var b := building(t.player, v.job.id)
 			v.wait -= STEP * pace
 			if v.wait <= 0.0 and _total(b.store) >= float(rules.carry):
-				var room := float(rules.haul)
+				var room := float(rules.haul) * gift(t.player, "carry")
 				# What the town has least of goes first.
 				var order: Array = Array(GOODS)
 				order.sort_custom(func(a, c): return t.goods[a] < t.goods[c])
@@ -923,7 +931,7 @@ func _most(t: Dictionary) -> int:
 
 ## How much faster a nation gathers.
 func _haste(t: Dictionary) -> float:
-	var out := boon(t.player, "gather")
+	var out := boon(t.player, "gather") * gift(t.player, "gather")
 	for b: Dictionary in t.buildings:
 		if b.done >= 1.0:
 			out *= float(kinds[b.kind].get("gather", 1.0))
@@ -935,7 +943,8 @@ func _works(t: Dictionary, v: Dictionary) -> float:
 	if v.job.do == "farm":
 		var b := building(t.player, v.job.id)
 		return makes.pace(t.player, str(kinds[b.kind].farm), b.at, true) if b else 1.0
-	return makes.pace(t.player, str(_nodes.get(v.job.node, {}).get("good", "")), Vector2(v.job.node) + Vector2(0.5, 0.5))
+	var good := str(_nodes.get(v.job.node, {}).get("good", ""))
+	return (gift(t.player, "stone") if good == "stone" else 1.0) * makes.pace(t.player, good, Vector2(v.job.node) + Vector2(0.5, 0.5))
 
 
 static func _total(load: Dictionary) -> float:
@@ -945,12 +954,17 @@ static func _total(load: Dictionary) -> float:
 	return out
 
 
+## How much one of them carries.
+func _armful(t: Dictionary) -> int:
+	return roundi(float(rules.carry) * gift(t.player, "carry"))
+
+
 func _fill(t: Dictionary, v: Dictionary) -> void:
 	if v.job.do == "farm":
-		v.load = {kinds[building(t.player, v.job.id).kind].farm: float(rules.carry)}
+		v.load = {kinds[building(t.player, v.job.id).kind].farm: float(_armful(t))}
 	else:
 		var n := node(v.job.node)
-		var some := mini(int(rules.carry), n.get("left", 0))
+		var some := mini(_armful(t), n.get("left", 0))
 		if some > 0:
 			_taken[v.job.node] = _taken.get(v.job.node, 0) + some
 			v.load = {n.good: float(some)}
@@ -1063,13 +1077,7 @@ func _nearest_drop(t: Dictionary, at: Vector2) -> Dictionary:
 
 ## How long the way between two places is, in cells. INF if there is none.
 func _way_long(player: int, from: Vector2, to: Vector2) -> float:
-	var way := route(player, from, to)
-	if way.is_empty():
-		return INF
-	var out := 0.0
-	for i in way.size() - 1:
-		out += way[i].distance_to(way[i + 1])
-	return out
+	return trip(player, from, to).long
 
 
 ## The place for a good with the shortest way to it that has something left. (-1, -1) if there is none.
@@ -1211,6 +1219,8 @@ func _choose_spot(t: Dictionary, kind: String) -> Vector2:
 # --- Ways ----------------------------------------------------------------------------------
 
 func _stands(home: String, cell: Vector2) -> bool:
+	if "+" in home:
+		return _open_to(home)[_world.index(Vector2i(cell.floor()))] == 1 if Rect2(1, 1, _world.size - 2, _world.size - 2).has_point(cell) else false
 	var c := Vector2i(cell.floor())
 	if c.x < 1 or c.y < 1 or c.x >= _world.size - 1 or c.y >= _world.size - 1:
 		return false
@@ -1221,6 +1231,29 @@ func _stands(home: String, cell: Vector2) -> bool:
 	if home == "raft" and land.water[i] in [WGWorld.Water.LAKE, WGWorld.Water.RIVER]:
 		return true
 	return land.passable[i] == 1 and land.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]
+
+
+## Whether those who live somewhere and go some more ways, such as ["sea", "climb"], get over a cell.
+func _crosses(home: String, ways: Array, cell: Vector2) -> bool:
+	if _stands(home, cell):
+		return true
+	var c := Vector2i(cell.floor())
+	if ways.is_empty() or c.x < 1 or c.y < 1 or c.x >= _world.size - 1 or c.y >= _world.size - 1:
+		return false
+	var land: WGWorld = _lands["land" if home == "raft" else home]
+	var i := _world.index(c)
+	if home == "sea":
+		return ways.has("air") or (land.water[i] == WGWorld.Water.OCEAN and ways.has("land")) or (ways.has("land") and _stands("raft", cell))
+	if ways.has("air"):
+		# Not even wings go through the rock between caves.
+		return home != "deep" or land.cliff[i] == 0
+	if land.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]:
+		return ways.has("climb") and home != "deep" or ways.has("dig")
+	return ways.has("sea")
+
+
+func _wet(home: String, cell: Vector2) -> bool:
+	return _lands[home].water[_world.index(Vector2i(cell.floor()))] != WGWorld.Water.NONE
 
 
 ## A place around something for one of many who stand there, so they don't stand in each other.
@@ -1234,22 +1267,154 @@ func _beside(t: Dictionary, what: Dictionary, id: int) -> Vector2:
 
 
 func _send(t: Dictionary, v: Dictionary, to: Vector2) -> bool:
-	var way := route(t.player, v.at, to)
-	v.path = way.slice(1)
-	return not way.is_empty()
+	return set_out(v, trip(t.player, v.at, to))
+
+
+## Puts a villager, an army or a spy on the way that trip() found. False if there is none.
+func set_out(who: Dictionary, way: Dictionary) -> bool:
+	who.path = way.path.slice(1)
+	who.how = way.how
+	return not way.path.is_empty()
 
 
 ## The way of an army or a spy, who take rafts over lakes and rivers once their nation has them.
 func march(player: int, from: Vector2, to: Vector2) -> PackedVector2Array:
-	return route(player, from, to, makes != null and towns[player].home == "land" and makes.does(player, "rafts"))
+	return march_trip(player, from, to).path
 
+
+func march_trip(player: int, from: Vector2, to: Vector2) -> Dictionary:
+	return trip(player, from, to, makes != null and towns[player].home == "land" and makes.does(player, "rafts"))
+
+
+# --- What creatures can do by nature -------------------------------------------------------
+
+func _set_natures(list: Array) -> void:
+	natures = list
+	_routes.clear()
+
+
+## What the creature of a nation can do, or {}. Rebels are still the same creatures.
+func nature(player: int) -> Dictionary:
+	player = towns[player].get("rebel", player)
+	return natures[player] if player < natures.size() else {}
+
+
+## One of the factors of a nature, 1 for plain goblins.
+func gift(player: int, what: String) -> float:
+	return nature(player).get(what, 1.0)
+
+
+## How fast somebody goes right now, against a plain goblin on foot: the pace of its kind, and what it is crossing.
+func speed(t: Dictionary, who: Dictionary) -> float:
+	var n := nature(t.player)
+	if n.is_empty():
+		return 1.0
+	var by: Dictionary = rules.nature
+	if who.get("how", "") == "fly":
+		return n.pace * float(by.fly)
+	if who.get("how", "") == "swim":
+		return n.pace * n.swim
+	if n.ways.is_empty() or t.home == "sea" or _stands(t.home, who.at) or _wet(t.home, who.at):
+		return n.pace
+	return n.pace * float(by.dig if n.ways.has("dig") and not (n.ways.has("climb") and t.home == "land") else by.climb)
+
+
+## Those who fly go up at the start of a trip and come down before the end of it.
+func _rise(who: Dictionary) -> void:
+	var up := 0.0
+	if who.get("how", "") == "fly" and not who.path.is_empty():
+		up = clampf(who.at.distance_to(who.path[-1]) * _world.cell_meters() / 70.0, 0.0, 1.0)
+	elif who.get("high", 0.0) == 0.0:
+		return
+	who.high_was = who.get("high", 0.0)
+	who.high = move_toward(who.high_was, up, STEP * 0.8)
+	if who.high == 0.0 and who.high_was == 0.0:
+		who.erase("high")
+		who.erase("high_was")
+
+
+## How far up somebody is between two steps, from 0 on the ground to 1.
+func height_of(who: Dictionary) -> float:
+	return lerpf(who.get("high_was", 0.0), who.get("high", 0.0), clampf(_left / STEP, 0.0, 1.0))
+
+
+# --- Trips ---------------------------------------------------------------------------------
 
 ## The way between two places for the people of a nation, in cells, with both ends. Empty if there is none.
 func route(player: int, from: Vector2, to: Vector2, raft := false) -> PackedVector2Array:
-	var home: String = "raft" if raft else towns[player].home
+	return trip(player, from, to, raft).path
+
+
+## How the people of a nation get from one place to another: { path (see route()), how ("fly", "dig", "swim" for a long
+## trip in the water, or ""), long (in cells, more where it is slow going) }.
+func trip(player: int, from: Vector2, to: Vector2, raft := false) -> Dictionary:
+	var n := nature(player)
+	var home: String = towns[player].home
+	var ways: Array = n.get("ways", [])
+	# Whoever swims needs no raft.
+	var feet := _on_foot(player, from, to, "raft" if raft and not ways.has("sea") else home)
+	var out := {"path": feet, "how": "", "long": _length_of(feet)}
+	if n.is_empty():
+		return out
+	var by: Dictionary = rules.nature
+	var m := _world.cell_meters()
+	if home == "sea" and n.swim > 1.0 and out.long * m > float(by.swim_from) and out.long < INF:
+		out.how = "swim"
+	if ways.is_empty():
+		return out
+	if ways.has("air"):
+		# Short trips are not worth the flapping, unless it is a long way round.
+		var straight := from.distance_to(to)
+		if straight * m < float(by.fly_from) and out.long < straight * 1.5 + 20.0 / m:
+			return out
+		var air := _way_over(player, from, to, home, ["air"])
+		if not air.is_empty() and _length_of(air) < out.long * float(by.fly):
+			return {"path": air, "how": "fly", "long": _length_of(air)}
+	var over: Array = ways.filter(func(w): return w not in ["air", "dig"])
+	var tries: Array = [["", over]] if not over.is_empty() else []
+	if ways.has("dig"):
+		tries.append(["dig", over + ["dig"]])
+	for one: Array in tries:
+		if out.long <= from.distance_to(to) * 1.05:
+			break
+		var way := _way_over(player, from, to, home, one[1])
+		var long := _length_of(way, home, float(by.dig if one[0] == "dig" else by.climb))
+		if long < out.long:
+			out = {"path": way, "how": one[0], "long": long}
+	return out
+
+
+## The length of a way in cells. INF if there is none. With slow, rock and cliffs count for more.
+func _length_of(way: PackedVector2Array, home := "", slow := 1.0) -> float:
+	if way.is_empty():
+		return INF
+	var out := 0.0
+	for i in way.size() - 1:
+		var long := way[i].distance_to(way[i + 1])
+		if home == "" or slow == 1.0 or home == "sea":
+			out += long
+			continue
+		var n := maxi(ceili(long), 1)
+		for k in n:
+			var cell := way[i].lerp(way[i + 1], (k + 0.5) / n)
+			out += long / n / (1.0 if _stands(home, cell) or _wet(home, cell) else slow)
+	return out
+
+
+## A way over ground that only some creatures get over. It is straight where it can be.
+func _way_over(player: int, from: Vector2, to: Vector2, home: String, ways: Array) -> PackedVector2Array:
+	if ways == ["air"] and home != "deep":
+		return PackedVector2Array([from, to])
+	return _on_foot(player, from, to, home, ways)
+
+
+## The way on foot, or over whatever else the ways are for.
+func _on_foot(player: int, from: Vector2, to: Vector2, home: String, ways := []) -> PackedVector2Array:
+	if not ways.is_empty():
+		home += "+" + "+".join(PackedStringArray(ways))
 	if _stands(home, to) and _stands(home, from) and _straight(home, from, to):
 		return PackedVector2Array([from, to])
-	var key := [-1 if raft else player, Vector2i(from.floor()), Vector2i(to.floor())]
+	var key := [home if home != towns[player].home else str(player), Vector2i(from.floor()), Vector2i(to.floor())]
 	if not _routes.has(key):
 		if _routes.size() > 4000:
 			_routes.clear()
@@ -1282,8 +1447,9 @@ func _search(player: int, from: Vector2i, to: Vector2i, home: String) -> PackedV
 	if piece[_world.index(from)] != piece[_world.index(to)]:
 		return PackedVector2Array()
 	var cells: Array[Vector2i] = []
-	var here := _nation_around(player, from, to) if home != "raft" else -1
-	if home == "raft":
+	var special: bool = home != towns[player].home
+	var here := _nation_around(player, from, to) if not special else -1
+	if special:
 		pass
 	elif here >= 0:
 		cells = _grid_of(here).get_id_path(from, to)
@@ -1408,6 +1574,22 @@ func _rough_grid(home: String, f: int) -> AStarGrid2D:
 				row += _world.size
 	return g
 
+
+## Every cell that is open to a home and some ways, such as "land+sea": 1 or 0.
+func _open_to(key: String) -> PackedByteArray:
+	if _opens.has(key):
+		return _opens[key]
+	var ways := Array(key.split("+"))
+	var home: String = ways.pop_front()
+	var out := PackedByteArray()
+	out.resize(_world.size * _world.size)
+	for y in range(1, _world.size - 1):
+		for x in range(1, _world.size - 1):
+			out[y * _world.size + x] = int(_crosses(home, ways, Vector2(x, y)))
+	_opens[key] = out
+	return out
+
+
 ## The whole map, for ways that lead far from home. Made when the first one is needed.
 func _wide_grid(home: String) -> AStarGrid2D:
 	if _grids.has(home):
@@ -1418,7 +1600,7 @@ func _wide_grid(home: String) -> AStarGrid2D:
 	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	g.update()
 	var sea := home == "sea"
-	var land: WGWorld = _lands["land" if home == "raft" else home]
+	var land: WGWorld = _lands["land" if home == "raft" else home.get_slice("+", 0)]
 	var walk := land.sea_passable if sea else land.passable
 	var water := land.water
 	if home == "raft":
@@ -1428,6 +1610,9 @@ func _wide_grid(home: String) -> AStarGrid2D:
 				walk[i] = 1
 			elif water[i] == WGWorld.Water.OCEAN:
 				walk[i] = 0
+		sea = true
+	if "+" in home:
+		walk = _open_to(home)
 		sea = true
 	var ford := WGWorld.Water.FORD
 	var none := WGWorld.Water.NONE

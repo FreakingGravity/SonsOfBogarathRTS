@@ -210,10 +210,10 @@ func _goal(t: Dictionary, job: Dictionary) -> Vector2:
 
 func _set_out(t: Dictionary, s: Dictionary) -> void:
 	var goal := _goal(t, s.job)
-	var way := towns.march(t.player, s.at, goal)
+	var found := towns.set_out(s, towns.march_trip(t.player, s.at, goal))
 	s.phase = "back" if s.job.do == "home" else "go"
 	s.wait = 0.0
-	if way.is_empty():
+	if not found:
 		if s.job.do != "home":
 			s.job = {"do": "home"}
 			_set_out(t, s)
@@ -221,7 +221,6 @@ func _set_out(t: Dictionary, s: Dictionary) -> void:
 		# Cut off, such as by a flood. Spies find a way.
 		s.at = goal
 		s.was = goal
-	s.path = way.slice(1)
 	if s.path.is_empty():
 		_arrive(t, s)
 
@@ -253,8 +252,9 @@ func step() -> void:
 
 func _live(t: Dictionary, s: Dictionary) -> void:
 	var m := _world.cell_meters()
+	towns._rise(s)
 	if not s.path.is_empty():
-		var reach := float(towns.rules.walk) * float(rules.pace) * WGTowns.STEP / m
+		var reach := float(towns.rules.walk) * float(rules.pace) * towns.speed(t, s) * WGTowns.STEP / m
 		while reach > 0.0 and not s.path.is_empty():
 			var way: Vector2 = s.path[0] - s.at
 			var far := way.length()
@@ -413,12 +413,16 @@ func noticed(who: int, player: int, at: Vector2, walks: bool) -> String:
 		if a.at.distance_to(at) * m < float(rules.beast_reach) and armies.fit(a).any(func(c): return armies.kinds[c.kind].has("animal")):
 			return "beasts"
 	var home: Vector2 = towns.hearth(who).at
-	var far := home.distance_to(at) * m
+	# Whoever is hard to see gets closer.
+	var hide := towns.gift(player, "hide")
+	var far := home.distance_to(at) * m * hide
+	# Nobody hears or tracks what is in the air.
+	walks = walks and spy(player).get("high", 0.0) < 0.5
 	var ours := towns.owner_at(at, t.home) == who
 	if not ours:
 		return ""
 	var own: Dictionary = t.war.spy
-	if own.get("done", 0.0) >= 1.0 and own.at.distance_to(at) * m < float(rules.spy_reach) and attends(who, "spy"):
+	if own.get("done", 0.0) >= 1.0 and own.at.distance_to(at) * m * hide < float(rules.spy_reach) and attends(who, "spy"):
 		return "spy"
 	for sense in senses(who):
 		if sense == "eyes" and far < float(rules.eye_reach) and attends(who, "eye"):

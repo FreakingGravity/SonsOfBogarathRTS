@@ -291,6 +291,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 		_towns.towns[0].auto = true
 	_towns.habit_ids = _creatures.habits(tables.habits)
 	_towns.sharp = _creatures.sharp()
+	_towns.natures = _creatures.natures(_towns.rules.get("nature", {}))
 	_space.towns.world = w
 	_space.towns.creatures = _creatures
 	_space.towns.towns = _towns
@@ -1240,6 +1241,7 @@ func _build_ui() -> void:
 		var before := _towns.habit_ids
 		_towns.habit_ids = _creatures.habits(WGTables.load_default().habits)
 		_towns.sharp = _creatures.sharp()
+		_towns.natures = _creatures.natures(_towns.rules.get("nature", {}))
 		if _towns.habit_ids != before:
 			_town_hud.show_models()
 		_space.towns.dress_up()

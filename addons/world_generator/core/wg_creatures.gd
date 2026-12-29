@@ -8,7 +8,8 @@ extends RefCounted
 ## a smaller hand. The result is the nation's own creature. Base animals live in herds near the resource
 ## they belong with. Everything comes from "bodies", "animals" and "creature_cards" in the roll tables.
 ##
-## This knows nothing of fighting. Traits are plain numbers against 1 for the game to use as it likes.
+## This knows nothing of fighting. Traits are plain numbers against 1. What they do in towns and battles is worked
+## out by WGNature.
 
 const SLOTS: PackedStringArray = ["size", "skin", "head", "back", "limbs", "tail", "element", "mind"]
 ## The "slot" of cards that change nothing about the creature and take up no room.
@@ -22,8 +23,10 @@ const PULLS: PackedStringArray = ["head", "neck", "belly", "legs", "tail", "wing
 const PULL_LIMITS := Vector2(0.6, 1.6)
 const MINDS: PackedStringArray = ["graze", "shy", "guard", "roam", "hunt", "hide"]
 const HOMES: PackedStringArray = ["land", "sea", "cave", "flooded"]
-## "deep" is for bodies that only exist in the caves.
-const MOVES: PackedStringArray = ["land", "sea", "air", "deep"]
+## "deep" is for bodies that only exist in the caves. "climb" gets over cliffs and "dig" through rock.
+const MOVES: PackedStringArray = ["land", "sea", "air", "deep", "climb", "dig"]
+## How that is said of a creature.
+const MOVES_SAID := {"land": "walks", "sea": "swims", "air": "flies", "deep": "walks", "climb": "climbs", "dig": "digs"}
 ## Where a nation starts, by the "spawn" of the body it chose.
 const SPAWNS := {"land": "Land", "sea": "Sea", "deep": "Deep Dark"}
 ## From this much "sight" on, a creature sees what nobody else can.
@@ -326,6 +329,15 @@ func sharp() -> Array:
 	return range(nations.size()).filter(func(p): return creature(p).get("traits", {}).get("sight", 1.0) >= TRUE_SIGHT)
 
 
+## What the creatures of all nations can do, see WGNature. {} for those who have not finished one.
+func natures(rules: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for player in nations.size():
+		var made := creature(player) if nations[player].done else {}
+		out.append(WGNature.of(made, _homes[player] if _homes[player] != "" else "land", rules, bodies.get(made.get("body", ""), {}).get("skills", {})))
+	return out
+
+
 ## Pulls a part of a creature to a size against 1, such as "neck" to 1.4. It looks different, no more.
 func pull(player: int, what: String, size: float) -> void:
 	var n := nation(player)
@@ -448,7 +460,7 @@ func make(base: String, played: Array, home := "land", pulled := {}) -> Dictiona
 	if animal.is_empty():
 		shape.merge(body.get("at_sea" if home == "sea" else "on_land", {}), true)
 		if not out.moves.has(home):
-			out.moves = [home] + out.moves.filter(func(m): return m == "air")
+			out.moves = [home] + out.moves.filter(func(m): return m in ["air", "climb", "dig"])
 	else:
 		shape.merge(animal.get("shape", {}), true)
 		paint.merge(animal.get("paint", {}), true)
@@ -571,7 +583,7 @@ static func describe(made: Dictionary) -> String:
 			words.append(both[t][1])
 	if made.traits.healing > 0.0:
 		words.append("Heals")
-	for m in [["air", "Flies"], ["sea", "Swims"]]:
+	for m in [["air", "Flies"], ["sea", "Swims"], ["climb", "Climbs"], ["dig", "Digs"]]:
 		if made.moves.has(m[0]):
 			words.append(m[1])
 	return ", ".join(words)

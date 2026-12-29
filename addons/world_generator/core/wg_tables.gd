@@ -237,6 +237,11 @@ func _check_creatures(resource_ids: Dictionary) -> void:
 				errors.append("%s: moves must be among %s" % [title, ", ".join(WGCreatures.MOVES)])
 		if not str(b.get("spawn", "land")) in WGCreatures.SPAWNS:
 			errors.append("%s: spawn must be one of %s" % [title, ", ".join(WGCreatures.SPAWNS.keys())])
+		for key: String in b.get("skills", {}):
+			if not key in WGNature.SKILLS:
+				errors.append("%s: skills must be among %s" % [title, ", ".join(WGNature.SKILLS)])
+			else:
+				_check_number(b.skills, key, title, 0.1)
 		_check_paint(b.get("paint", {}), title)
 		_check_traits(b.get("traits", {}), title)
 	for a in animals:
@@ -350,6 +355,9 @@ func _check_towns(resource_ids: Dictionary) -> void:
 	for key in ["eat", "birth_food"]:
 		_check_number(town, key, "Town", 0.0)
 	_check_goods(town.get("goods"), "Town")
+	if town.has("nature"):
+		for key in ["power", "least", "most", "fly", "fly_from", "climb", "dig", "dig_stone", "swim_from", "heal", "herd"]:
+			_check_number(town.nature, key, "Town nature", 0.0)
 	if not town.get("gives") is Dictionary:
 		errors.append("Town: gives must be an object of resource and good")
 	else:

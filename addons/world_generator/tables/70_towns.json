@@ -1,5 +1,6 @@
 {
 	"town": {
+		"nature": {"power": 0.5, "least": 0.75, "most": 1.5, "fly": 1.6, "fly_from": 120, "climb": 0.7, "dig": 0.45, "dig_stone": 1.4, "swim_from": 120, "heal": 0.5, "herd": 0.3},
 		"age": "Stone Age",
 		"folk": 6,
 		"settle": 600,

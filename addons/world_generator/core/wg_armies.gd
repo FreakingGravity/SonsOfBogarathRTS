@@ -431,7 +431,11 @@ func _goal(t: Dictionary, a: Dictionary, job: Dictionary) -> Vector2:
 			return s.at if s.get("seen", {}).has(t.player) else Vector2.INF
 		"rob":
 			var b := towns.building(job.player, job.id)
-			return _half_way(job.player, b) if b else Vector2.INF
+			if b.is_empty():
+				return Vector2.INF
+			var spot := _half_way(job.player, b)
+			# Those who fly or swim home pass over places where nobody can lie in wait.
+			return spot if towns._stands(t.home, spot) else _open_spot(t, spot, 0.0)
 	return Vector2.INF
 
 
@@ -460,9 +464,8 @@ func _half_way(player: int, camp: Dictionary) -> Vector2:
 func _set_out(t: Dictionary, a: Dictionary) -> void:
 	a.wait = 2.0
 	var goal := _goal(t, a, a.job)
-	var way := towns.march(t.player, a.at, goal) if goal != Vector2.INF else PackedVector2Array()
-	if way.is_empty():
-		a.path = way
+	if goal == Vector2.INF or not towns.set_out(a, towns.march_trip(t.player, a.at, goal)):
+		a.path = PackedVector2Array()
 		if a.job.do == "home":
 			# Cut off, such as by a flood. They find some way back in the end.
 			a.at = goal
@@ -471,8 +474,6 @@ func _set_out(t: Dictionary, a: Dictionary) -> void:
 		else:
 			a.job = {"do": "home"}
 			_set_out(t, a)
-		return
-	a.path = way.slice(1)
 
 
 # --- Time ----------------------------------------------------------------------------------
@@ -522,7 +523,7 @@ func _train(t: Dictionary) -> void:
 					if c.done >= 1.0:
 						happened.emit(t.player, "trained", a.id)
 			elif home and c.left < 1.0:
-				c.left = minf(c.left + WGTowns.STEP * towns.boon(t.player, "heal") / float(rules.heal_seconds), 1.0)
+				c.left = minf(c.left + WGTowns.STEP * towns.boon(t.player, "heal") * towns.gift(t.player, "heal") / float(rules.heal_seconds), 1.0)
 	var war: Dictionary = t.war
 	if war.study != "" and not _house(t.player, "study").is_empty():
 		war.ideas[war.study] = minf(war.ideas[war.study] + WGTowns.STEP * towns.boon(t.player, "study") / float(idea(war.study).seconds), 1.0)
@@ -535,6 +536,7 @@ func _train(t: Dictionary) -> void:
 
 func _march(t: Dictionary, a: Dictionary) -> void:
 	a.was = a.at
+	towns._rise(a)
 	if a.busy >= 0:
 		return
 	if a.job.do in ["hunt", "storm", "rob", "catch"]:
@@ -544,7 +546,7 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	if a.path.is_empty():
 		return
 	var m := _world.cell_meters()
-	var reach := float(towns.rules.walk) * float(rules.pace) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * WGTowns.STEP / m
+	var reach := float(towns.rules.walk) * float(rules.pace) * towns.speed(t, a) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * WGTowns.STEP / m
 	while reach > 0.0 and not a.path.is_empty():
 		var way: Vector2 = a.path[0] - a.at
 		var far := way.length()
@@ -574,7 +576,7 @@ func _meet() -> void:
 	var out: Array[Array] = []
 	for t in towns.towns:
 		for a: Dictionary in t.war.armies:
-			if a.busy < 0 and not a.runs and not (a.job.do == "home" and a.path.is_empty()) and not fit(a).is_empty() and not afloat(t, a):
+			if a.busy < 0 and not a.runs and not (a.job.do == "home" and a.path.is_empty()) and not fit(a).is_empty() and not away(t, a):
 				out.append([t, a])
 	var m := _world.cell_meters()
 	for i in out.size():
@@ -604,8 +606,15 @@ func _meet() -> void:
 			_declare("ambush", one, [them, _defender(them, a.at)], a.at, {"building": a.job.id})
 
 
-## On a raft, where nobody can fight.
+## Over water or rock, where nobody can fight: in the air, swimming, climbing, in a tunnel or on a raft.
+func away(t: Dictionary, a: Dictionary) -> bool:
+	return afloat(t, a) or not a.path.is_empty() and not towns.nature(t.player).get("ways", []).is_empty() and not towns._stands(t.home, a.at)
+
+
+## On a raft.
 func afloat(t: Dictionary, a: Dictionary) -> bool:
+	if a.get("how", "") != "" or towns.nature(t.player).get("ways", []).has("sea"):
+		return false
 	return t.home == "land" and not a.path.is_empty() and towns._stands("raft", a.at) and not towns._stands("land", a.at)
 
 
@@ -688,7 +697,12 @@ func setup_of(war: Dictionary) -> Dictionary:
 	for s: Dictionary in war.sides:
 		var a := army(s.player, s.army) if s.army >= 0 else {}
 		var arms := towns.makes.boon(s.player, war.get("at", Vector2(-1, -1))) if towns.towns[s.player].home == "land" else towns.makes.boon(s.player, Vector2(-1, -1))
-		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": guild.lead(a),
+		var own: Dictionary = towns.nature(s.player).get("fight", {})
+		arms = _gifts(arms, own)
+		var lead := guild.lead(a)
+		if lead and own:
+			lead.boon = _gifts(lead.boon, own)
+		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": lead,
 			"arms": towns.makes.of(s.player).weapon.duplicate(true) if towns.makes.exists() else {},
 			"gangs": fit(a).map(func(c): return {"kind": c.kind, "card": c.id, "left": c.left, "boon": _gifts(perks.get(c.get("item", ""), {}), arms)}) if a else []})
 	return {"type": war.type, "seed": war.seed, "sides": sides, "age": age}

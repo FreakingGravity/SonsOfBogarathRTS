@@ -862,7 +862,7 @@ func _draw_panel() -> void:
 	_line(at + Vector2(0, y + 16), "Draws %d cards, plays %d" % [creatures.draws_of(id), creatures.plays_of(id)], 20, WGStone.AMBER)
 	var words: PackedStringArray = []
 	for m: String in made.moves:
-		words.append({"land": "walks", "sea": "swims", "air": "flies", "deep": "walks"}[m])
+		words.append(WGCreatures.MOVES_SAID[m])
 	_line(at + Vector2(0, y + 38), "It %s." % " and ".join(words), 18, WGStone.MUTED)
 
 

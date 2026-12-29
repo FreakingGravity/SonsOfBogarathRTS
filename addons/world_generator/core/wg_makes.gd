@@ -338,7 +338,7 @@ func _drown(world: WGWorld) -> void:
 					towns.leave(t, b.id)
 					happened.emit(t.player, "ruin", b.id)
 		for v: Dictionary in t.folk:
-			if v.phase != "held" and not towns._stands(t.home, v.at):
+			if v.phase != "held" and not towns._stands(t.home, v.at) and towns.nature(t.player).get("ways", []).is_empty():
 				v.at = towns._beside(t, t.buildings[0], v.id)
 				v.was = v.at
 				towns._begin(t, v)
