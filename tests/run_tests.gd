@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2230,3 +2230,375 @@ func raids() -> void:
 	a.pass_time(30.0)
 	c.pass_time(30.0)
 	ok(a.towns.map(func(n): return a.fighters(n.player).size()) == c.towns.map(func(n): return c.fighters(n.player).size()), "a save in the middle of a raid goes on")
+
+
+# --- Battles -------------------------------------------------------------------------------
+
+func _gangs(ids: Array) -> Array:
+	var out := []
+	for i in ids.size():
+		out.append({"kind": ids[i], "card": i})
+	return out
+
+
+func _battle(f: WGBattleField, tables: WGTables, type: String, a: Array, b: Array, luck := 1, talk := 0) -> WGBattle:
+	return WGBattle.new({"type": type, "seed": luck, "sides": [{"player": 0, "talk": talk, "gangs": _gangs(a)}, {"player": 1, "talk": talk, "gangs": _gangs(b)}]}, f, tables)
+
+
+## Plays a battle out in steps of any length and returns its digest.
+func _play(b: WGBattle, step := 0.2) -> int:
+	b.ready(0)
+	b.ready(1)
+	while b.stage == "fight":
+		b.pass_time(step)
+	return b.digest()
+
+
+func battles() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and tables.gangs.size() >= 7, "battle tables are valid: %s" % tables.errors)
+	var w := build({"world_seed": 42})
+	var t := WGTowns.new(w, tables)
+	var land: Array = t.towns.filter(func(n): return n.home == "land")
+	var f := WGBattleField.cut(w, land[0].buildings[0].at, "land", Vector2.RIGHT)
+	var again := WGBattleField.cut(w, land[0].buildings[0].at, "land", Vector2.RIGHT)
+	ok(f.world.height == again.world.height and f.starts == again.starts and f.plants == again.plants, "the same place gives the same field")
+	ok(f.stands(f.starts[0]) and f.stands(f.starts[1]) and f.starts[0].distance_to(f.starts[1]) > 200.0 and not f.way(f.starts[0], f.starts[1]).is_empty(), "both sides have room and a way to each other")
+	var steep := 0.0
+	for n in land:
+		var place := WGBattleField.cut(w, n.buildings[0].at, "land", Vector2.UP)
+		steep = maxf(steep, absf(place.height(place.starts[0]) - place.height(place.starts[1])))
+	ok(steep < WGBattleField.HILLS * 2.0, "no side stands on a mountain (%.0f)" % steep)
+	ok(_play(_battle(f, tables, "kingdom", ["clubs", "slings", "shields"], ["ragers", "tuskers"])) == _play(_battle(f, tables, "kingdom", ["clubs", "slings", "shields"], ["ragers", "tuskers"]), 0.7), "the same orders give the same battle at any speed")
+	# Every type ends, and every plan can win something.
+	var hill := WGBattleField.cut(w, land[1].buildings[0].at, "land", Vector2.RIGHT, [], 13.0)
+	var won := {}
+	var long: Array[float] = []
+	for type in ["kingdom", "town", "bogarite", "ambush"]:
+		for a in tables.battle_plans:
+			for b in tables.battle_plans:
+				if a == b:
+					continue
+				var x: WGBattle = _battle(hill if type == "bogarite" else f, tables, type, a.gangs.slice(0, 2 if "tuskers" in a.gangs else 3), b.gangs.slice(0, 2 if "tuskers" in b.gangs else 3), long.size())
+				_play(x)
+				var r := x.result()
+				long.append(x.clock)
+				ok(x.stage == "over" and x.clock <= float(tables.battle.types[type].seconds) + 1.0 and r.fates.size() >= 4, "%s: %s against %s ends" % [type, a.id, b.id])
+				if r.winner >= 0:
+					var who: String = [a.id, b.id][r.winner]
+					won[who] = won.get(who, 0) + 1
+	long.sort()
+	print("  battles won: ", won, ", half are over after %d s" % long[long.size() / 2])
+	ok(tables.battle_plans.all(func(p): return won.get(p.id, 0) >= 5), "every plan wins now and then")
+	ok(long[long.size() / 2] > 30.0, "there is time to step in")
+	# Setting up.
+	var c := _battle(f, tables, "kingdom", ["clubs", "slings", "drums"], ["clubs", "slings", "shields"])
+	ok(c.place(0, 0, f.near(f.starts[0] + Vector2(20, 20))) == "" and c.place(0, 0, f.starts[1]) != "" and c.place(1, 0, f.starts[1]) != "", "gangs are set down near their own line only")
+	ok(c.order(0, 0, "go", Vector2.ZERO) != "", "no orders before the horn")
+	c.sides[1].ready = false
+	c.ready(0)
+	ok(c.stage == "muster", "the horn needs both sides")
+	c.ready(1)
+	c.sides[0].auto = false
+	# Orders and how far they carry.
+	var chief := c.chief_of(0)
+	ok(c.order(0, 0, "guard", 1) != "" and c.order(0, 0, "steer", Vector2.ZERO) != "", "shouting only covers go and attack")
+	c.groups[0].at = chief.at + Vector2(400, 0)
+	ok(c.order(0, 0, "go", f.middle).contains("hear"), "shouting does not carry far")
+	c.groups[0].at = chief.at
+	var why := c.order(0, 0, "go", f.middle)
+	c.pass_time(4.0)
+	ok(why == "" and c.groups[0].order.get("do", "") == "go", "an order close by is heard after a moment")
+	var drums := _battle(f, tables, "kingdom", ["clubs", "slings", "drums"], ["clubs"], 1, 1)
+	drums.ready(0)
+	drums.ready(1)
+	ok(drums.refusal(0, 1, "guard", 0) == "" and drums.refusal(0, 0, "steer", Vector2.ZERO) != "", "drums can say guard")
+	var hive := _battle(f, tables, "kingdom", ["clubs", "slings", "drums"], ["clubs"], 1, 2)
+	hive.ready(0)
+	hive.ready(1)
+	hive.groups[0].at = hive.chief_of(0).at + Vector2(400, 0)
+	ok(hive.refusal(0, 0, "steer", Vector2.ZERO) == "", "a hive mind steers from anywhere")
+	hive._hurt(hive.chief_of(0), 0, 999.0, {})
+	ok(hive.sides[0].stunned > 0.0 and hive.refusal(0, 0, "go", Vector2.ZERO) != "", "it reels when the chief falls")
+	# Every card works.
+	for id: String in c.cards:
+		var x := _battle(f, tables, "kingdom", ["clubs", "slings", "shields"], ["clubs", "slings", "shields"])
+		x.ready(0)
+		x.ready(1)
+		x.sides[0].hand = [id]
+		x.sides[0].rest = 0.0
+		var there: Vector2 = x.groups[0].at if x.cards[id].on != "foe" else x.on_field(1)[0].at
+		for g in x.groups:
+			g.nerve = 0.8
+			for one in g.folk:
+				one.health -= 0.5
+		var before := x.groups.map(func(g): return [g.nerve, g.folk.map(func(one): return one.health), x._under(g, "slow"), x._under(g, "haste"), x._under(g, "hide"), x._under(g, "blind"), g.heard, g.dizzy]).hash()
+		ok(x.play(0, id, Vector2(5000, 0)) != "" and x.play(0, id, there) == "" and not id in x.sides[0].hand, "%s can be played" % id)
+		x._step()
+		ok(x.groups.map(func(g): return [g.nerve, g.folk.map(func(one): return one.health), x._under(g, "slow"), x._under(g, "haste"), x._under(g, "hide"), x._under(g, "blind"), g.heard, g.dizzy]).hash() != before, "%s does something" % id)
+		ok(WGDeckHud.picture(id) != null, "%s has a picture" % id)
+	for i in tables.ideas:
+		ok(WGDeckHud.picture(i.id) != null, "%s has a picture" % i.id)
+	# Slingers keep the stones they have picked up.
+	var s := _battle(f, tables, "kingdom", ["slings"], ["clubs"])
+	s.ready(0)
+	s.ready(1)
+	s.groups[0].stones = 0
+	s.groups[0].mode = "pick_up"
+	s.groups[0].clock = 0.0
+	s.groups[0].think = 99.0
+	s.pass_time(3.0)
+	ok(s.groups[0].stones > 3 and s.groups[0].stones < int(s.kinds.slings.stones), "stones are picked up one by one")
+	s.give_up(0)
+	ok(s.stage == "over" and s.result().winner == 1, "giving up loses")
+
+
+func sea_battles() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5, "sea_player_count": 2})
+	var t := WGTowns.new(w, tables)
+	var sea: Array = t.towns.filter(func(n): return n.home == "sea")
+	ok(sea.size() >= 2, "somebody lives in the sea")
+	for n in sea.slice(0, 2):
+		var f := WGBattleField.cut(w, n.buildings[0].at, "sea", Vector2.RIGHT, [], 13.0)
+		ok(f.stands(f.starts[0]) and f.stands(f.starts[1]) and "sea" in f.tags, "there is room for a battle under water")
+		for type in ["kingdom", "town", "bogarite", "ambush"]:
+			var b := _battle(f, tables, type, ["clubs", "slings", "sneaks"], ["tuskers", "drums"])
+			_play(b)
+			ok(b.stage == "over" and not b.fallen.is_empty(), "%s under water is fought" % type)
+			ok(b.deck_here().any(func(c): return str(c.id if c is Dictionary else c) == "ink_cloud"), "the deck fits the place")
+
+
+func _rich(t: WGTowns, a: WGArmies, player: int) -> void:
+	var town: Dictionary = t.towns[player]
+	town.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	for i in 24:
+		t._add_villager(town, i)
+	for k in ["yard", "rock", "camp", "hut", "hut", "hut"]:
+		t._add_building(town, k, t._choose_spot(town, k), 1.0)
+
+
+func armies() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5})
+	var crystals := WGBogarite.new(w, tables)
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, crystals)
+	ok(a.armies(0).size() == 3 and a.slots(0) == 3, "three armies with three slots each")
+	var one: Dictionary = a.armies(0)[0]
+	ok(a.recruit(0, one.id, "clubs") != "", "units need a Clubbing Ground")
+	_rich(t, a, 0)
+	var folk: int = t.towns[0].folk.size()
+	ok(a.recruit(0, one.id, "tuskers") == "" and a.slots_used(one) == 2, "large units take two slots")
+	ok(a.recruit(0, one.id, "tuskers") != "" and a.recruit(0, one.id, "clubs") == "" and a.recruit(0, one.id, "clubs") != "", "an army is full at three slots")
+	ok(t.towns[0].folk.size() < folk, "somebody from the town goes along")
+	ok(a.order(0, one.id, {"cell": t.hearth(0).at}) != "", "an army in training stays")
+	for i in 160:
+		a.pass_time(1.0)
+	ok(a.fit(one).size() == 2, "training ends")
+	var other: Dictionary = a.armies(0)[1]
+	ok(a.move_card(0, one.id, one.cards[0].id, other.id) == "" and one.cards.size() == 1 and other.cards.size() == 1, "cards move between armies")
+	# Ideas.
+	ok(a.study(0, "hive_mind") != "" and a.study(0, "fourth_name") == "" and a.study(0, "talking_drums") != "", "one idea at a time, in order")
+	for i in 100:
+		a.pass_time(1.0)
+	ok(a.slots(0) == 4, "a fourth slot")
+	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	ok(a.study(0, "spare_hat") == "", "a spare hat can be thought of")
+	for i in 190:
+		a.pass_time(1.0)
+	ok(a.armies(0).size() == 4 and a.armies(0)[3].cards.is_empty(), "a fourth army")
+	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	ok(a.talk(0) == 0 and a.study(0, "talking_drums") == "", "drums can be thought of")
+	for i in 130:
+		a.pass_time(1.0)
+	ok(a.talk(0) == 1, "drums carry orders")
+	# A storm, by hand.
+	var foe: Dictionary = {}
+	for n in t.towns:
+		if n.player != 0 and n.home == t.towns[0].home and a.order_refusal(0, one.id, {"player": n.player, "town": true}) == "":
+			foe = n
+			break
+	ok(not foe.is_empty(), "there is somebody to storm")
+	if foe.is_empty():
+		return
+	for n in t.towns:
+		n.war.rest = 100000.0
+	var due: Array = []
+	a.battle_due.connect(func(war): due.append(war))
+	ok(a.order(0, one.id, {"player": foe.player, "town": true}) == "" and not a.is_home(0, one), "an army sets out")
+	var guard := 0
+	while due.is_empty() and guard < 900:
+		a.pass_time(1.0)
+		guard += 1
+	ok(due.size() >= 1 and due[0].type == "town" and one.busy == due[0].id, "it arrives and a town battle is due")
+	if due.is_empty():
+		return
+	# Saved in the middle of a war.
+	var saved := WGTowns.from_dict(bytes_to_var(var_to_bytes(t.to_dict())), w, tables)
+	var back := WGArmies.new(saved, tables, crystals)
+	ok(back.armies(0).size() == 4 and back.slots(0) == 4 and back.army(0, one.id).cards.size() == one.cards.size(), "armies and ideas are saved")
+	ok(back.army(0, one.id).busy < 0 and back.order(0, one.id, {"home": true}) == "", "an army is free again after loading")
+	foe.goods.food = 100.0
+	var b := a.begin(due[0])
+	ok(b.type == "town" and b.field.buildings.size() > 0, "the town stands on the field")
+	b.give_up(1)
+	var before: float = t.towns[0].goods.food
+	var report := a.settle(due[0], b.result())
+	ok(report.winner == 0 and report.loot.food > 0.0 and is_equal_approx(t.towns[0].goods.food, before + report.loot.food), "the winner carries something home")
+	ok(one.busy < 0 and one.job.do == "home", "and the army goes home")
+	# Whoever is wiped out is gone.
+	var lost := WGArmies.new(WGTowns.new(w, tables), tables, crystals)
+	_rich(lost.towns, lost, 0)
+	var x: Dictionary = lost.armies(0)[0]
+	lost.recruit(0, x.id, "clubs")
+	x.cards[0].done = 1.0
+	lost._declare("kingdom", [lost.towns.towns[0], x], [lost.towns.towns[foe.player], lost.armies(foe.player)[0]], x.at, {})
+	var war: Dictionary = lost.wars[0]
+	var r := lost.settle(war, {"winner": 1, "best": {}, "fates": [{"side": 0, "card": x.cards[0].id, "kind": "clubs", "out": "dead", "left": 0.0, "kills": 1}]})
+	ok(x.cards.is_empty() and r.lost[0] == ["clubs"], "a gang that falls is lost for good")
+
+
+## Nations left alone for half an hour, at two speeds.
+func wars() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5})
+	var ends := []
+	var fought := {}
+	for step: float in [1.0, 2.5]:
+		var t := WGTowns.new(w, tables)
+		t.towns[0].auto = true
+		var a := WGArmies.new(t, tables, WGBogarite.new(w, tables))
+		a.battle_over.connect(func(r): fought[r.war.type] = fought.get(r.war.type, 0) + 1)
+		while t.clock < 1799.9:
+			a.pass_time(step)
+		ends.append(t.to_dict().towns.hash())
+		ok(t.towns.all(func(n): return n.folk.size() >= 3), "no nation dies out")
+		ok(t.towns.any(func(n): return not n.war.ideas.is_empty()), "nations have ideas")
+	print("  fought: ", fought)
+	ok(ends[0] == ends[1], "wars go the same at any speed")
+	ok(not fought.is_empty(), "nations go to war by themselves")
+
+
+func battle_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var a: WGArmies = ui._armies
+	_rich(t, a, 0)
+	var mine: Dictionary = a.armies(0)[0]
+	var hud: WGTownHud = ui._town_hud
+	var move := func(o: Control, at: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = at
+		o.gui_input.emit(e)
+	var press := func(o: Control, at: Vector2, down: bool) -> void:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = at
+		o.gui_input.emit(e)
+	for i in 5:
+		await process_frame
+	ok(hud.book.spots.any(func(s): return s.what.get("unit", "") == "clubs"), "unit cards are in the book at the side")
+	# A card dragged from the book into the first army.
+	var card: Array = hud.book.spots.filter(func(s): return s.what.get("unit", "") == "clubs")
+	var slot: Array = hud.book.spots.filter(func(s): return s.what.get("army", -1) == mine.id)
+	if card and slot:
+		move.call(ui._space.overlay, card[0].box.get_center())
+		press.call(ui._space.overlay, card[0].box.get_center(), true)
+		await process_frame
+		move.call(ui._space.overlay, slot[0].box.get_center())
+		await process_frame
+		press.call(ui._space.overlay, slot[0].box.get_center(), false)
+	ok(mine.cards.size() == 1 and mine.cards[0].kind == "clubs", "a card dropped on an army joins it")
+	a.recruit(0, mine.id, "slings")
+	a.recruit(0, mine.id, "shields")
+	for c in mine.cards:
+		c.done = 1.0
+	var foe: Dictionary = t.towns.filter(func(n): return n.player != 0 and n.home == t.towns[0].home)[0]
+	mine.at = foe.buildings[0].at + Vector2(3, 1)
+	a._declare("town", [t.towns[0], mine], [foe, {}], foe.buildings[0].at, {})
+	var b: WGBattleHud = ui._battle_hud
+	var wait := 0
+	while b.battle == null and wait < 2000:
+		await process_frame
+		wait += 1
+	ok(b.visible and b.battle != null and b.battle.stage == "muster", "the battle opens on its own field")
+	if b.battle == null:
+		ui.queue_free()
+		return
+	for i in 4:
+		await process_frame
+	var o: Control = b.view.overlay
+	var stopped := t.clock
+	var g: Dictionary = b.battle.groups[0]
+	ok(b.battle.groups.filter(func(q): return q.side == 0).all(func(q): return b._pennant(q) != Vector2.INF), "every gang of the player is in sight")
+	# Set a gang down elsewhere.
+	var was: Vector2 = g.at
+	var to := b.battle.field.near(b.battle.field.starts[0] + (was - b.battle.field.starts[0]).rotated(0.6))
+	move.call(o, b._pennant(g))
+	press.call(o, b._pennant(g), true)
+	move.call(o, b.on_screen(b.scene.ground(to)))
+	await process_frame
+	press.call(o, b.on_screen(b.scene.ground(to)), false)
+	ok(g.at != was and g.at.distance_to(to) < 40.0, "a gang can be set down elsewhere before the horn")
+	b._use("horn")
+	wait = 0
+	while b.battle.stage == "muster" and wait < 3000:
+		await process_frame
+		wait += 1
+	ok(b.battle.stage == "fight" and not b.battle.sides[0].auto, "the horn starts the fight, and the player gives the orders")
+	g.at = b.battle.chief_of(0).at
+	for f in g.folk:
+		f.at = g.at
+	for i in 3:
+		await process_frame
+	b._use("glass")
+	var clock := b.battle.clock
+	for i in 5:
+		await process_frame
+	ok(b.battle.clock == clock, "the hourglass stops the time")
+	b._use("glass")
+	b.battle.sides[0].hand = ["courage_soup"]
+	b.battle.sides[0].rest = 0.0
+	for i in 2:
+		await process_frame
+	var spots: Array = b._spots.filter(func(s): return s.what.has("card"))
+	ok(spots.size() == 1, "the hand lies at the bottom")
+	if spots:
+		var from: Vector2 = spots[0].box.position + Vector2(30, 30)
+		move.call(o, from)
+		await process_frame
+		press.call(o, from, true)
+		var there := Vector2(b.size.x * 0.5, b.size.y * 0.45)
+		move.call(o, there)
+		await process_frame
+		press.call(o, there, false)
+		ok(b.battle.sides[0].hand.is_empty() and b.battle.effects.any(func(e): return e.card == "courage_soup"), "a card dropped on the field works")
+	b.battle.play_out()
+	for i in 5:
+		await process_frame
+	ok(b.battle.stage == "over" and not b._report.is_empty() and mine.busy < 0, "the end is reported and settled")
+	ok(t.clock == stopped, "the map waits for a battle")
+	await create_timer(0.6).timeout
+	press.call(o, Vector2(400, 400), true)
+	press.call(o, Vector2(400, 400), false)
+	for i in 5:
+		await process_frame
+	ok(not b.visible and a.wars.is_empty(), "a click leads back to the map")
+	ui.queue_free()
+	root.size = small
+	await process_frame

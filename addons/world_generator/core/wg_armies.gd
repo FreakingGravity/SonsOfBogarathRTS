@@ -37,6 +37,8 @@ var bogarite: WGBogarite
 ## Battles that nobody has settled yet.
 var wars: Array[Dictionary] = []
 
+static var _turn := Mutex.new()
+
 var _world: WGWorld
 var _tables: WGTables
 
@@ -606,7 +608,10 @@ func _declare(type: String, attacker: Array, defender: Array, at: Vector2, prize
 
 ## The battle of a war, ready to be shown and played. It has its field.
 func begin(war: Dictionary) -> WGBattle:
-	return _make(setup_of(war), _land_of(war), _world, _tables)
+	_turn.lock()
+	var b := _make(setup_of(war), _land_of(war), _world, _tables)
+	_turn.unlock()
+	return b
 
 
 ## What WGBattle needs to know of a war.
@@ -633,10 +638,13 @@ static func _make(setup: Dictionary, land: Dictionary, world: WGWorld, tables: W
 	return WGBattle.new(setup, WGBattleField.cut(world, land.at, land.home, land.come, land.buildings, land.mound), tables)
 
 
+## Battles far away are fought one after the other. Godot 4.8 can crash when two threads run the same new code.
 static func _fight_far(out: Array, setup: Dictionary, land: Dictionary, world: WGWorld, tables: WGTables) -> void:
+	_turn.lock()
 	var b := _make(setup, land, world, tables)
 	b.play_out()
 	out[0] = b.result()
+	_turn.unlock()
 
 
 ## Settles a war with the result() of its battle: who is lost, who runs home, and who gets what.
