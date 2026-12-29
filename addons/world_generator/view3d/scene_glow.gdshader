@@ -16,5 +16,5 @@ void vertex() {
 
 void fragment() {
 	float a = pow(max(1.0 - length(face), 0.0), 1.7) * COLOR.a * (1.0 - state.z * state.z);
-	ALBEDO = colour_out(pow(COLOR.rgb, vec3(2.2)) * floor(a * 7.0 + bayer(FRAGCOORD.xy)) / 7.0, OUTPUT_IS_SRGB);
+	ALBEDO = colour_out(pow(COLOR.rgb, vec3(2.2)) * (smooth_ink > 0.0 ? a : floor(a * 7.0 + bayer(FRAGCOORD.xy)) / 7.0), OUTPUT_IS_SRGB);
 }

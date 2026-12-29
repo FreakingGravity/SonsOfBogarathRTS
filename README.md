@@ -63,6 +63,9 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	itself to move the view, as always. Goods count once they reach the hearth, and what lies at a camp has to be
 	hauled there along its supply line. Beds and food bring more goblins, and finished buildings push the border
 	out. The other nations run their own towns.
+	While a building is in the hand, the template of your nation's kind of town lies on the ground: gold plots for what
+	you hold, grey outlines for the rest, dashes for the streets to come. The building jumps to a plot nearby. Shift
+	switches that off, and you can build anywhere else as well.
 	Goblins of the town never fight. That is what armies are for. A red mark shows where something of yours is in
 	trouble. Click it to go there. Once a town has more than eight goblins it grows into a **city**: houses, streets, fields and a
 	wall, laid out by the habits of your nation's creature and built in the way of the age. They are only looks and
@@ -105,6 +108,8 @@ Press F5. **New Game** makes an island and puts you in your town. **Continue** g
 pauses, and F1 shows and hides the dev tools, which are the panel and the toolbar described above. **Dev stuff** in
 the main menu opens the world generator on its own. The town, armies, battles and campaign are played without the
 toolbar. Creatures, the World deck, driving and editing still need it.
+
+**Pixelated look** in Settings turns the large pixels off and draws everything smoothly in full resolution.
 
 Campaigns are saved every three minutes and when you leave, but not during a battle or while a card is out. The save
 is `campaign.bgw` in the game's user data folder, and the one from before the last new game is `campaign_before.bgw`.
@@ -248,12 +253,14 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 walking speed, what a villager eats, and the `plan` that nations follow when they run themselves.
 `town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
-be hauled on) and `train` (armies and spies train there) say what it does. A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
+be hauled on) and `train` (armies and spies train there) say what it does. `plot` says where it belongs on
+the template of a town: `home`, `work`, `store` (near places to gather) or `edge` (by a road out of town). A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
 hut. `town_lines` is what goblins say, unless the player has picked another way of speaking.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
-nation notices spies with: `eyes`, `nose`, `web` or `steps`.
+nation notices spies with: `eyes`, `nose`, `web` or `steps`. `grows` is what the player reads about the template while
+building. The templates themselves are in `plots()` in `core/wg_city.gd`.
 
 ## Change battles and armies
 

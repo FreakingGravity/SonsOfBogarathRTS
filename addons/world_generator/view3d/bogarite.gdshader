@@ -63,7 +63,7 @@ void fragment() {
 		result = mix(tint * 0.8, tint + 0.30, floor(s * 3.0) * 0.5);
 	} else {
 		// Empty glass, with a faint pencil shade.
-		result = mix(vec3(0.21, 0.17, 0.26), tint, 0.18) * (stroke(FRAGCOORD.xy, 0.0) > 0.7 ? 0.82 : 1.0);
+		result = mix(vec3(0.21, 0.17, 0.26), tint, 0.18) * (stroke(drawn_at(FRAGCOORD.xy), 0.0) > 0.7 ? 0.82 : 1.0);
 	}
 	float edge = 1.0 - max(dot(p, -way), 0.0);
 	result = mix(result, tint + 0.40, step(0.58, edge) * 0.7);

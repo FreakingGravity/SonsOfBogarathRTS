@@ -114,7 +114,8 @@ func _build() -> void:
 	var top := Control.new()
 	top.set_anchors_preset(PRESET_FULL_RECT)
 	top.mouse_filter = MOUSE_FILTER_IGNORE
-	top.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	top.texture_filter = WGView3D.canvas_filter()
+	add_to_group(WGView3D.GROUP)
 	top.clip_contents = true
 	top.draw.connect(_paint)
 	add_child(top)
@@ -122,6 +123,11 @@ func _build() -> void:
 
 
 var _top: Control
+
+
+func refit() -> void:
+	_top.texture_filter = WGView3D.canvas_filter()
+	_top.queue_redraw()
 
 
 ## The slow part, in a thread.

@@ -45,6 +45,8 @@ var moving := false
 var running := false
 ## A building in the player's hand: { kind, cell, fits }, or {}.
 var ghost := {}
+## The template on the ground while a building is in the hand: { places, others (see WGTowns.places), streets, kind }, or {}.
+var guide := {}
 ## A villager in the player's hand: { player, id, cell }, or {}.
 var held := {}
 ## The villagers on show, for picking: { player, id, at (Vector3), tall }.
@@ -142,6 +144,7 @@ func _set_towns(t: WGTowns) -> void:
 	_edges.clear()
 	_cities.clear()
 	ghost = {}
+	guide = {}
 	held = {}
 	if t:
 		for kind: String in t.kinds:
@@ -285,15 +288,50 @@ func _put_places(eye: Vector3) -> void:
 		if eye.distance_to(home) < GONE:
 			for line in _lines[t.player]:
 				_put_path(rows.pebble, line.path, eye)
+	if guide:
+		_put_guide(rows, eye)
 	if ghost:
 		var tint := Color(1.05, 1.7, 0.85) if ghost.fits else Color(1.5, 0.5, 0.42)
-		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), 1.0, 0.0, tint)
-		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius), 0.0, tint)
+		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), 1.0, ghost.get("turn", 0.0), tint)
+		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius), ghost.get("turn", 0.0), tint)
 	for city in cities:
 		for key: String in city:
 			rows[key].append_array(city[key])
 	for key: String in rows:
 		_fill(key, rows[key])
+
+
+## The template: trodden plots where buildings of this kind belong, only their outline where the others do, and
+## the streets to come in dashes.
+func _put_guide(rows: Dictionary, eye: Vector3) -> void:
+	var out := PackedFloat32Array()
+	# Thin lines would get lost from far away.
+	var thick := clampf(eye.distance_to(_ground(towns.hearth(guide.player).at)) / 450.0, 1.0, 3.0)
+	for line: PackedVector2Array in guide.streets:
+		for i in range(0, line.size() - 1):
+			out.append_array(_stretch(line[i], line[i].lerp(line[i + 1], 0.55), 2.6 * thick, 1.0, 1.0, Color(1.35, 1.25, 1.0)))
+	var r := float(towns.kinds[guide.kind].radius) * 0.9
+	for p: Dictionary in guide.others:
+		_put_plot(out, p, 15.0, 1.3 * thick, Color(0.75, 0.8, 0.95), false)
+	for p: Dictionary in guide.places:
+		if not ghost or ghost.cell != p.at:
+			_put_plot(out, p, r, 1.8 * thick, Color(1.4, 1.14, 0.55), true)
+	if not _many.has("city_street"):
+		_add("city_street", _city_mesh("city_street"), _look)
+	if not rows.has("city_street"):
+		rows.city_street = PackedFloat32Array()
+	rows.city_street.append_array(out)
+
+
+func _put_plot(out: PackedFloat32Array, p: Dictionary, r: float, wide: float, tint: Color, filled: bool) -> void:
+	var m := world.cell_meters()
+	var corners: Array[Vector2] = []
+	for i in 4:
+		corners.append(p.at + Vector2(r, 0).rotated(-p.turn + PI * 0.25 + i * PI * 0.5) * 1.3 / m)
+	if filled:
+		out.append_array(_stretch((corners[0] + corners[1]) * 0.5, (corners[2] + corners[3]) * 0.5, r * 1.84, 1.0, 1.2, Color(tint * 0.55, 1.0)))
+	for i in 4:
+		out.append_array(_stretch(corners[i], corners[(i + 1) % 4], wide, 1.0, 1.8, tint))
 
 
 # --- Cities --------------------------------------------------------------------------------
@@ -336,7 +374,7 @@ func _city_mesh(key: String) -> ArrayMesh:
 func _city_rows(t: Dictionary) -> Dictionary:
 	var folk := towns.most_people(t.player)
 	var count := WGCity.houses(towns.city, folk, towns.age)
-	if count <= 0:
+	if count <= 0 and not t.buildings.any(func(b): return b.get("plot", false)):
 		return {}
 	var wall := WGCity.wall_of(towns.city, folk, towns.age)
 	# Room is laid out for some more houses than there are, so the wall doesn't move all the time.
@@ -393,6 +431,9 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 	var middle: Vector2 = t.buildings[0].at
 	for i in mini(ceili(shown), plan.houses.size()):
 		far = maxf(far, plan.houses[i].at.distance_to(middle) * m + 14.0)
+	for b: Dictionary in t.buildings:
+		if b.get("plot", false) and b.done >= 1.0:
+			far = maxf(far, b.at.distance_to(middle) * m + 14.0)
 	if shown >= plan.houses.size() - WGCity.STEP * 0.5:
 		far = INF
 	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#a9a493"), Color("#8f8b86")][clampi(_age, 0, 4)]
