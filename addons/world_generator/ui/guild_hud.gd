@@ -23,6 +23,9 @@ var chosen := -1
 ## What is being decided: { army, how, next }, or {}.
 var asked := {}
 
+## The flags of nations that have more than a color, by player.
+var flags := {}
+
 var _colors: Array = [Color.WHITE]
 var _sort := 0
 var _slab: PanelContainer
@@ -305,7 +308,7 @@ func _army_card(a: Dictionary) -> Control:
 	var top := _box(8, true)
 	box.add_child(top)
 	var color: Color = _colors[player % _colors.size()]
-	top.add_child(_drawn(Vector2(26, 24), func(on: Control): WGWarBook._flag(on, Vector2(3, 21), 1.0, color)))
+	top.add_child(_drawn(Vector2(26, 24), func(on: Control): WGWarBook._flag(on, Vector2(3, 21), 1.0, color, flags.get(player))))
 	var title := _label(_army_name(a.id), 17)
 	top.add_child(_filling(title))
 	top.add_child(_label("%s. %s" % [_gangs(a.cards.size()), WGWarBook.state(armies, player, a)] if not a.cards.is_empty() else "No gangs", 14, WGStone.MUTED))

@@ -352,7 +352,7 @@ func _draw_marks() -> void:
 		var huts := 1
 		if on and w.player < towns.towns.size():
 			huts = 1 + towns.towns[w.player].buildings.filter(func(b): return b.done >= 1.0).size() / 2
-		WGWarMapArt.town(_marks, p, s, _color(w.player), huts, w.home == "sea")
+		WGWarMapArt.town(_marks, p, s, _color(w.player), huts, w.home == "sea", view.towns.flags.get(w.player))
 	_draw_armies(s)
 	for w in homes:
 		var p := spot(Vector2(w.pos) + middle)

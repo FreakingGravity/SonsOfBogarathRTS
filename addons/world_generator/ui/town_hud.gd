@@ -1310,7 +1310,7 @@ func _draw_hand() -> void:
 	elif _held.has("item"):
 		book.trinket(self, campaign.items[_held.item], Rect2(_mouse + Vector2(-40, -30), Vector2(80, 50)))
 	elif _held.has("army"):
-		WGWarBook._flag(self, _mouse + Vector2(-2, 10), 2.2, view.towns.colors[player % view.towns.colors.size()])
+		WGWarBook._flag(self, _mouse + Vector2(-2, 10), 2.2, view.towns.colors[player % view.towns.colors.size()], view.towns.flags.get(player))
 	elif _held.has("idea"):
 		_sheet(Rect2(_mouse + Vector2(-60, -30), Vector2(120, 28)))
 		_line(_mouse + Vector2(-60, -10), armies.idea(_held.idea).name, 18, TEXT, 120.0, HORIZONTAL_ALIGNMENT_CENTER)

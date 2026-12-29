@@ -11,6 +11,11 @@
 - **Every goblin has a name, skills and a record.** Click one to see them, and give it a name of your own. Named
   goblins and commanders sail along to the next island. The other nations follow the same rules, and armies
   in older saves get a commander for free.
+- **Your nation, your way.** New Game and the pause menu lead to a page where you choose the color of your nation, a flag
+  (ten patterns, eleven signs, any colors) and how your goblins speak. Five ways of speaking, and every line can be
+  replaced with your own. The color and flag show in town, on armies, borders, battles, the war map and the sea chart. If
+  another nation had your color, it takes a different one.
+- **Banners face you.** They used to be invisible edges when the view was turned, as in every battle.
 - **Templates for building.** Take a building from the shelf and the plan of your kind of town appears on the ground:
   gold plots where it belongs, grey outlines for the other kinds, and dashes where the streets will run. The building
   jumps to a plot when the hand is close, and turns to face its street. You can still build anywhere, and Shift

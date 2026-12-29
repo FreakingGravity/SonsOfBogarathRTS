@@ -23,6 +23,8 @@ const SAIL_LINES: PackedStringArray = ["Everybody rows. Nobody steers.", "Somebo
 var campaign: WGCampaign
 var player := 0
 var colors: Array = [Color.WHITE]
+## Pictures of flags by player, for those who have one.
+var flags := {}
 ## How far the voyage is, from 0 to 1.
 var sailed := 0.0
 ## "look", "over", "sail", "landed" or "final".
@@ -307,7 +309,10 @@ func _draw_island(i: int) -> void:
 		draw_line(pole + Vector2(0, 2), pole + Vector2(0, -44), INK, 6.0)
 		draw_line(pole, pole + Vector2(0, -42), WOOD, 2.5)
 		draw_rect(Rect2(pole + Vector2(-1, -47), Vector2(33, 23)), INK)
-		draw_rect(Rect2(pole + Vector2(2, -44), Vector2(27, 17)), _color(past.winner))
+		if flags.has(past.winner):
+			draw_texture_rect(flags[past.winner], Rect2(pole + Vector2(2, -44), Vector2(27, 17)), false)
+		else:
+			draw_rect(Rect2(pole + Vector2(2, -44), Vector2(27, 17)), _color(past.winner))
 		if past.winner < 0:
 			_ink(pole + Vector2(2, -29), "?", 18, INK, 27.0, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_ink(at + Vector2(-110, 62), past.age if past else str(campaign.age().name), 20, INK, 220.0, HORIZONTAL_ALIGNMENT_CENTER, true)

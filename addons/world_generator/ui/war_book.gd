@@ -112,7 +112,7 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 	# The flag to pick the army up by.
 	var lift := 3.0 * k if here and held.is_empty() else 0.0
 	if held.get("army", -1) != a.id or held.has("card"):
-		_flag(hud, at + Vector2(6.0 * k, 20.0 * k - lift), k, color)
+		_flag(hud, at + Vector2(6.0 * k, 20.0 * k - lift), k, color, hud.view.towns.flags.get(player))
 	hud._line(at + Vector2(32.0 * k, 16.0 * k), title, int(18 * k))
 	hud._line(at + Vector2(0, 16.0 * k), state(armies, player, a), int(16 * k), WGStone.MUTED, row.size.x - 4.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
 	_paint_chief(hud, a, at + Vector2(32.0, 18.0) * k, k, over)
@@ -264,10 +264,14 @@ func _empty(hud: WGTownHud, box: Rect2, k: float) -> void:
 	hud._line(box.position + Vector2(0, box.size.y * 0.5 + 8.0 * k), "+", int(24 * k), Color(WGStone.MUTED, 0.6), box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-static func _flag(canvas: CanvasItem, foot: Vector2, k: float, color: Color) -> void:
+static func _flag(canvas: CanvasItem, foot: Vector2, k: float, color: Color, flag: Texture2D = null) -> void:
 	canvas.draw_line(foot + Vector2(0, 2) * k, foot + Vector2(0, -18) * k, WGDeckHud.INK, 5.0 * k)
 	canvas.draw_rect(Rect2(foot + Vector2(-1, -19) * k, Vector2(21, 14) * k), WGDeckHud.INK)
-	canvas.draw_rect(Rect2(foot + Vector2(1.5, -17) * k, Vector2(16, 10) * k), color)
+	var cloth := Rect2(foot + Vector2(1.5, -17) * k, Vector2(16, 10) * k)
+	if flag:
+		canvas.draw_texture_rect(flag, cloth, false)
+	else:
+		canvas.draw_rect(cloth, color)
 	canvas.draw_line(foot + Vector2(0, 1) * k, foot + Vector2(0, -17) * k, WGTownHud.WOOD, 2.0 * k)
 
 

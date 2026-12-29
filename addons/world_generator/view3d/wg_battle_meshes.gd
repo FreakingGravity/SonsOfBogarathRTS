@@ -196,6 +196,35 @@ static func banner_cloth() -> ArrayMesh:
 	return m.mesh()
 
 
+## The turn that shows a banner to the viewer instead of its edge.
+static func facing(camera: Camera3D) -> float:
+	var back := camera.global_basis.z
+	return atan2(-back.x, back.z)
+
+
+## A flag as cloth, with its own colors and a wider bar to hang from. Same height as the banner.
+static func flag_cloth(picture: Image) -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.limb(Vector3(-0.35, 0.93, 0), Vector3(0.35, 0.93, 0), 0.018, WGTownMeshes.WOOD, 5)
+	var n := picture.get_size()
+	var px := 0.66 / n.x
+	# Lit from above on both sides, or its colors would drown in their own shadow.
+	var out := Vector3.UP
+	for side: float in [0.018, -0.018]:
+		for y in n.y:
+			var from := 0
+			for x in range(1, n.x + 1):
+				var c := picture.get_pixel(from, y)
+				if x < n.x and picture.get_pixel(x, y) == c:
+					continue
+				var a := Vector3(-0.33 + from * px, 0.925 - y * px, side)
+				var b := Vector3(-0.33 + x * px, a.y, side)
+				var down := Vector3(0, px, 0)
+				m.quad(a, b, b - down, a - down, c, out)
+				from = x
+	return m.mesh()
+
+
 ## A ball of smoke, mud or feathers for cards at work. White, for the color of the card.
 static func puff() -> ArrayMesh:
 	var m := WGPropMeshes.new()

@@ -25,6 +25,8 @@ var war := {}
 var side := 0
 var art: WGUnitArt
 var colors: Array[Color] = [Color.WHITE]
+## What the gangs of the player say, or {} for what the tables have.
+var lines := {}
 
 var _armies: WGArmies
 var _towns_view: WGTowns3D
@@ -66,7 +68,7 @@ func open(this: Dictionary, armies: WGArmies, tables: WGTables, from: WGView3D, 
 	_armies = armies
 	_towns_view = from.towns
 	side = 0 if war.sides[0].player == player else 1
-	colors.assign(war.sides.map(func(s): return from.towns.colors[s.player % from.towns.colors.size()]))
+	wear()
 	battle = null
 	_report = {}
 	_says.clear()
@@ -84,6 +86,19 @@ func open(this: Dictionary, armies: WGArmies, tables: WGTables, from: WGView3D, 
 		add_child(art)
 	_made = []
 	_task = WorkerThreadPool.add_task(_prepare.bind(war, tables))
+
+
+## Takes over the colors, flags and words of the nations, which can change at any time.
+func wear() -> void:
+	if war.is_empty() or _towns_view == null:
+		return
+	colors.assign(war.sides.map(func(s): return _towns_view.colors[s.player % _towns_view.colors.size()]))
+	if battle:
+		battle.lines = lines if not lines.is_empty() else battle.lines
+	if scene:
+		scene.colors = colors
+		for i in 2:
+			scene.flags[i] = _towns_view._many.flag.mesh if _towns_view.flags.has(war.sides[i].player) else null
 
 
 func _build() -> void:
@@ -128,7 +143,7 @@ func _begin() -> void:
 	battle.sides[side].auto = false
 	battle.sides[side].ready = false
 	scene.side = side
-	scene.colors = colors
+	wear()
 	scene.open(battle, _towns_view._many.near.mesh, _towns_view._many.far.mesh, _made[2])
 	view.visible = true
 	view.terrain.relief = null
@@ -230,7 +245,14 @@ func _on_happened(who: int, what: String, id: int) -> void:
 		"misheard", "deaf", "flee", "rally", "pounce", "gasp", "stones":
 			say(id, what)
 		"wild": tell("The beasts have gone wild. They are nobody's now.")
-		"chief": tell(str(battle.lines.get("chief", ["The hat is down!"])[0]))
+		"chief":
+			_said += 1
+			tell(_line_for("chief", "The hat is down!"))
+
+
+func _line_for(what: String, other := "") -> String:
+	var some: Array = battle.lines.get(what, [])
+	return other if some.is_empty() else str(some[_said % some.size()])
 
 
 func say(id: int, what: String) -> void:
@@ -879,7 +901,6 @@ func _paint_report() -> void:
 		rows.append(("You carry home %s." if won else "They took %s.") % " and ".join(parts))
 	if _report.best:
 		rows.append("%s %s beat %d all by themselves." % ["Your" if _report.best.side == side else "Their", str(battle.kinds[_report.best.kind].name).to_lower(), _report.best.kills])
-	var lines: Array = battle.lines.get("win" if won else "lose", [""])
 	var wide := 420.0
 	for row in rows:
 		wide = maxf(wide, _wide(row, 21) + 60.0)
@@ -888,7 +909,7 @@ func _paint_report() -> void:
 	_sheet(box)
 	WGStone.heading(_top, box.position + Vector2(0, 52), "Nobody won" if _report.winner < 0 else ("You won" if won else "You lost"), 50, AMBER if won else BAD, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	if _report.winner >= 0:
-		_line(box.position + Vector2(0, 80), "\"%s\"" % lines[0], 19, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)
+		_line(box.position + Vector2(0, 80), "\"%s\"" % _line_for("win" if won else "lose"), 19, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	for i in rows.size():
 		_line(box.position + Vector2(0, 112 + i * 28), rows[i], 21, TEXT, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	_line(box.position + Vector2(0, high - 12), "Click to go back to the map", 17, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)
