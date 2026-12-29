@@ -79,6 +79,16 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	Space) stops the time, the hammock leaves it all to the chief, and the white rag gives up. A gang that is wiped
 	out is gone for good, and one that runs away limps home.
 
+15. **A campaign** goes over five islands, and whoever wins three first has won. Click on the rolled chart under your
+	goods to see who is how far. There are three ways to win an island: carry home three embers by storming the
+	hearths of others, be a city of 55 goblins for four minutes with at least one stolen ember, or let your armies sit
+	on wild crystals for twelve minutes. The candle on the chart burns for 35 minutes. Then the world ends, and
+	whoever is clearly ahead wins, or nobody. Drag the boat to the next island. It lies in the next age and
+	remembers how the last ones ended.
+16. **Rare items** come to gangs that do insanely well in battle and to anybody with insane luck. They are on the
+	Finds page of the book. Drop one on a gang that is at home. Gangs with an item sail along to the next island. If
+	such a gang is wiped out, the winner has the item.
+
 Edits, cards, creatures and towns come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
 
@@ -225,6 +235,14 @@ ways to behave. `battle_cards` are the deck of effects. `place` or `types` limit
 `battle` holds the four types, the three ways to give orders and the `speed` on the screen, `army` the number of armies and slots and what
 winning brings, `ideas` what a Thinking Rock can find out, and `battle_plans` the armies that other nations like.
 Pictures are `cards/<id>.png`, 232 by 144 pixels.
+
+## Change campaigns
+
+`tables/90_campaign.json` has the number of islands, what it takes to win one, the seconds until the world ends
+(`doom_seconds`) and how good or lucky one has to be for a rare item (`feats`). `ages` and `items` give boons, as
+factors: `battle` and items for a `gang` change the numbers of a unit, `town` and items for a `town` change `gather`,
+`grow`, `build`, `march`, `heal`, `train`, `study` and `slots`. `endings` say how an island can end, and what that
+does to all later ones: `shift` changes the settings of the world, and `cards` are world cards that lie there for good.
 
 ## Bogarite numbers
 
@@ -416,6 +434,20 @@ armies.battle_due.connect(func(war):             # Only for battles of somebody 
 	battle.play_out()
 	armies.settle(war, battle.result()))
 armies.pass_time(delta)                          # Instead of towns.pass_time()
+```
+
+A campaign goes on top. It lives as long as the match, while worlds come and go:
+
+```gdscript
+var campaign := WGCampaign.new(tables)
+campaign.open(armies, world.config)
+campaign.ended.connect(func(outcome):            # { winner, how, ending }
+	campaign.sail()
+	var next := WGGenerator.new(tables).generate(campaign.config())
+	var deck := campaign.mark(next, tables)      # World cards the earlier islands left behind
+	...                                          # New towns and armies, then campaign.open() again
+)
+campaign.pass_time(delta)                        # Instead of armies.pass_time()
 ```
 
 `WGBattle` needs no screen. The same orders at the same time give the same battle on every computer. `result()` also

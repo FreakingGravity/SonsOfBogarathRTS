@@ -12,6 +12,16 @@
 - **A deck of 16 battle cards**, some only in woods, mud, mountains, cold, heat, the sea or towns.
 - **Ideas.** Build a **Thinking Rock** to find out about a fourth and fifth slot, a fourth army, drums and the hive
   mind.
+- **Campaigns of five islands.** Whoever wins three first has won. An island is won with three embers from the hearths
+  of others, as a city with somebody else's ember in the fire, or as king of the hill on wild crystals. If nobody does
+  it in 35 minutes, omens come and the world ends. Then whoever is clearly ahead wins, or the island is drawn.
+- **Five ages**, one for each island: Stone, Copper, Iron, Powder and Engine Age. They only move on when an island ends.
+- **Islands remember.** How an island ended changes all that follow: higher sea, winter, hot ash, old battlefields and
+  more.
+- **14 rare items** for gangs that do insanely well and for insane luck. A gang takes its item along to the next
+  island, and whoever wipes it out takes it.
+- **The sea chart**, rolled up under the goods, with a candle that burns down until the world ends. Once an island is
+  over, drag the boat to the next one.
 - The other nations train armies, have ideas and go to war, with each other and with you.
 - Losses count now: a gang that is wiped out is gone. Winners carry goods or bogarite power home.
 - Fixed a crash that could close the game right after a world was built.
