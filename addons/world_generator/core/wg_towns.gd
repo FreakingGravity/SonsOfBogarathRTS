@@ -22,6 +22,10 @@ const GOODS: PackedStringArray = ["food", "wood", "stone"]
 const STEP := 0.2
 ## How far from the hearth a town can reach, in metres.
 const REACH := 1500.0
+## What every goblin is good or bad at, from 1 to 5. It counts for commanders, see WGGuild.
+const SKILLS: PackedStringArray = ["brawn", "voice", "nerve", "charm"]
+## The longest name a goblin can have.
+const NAME_LONG := 24
 ## Seconds between two decisions of a nation that runs itself.
 const THINK := 4.0
 ## Seconds a villager needs to find its feet after it was carried.
@@ -37,9 +41,12 @@ var rules := {}
 var kinds := {}
 ## What villagers say, by situation.
 var lines := {}
+## What goblins are called: "first" and "last".
+var names := {}
 ## One per nation: { player, home, auto, goods, grown (seconds towards the next villager), hungry, folk,
 ## buildings, next }. A building is { id, kind, at, turn, done (0 to 1), store }. A villager is { id, at,
-## was, yaw, gone, job, then, phase, wait, load, path }. A job is { do, node or id }.
+## was, yaw, gone, job, then, phase, wait, load, path, who }. A job is { do, node or id }. who is the goblin itself, see
+## person(), and goes along when it joins an army. A nation that split off has "rebel", the nation it came from.
 var towns: Array[Dictionary] = []
 var clock := 0.0
 ## How cities grow, the kinds of layout, and which one every nation has by the creature it made. See WGCity.
@@ -68,6 +75,7 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 	if tables:
 		rules = tables.town
 		lines = tables.town_lines
+		names = tables.names
 		city = tables.city
 		for h in tables.habits:
 			habits[h.id] = h
@@ -138,10 +146,85 @@ func _add_building(t: Dictionary, kind: String, at: Vector2, done: float) -> Dic
 	return b
 
 
-func _add_villager(t: Dictionary, i: int) -> Dictionary:
-	var at := _beside(t, hearth(t.player), t.next)
-	var v := {"id": t.next, "at": at, "was": at, "yaw": i * 1.3, "gone": 0.0, "job": {}, "then": {}, "phase": "", "wait": 0.0, "load": {}, "path": PackedVector2Array()}
+## A small nation that has just split off from another one. It runs itself, and settles at a place that is good for a
+## hearth. from holds folk, most_folk, goods and plan. See WGGuild.
+func add_rebels(of: int, at: Vector2, from: Dictionary) -> Dictionary:
+	# Goblins keep their numbers, so those of the new nation start behind them.
+	var t := {"player": towns.size(), "home": towns[of].home, "auto": true, "goods": {}, "grown": 0.0, "hungry": false, "folk": [], "buildings": [],
+		"next": towns[of].next, "rebel": of, "most_folk": int(from.most_folk), "plan": from.plan}
+	for good in GOODS:
+		t.goods[good] = float(from.goods.get(good, 0))
+	towns.append(t)
+	_add_building(t, hearth(of).kind, at, 1.0)
+	for i in int(from.folk):
+		_add_villager(t, i)
+	return t
+
+
+## Whether a nation split off from another one on this island. Such a nation can't win anything.
+func is_rebel(player: int) -> bool:
+	return towns[player].has("rebel")
+
+
+## Where rebels of a nation would settle: good ground outside every border with a way to it, best with something to
+## gather around. INF if there is none.
+func rebel_spot(player: int, near: float, far: float) -> Vector2:
+	var t := towns[player]
+	var m := _world.cell_meters()
+	var home: Vector2 = hearth(player).at
+	var kind: String = hearth(player).kind
+	var room := float(kinds[kind].get("border", 0.0))
+	var best := Vector2.INF
+	var most := 0
+	for i in 120:
+		var cell := home + Vector2.from_angle(i * 2.4 + clock * 0.01) * lerpf(near, far, i / 120.0) / m
+		if not _stands(t.home, cell) or owner_at(cell) >= 0 or towns.any(func(o): return o.buildings.any(func(b): return b.at.distance_to(cell) * m < room + 60.0)):
+			continue
+		var some := 1
+		for n: Vector2i in _nodes:
+			some += int(cell.distance_to(Vector2(n)) * m < 450.0)
+		if some > most and _ground_refusal(t, kind, cell) == "" and not route(player, home, cell).is_empty():
+			most = some
+			best = cell
+			if some > 5:
+				break
+	return best
+
+
+# --- Goblins by name -----------------------------------------------------------------------
+
+## A new goblin: { id, name, own (the player gave it that name), brawn, voice, nerve, charm (1 to 5), loads (carried home),
+## fought, won, kills }.
+func person(t: Dictionary, id: int) -> Dictionary:
+	var salt := WGHash.combine(_world.final_seed, t.player, id)
+	var who := {"id": id, "name": _name_for(salt), "own": false, "loads": 0, "fought": 0, "won": 0, "kills": 0}
+	for i in SKILLS.size():
+		# Most are nothing special.
+		who[SKILLS[i]] = 1 + int((WGHash.unit(salt, 9601, i) + WGHash.unit(salt, 9602, i)) * 2.4999)
+	return who
+
+
+func _name_for(salt: int) -> String:
+	var out: PackedStringArray = []
+	for key in ["first", "last"]:
+		var some: Array = names.get(key, [])
+		if not some.is_empty():
+			out.append(str(some[int(WGHash.unit(salt, 9603, out.size()) * some.size())]))
+	return " ".join(out) if not out.is_empty() else "Goblin"
+
+
+## A new number for a goblin or a building.
+static func take_id(t: Dictionary) -> int:
 	t.next += 1
+	return t.next - 1
+
+
+func _add_villager(t: Dictionary, i: int, who := {}) -> Dictionary:
+	var id: int = who.id if who else take_id(t)
+	if who.is_empty():
+		who = person(t, id)
+	var at := _beside(t, hearth(t.player), id)
+	var v := {"who": who, "id": id, "at": at, "was": at, "yaw": i * 1.3, "gone": 0.0, "job": {}, "then": {}, "phase": "", "wait": 0.0, "load": {}, "path": PackedVector2Array()}
 	t.folk.append(v)
 	return v
 
@@ -188,11 +271,13 @@ func beds(player: int) -> int:
 	return _sum(player, "beds")
 
 
-## Everybody who eats and sleeps here: villagers, one goblin for every gang in the armies, and the spy. See WGArmies.
+## Everybody who eats and sleeps here: villagers, one goblin for every gang in the armies, the commanders, and the
+## spy. See WGArmies.
 func people(player: int) -> int:
 	var out: int = towns[player].folk.size()
 	for a: Dictionary in towns[player].get("war", {}).get("armies", []):
-		out += a.cards.size()
+		out += a.cards.size() + int(not a.get("chief", {}).is_empty())
+	out += towns[player].get("war", {}).get("bench", []).size()
 	return out + int(not towns[player].get("war", {}).get("spy", {}).is_empty())
 
 
@@ -215,6 +300,9 @@ func rank(player: int) -> String:
 
 ## The layout a nation's city follows.
 func habit(player: int) -> String:
+	if player < towns.size() and is_rebel(player):
+		# They only know one way to build.
+		return habit(towns[player].rebel)
 	return habit_ids[player] if player < habit_ids.size() else "crowd"
 
 
@@ -469,7 +557,7 @@ func _step(t: Dictionary) -> void:
 		happened.emit(t.player, "hungry", t.folk[0].id)
 	t.hungry = hungry
 	t.most = most_people(t.player)
-	if people(t.player) < mini(beds(t.player), int(rules.most_folk)) and t.goods.food >= float(rules.birth_food):
+	if people(t.player) < mini(beds(t.player), _most(t)) and t.goods.food >= float(rules.birth_food):
 		t.grown += STEP * boon(t.player, "grow")
 		if t.grown >= float(rules.birth_seconds):
 			t.grown = 0.0
@@ -543,6 +631,11 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 						v.load[good] = some
 						room -= some
 				_begin(t, v)
+
+
+## The most goblins a nation can have.
+func _most(t: Dictionary) -> int:
+	return int(t.get("most_folk", rules.most_folk))
 
 
 ## How much faster a nation gathers.
@@ -633,6 +726,7 @@ func _arrive(t: Dictionary, v: Dictionary) -> void:
 		for good: String in v.load:
 			into[good] = into.get(good, 0.0) + v.load[good]
 		v.load = {}
+		v.who.loads += 1
 		_begin(t, v)
 	elif v.phase == "go":
 		v.phase = "work"
@@ -714,8 +808,9 @@ func _think(t: Dictionary) -> void:
 					assign(t.player, v.id, {"id": b.id})
 					break
 	if t.buildings.all(func(b): return b.done >= 1.0):
-		var plan: Array = rules.plan
-		var next: String = plan[t.buildings.size() - 1] if t.buildings.size() <= plan.size() else ("hut" if people(t.player) >= beds(t.player) and people(t.player) < int(rules.most_folk) else "")
+		var next := _next_in_plan(t)
+		if next == "" and people(t.player) >= beds(t.player) and people(t.player) < _most(t):
+			next = "hut"
 		if next != "" and lacks(t.player, next) == "":
 			var spot := _choose_spot(t, next)
 			if spot != Vector2.INF:
@@ -737,6 +832,16 @@ func _think(t: Dictionary) -> void:
 					cell = _find_node(t, other, home, REACH)
 		if cell.x >= 0:
 			assign(t.player, v.id, {"node": cell})
+
+
+## The first building of its plan that a nation doesn't have yet, or "".
+func _next_in_plan(t: Dictionary) -> String:
+	var have: Array = t.buildings.map(func(b): return b.kind)
+	for kind: String in t.get("plan", rules.plan):
+		if not kind in have:
+			return kind
+		have.erase(kind)
+	return ""
 
 
 func _most_wanted(t: Dictionary) -> String:
@@ -1057,7 +1162,7 @@ func to_dict() -> Dictionary:
 ## Puts towns back. With another number of nations, or more or less detail, they start over.
 static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGTowns:
 	var out := WGTowns.new(world, tables)
-	if d.get("towns", []).size() != out.towns.size() or d.get("size", 0) != world.size or out.towns.is_empty():
+	if d.get("towns", []).filter(func(t): return not t.has("rebel")).size() != out.towns.size() or d.get("size", 0) != world.size or out.towns.is_empty():
 		return out
 	for t: Dictionary in d.towns:
 		if not t.buildings.all(func(b): return out.kinds.has(b.kind)):
@@ -1067,6 +1172,9 @@ static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGTown
 	out.clock = d.clock
 	for t in out.towns:
 		for v: Dictionary in t.folk:
+			if not v.has("who"):
+				# From before goblins had names.
+				v.who = out.person(t, v.id)
 			if v.has("arm"):
 				# From when single goblins fought. Whoever had a club puts it down and looks for work.
 				if v.arm != "" or v.job.get("do", "") == "train":

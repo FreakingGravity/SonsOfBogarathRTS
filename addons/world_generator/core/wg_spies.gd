@@ -43,8 +43,12 @@ func _init(of: WGArmies, tables: WGTables) -> void:
 	use(towns._world)
 	for t in towns.towns:
 		if not t.war.has("spy"):
-			t.war.spy = {}
-			t.war.spy_rest = 0.0
+			settle_in(t)
+
+
+func settle_in(t: Dictionary) -> void:
+	t.war.spy = {}
+	t.war.spy_rest = 0.0
 
 
 func use(world: WGWorld) -> void:
@@ -111,10 +115,11 @@ func train(player: int) -> String:
 		return why
 	var t := towns.towns[player]
 	armies._pay(player, rules.cost)
-	t.folk.erase(armies._volunteer(player))
+	var v := armies._volunteer(player)
+	t.folk.erase(v)
 	var at := _den(t)
 	t.war.spy = {"done": 0.0, "at": at, "was": at, "yaw": 0.0, "gone": 0.0, "path": PackedVector2Array(), "job": {"do": "home"}, "phase": "home", "wait": 0.0,
-		"item": "", "load": {}, "of": -1, "seen": {}, "how": ""}
+		"item": "", "load": {}, "of": -1, "seen": {}, "how": "", "who": v.who}
 	return ""
 
 
@@ -127,7 +132,7 @@ func dismiss(player: int) -> String:
 		return "The spy is not at home."
 	var t := towns.towns[player]
 	t.war.spy = {}
-	towns._add_villager(t, t.folk.size())
+	towns._add_villager(t, t.folk.size(), s.get("who", {}))
 	return ""
 
 

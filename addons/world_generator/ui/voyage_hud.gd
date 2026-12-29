@@ -361,6 +361,8 @@ func _draw_nations() -> void:
 	var high := minf(34.0, (box.size.y - 86.0) / maxi(n, 1))
 	for i in n:
 		var s := campaign.stands[i]
+		# Rebels have never been on another island.
+		var won: int = campaign.wins[i] if i < campaign.wins.size() else 0
 		var y := box.position.y + 28.0 + i * high
 		var middle := y + high * 0.5
 		var letters := int(clampf(high * 0.72, 12, 20))
@@ -371,8 +373,8 @@ func _draw_nations() -> void:
 		_line(Vector2(box.position.x + 30, middle + letters * 0.32), _name(i), letters)
 		for k in int(campaign.rules.needs):
 			var at := Vector2(box.position.x + heads.Islands + 8 + k * 24, middle)
-			draw_colored_polygon(PackedVector2Array([at + Vector2(-6, 9), at + Vector2(-6, -9), at + Vector2(12, -3), at + Vector2(-3, 3), at + Vector2(-3, 9)]), INK if k < campaign.wins[i] else Color(WGStone.MUTED, 0.3))
-			if k < campaign.wins[i]:
+			draw_colored_polygon(PackedVector2Array([at + Vector2(-6, 9), at + Vector2(-6, -9), at + Vector2(12, -3), at + Vector2(-3, 3), at + Vector2(-3, 9)]), INK if k < won else Color(WGStone.MUTED, 0.3))
+			if k < won:
 				draw_colored_polygon(PackedVector2Array([at + Vector2(-3, -5), at + Vector2(7, -2.5), at + Vector2(-3, 1)]), _color(i))
 		for k in int(campaign.rules.embers_to_win):
 			_draw_ember(Vector2(box.position.x + heads.Embers + 10 + k * 24, middle), k < s.taken)

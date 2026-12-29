@@ -60,6 +60,7 @@ static func _building(kind: String) -> ArrayMesh:
 		"garden": return _garden()
 		"bench": return _bench()
 		"totem": return _totem()
+		"guild": return _guild()
 		"yard": return _yard()
 		"rock": return _rock()
 	return _hut()
@@ -216,6 +217,63 @@ static func _bench() -> ArrayMesh:
 		m.quad(a, a + across, a + across * 1.1 + drop, a - across * 0.1 + drop * 0.86, HIDE if i else HIDE.lightened(0.14), out)
 	for i in 6:
 		m.blob(Vector3(-3.0 + i * 1.7, 0.9, 8.4 + sin(i * 1.7) * 2.0), Vector3(1.0, 0.7, 0.9), Color("#5d6670") if i % 2 else STONE, 0.4, 5, 3)
+	return m.mesh()
+
+
+## A long hall of logs under one big roof of hides, with a chair before the door that everybody wants to sit on.
+static func _guild() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.shadow(13.0, 18.0)
+	m.cone(Vector3(0, -10, 0), 19.0, 18.0, 10.8, SOIL_LIGHT, 12, 0.07)
+	m.cone(Vector3(0, 0.7, 11.0), 7.6, 7.0, 0.5, Color("#c49a62"), 10, 0.07)
+	# Walls of logs on top of each other.
+	for row in 3:
+		for side: float in [-1.0, 1.0]:
+			m.limb(Vector3(side * 9.6, 2.0 + row * 2.5, -14.0), Vector3(side * 9.6, 2.0 + row * 2.5, 6.6), 1.45, WOOD if (row + int(side)) % 2 else WOOD_DARK, 6)
+		m.limb(Vector3(-10.4, 2.0 + row * 2.5, -13.0), Vector3(10.4, 2.0 + row * 2.5, -13.0), 1.4, WOOD_DARK, 6)
+	# The front: darkness between two short walls.
+	m.quad(Vector3(-9.4, 0.8, 5.4), Vector3(9.4, 0.8, 5.4), Vector3(9.4, 8.6, 5.4), Vector3(-9.4, 8.6, 5.4), WOOD_DARK.darkened(0.12), Vector3.BACK)
+	m.quad(Vector3(-9.4, 8.6, 5.4), Vector3(9.4, 8.6, 5.4), Vector3(0.3, 19.6, 5.4), Vector3(-0.3, 19.6, 5.4), HIDE_DARK, Vector3.BACK)
+	m.quad(Vector3(-3.6, 0.8, 5.9), Vector3(3.6, 0.8, 5.9), Vector3(2.8, 9.6, 5.9), Vector3(-2.8, 9.6, 5.9), HOLE, Vector3.BACK)
+	for side: float in [-1.0, 1.0]:
+		m.limb(Vector3(side * 4.4, 0.4, 6.2), Vector3(side * 3.0, 10.6, 6.2), 1.0, BONE, 6)
+	m.limb(Vector3(-5.0, 10.2, 6.4), Vector3(5.0, 10.4, 6.4), 0.9, WOOD, 5)
+	# The roof, in lanes of hide that somebody sewed together.
+	for lane in 4:
+		var z := -15.6 + lane * 6.0
+		var tone := HIDE.lightened(0.09) if lane % 2 else HIDE
+		for side: float in [-1.0, 1.0]:
+			var out := Vector3(side * 0.74, 0.67, 0)
+			var low := Vector3(side * 12.6, 6.6, 0)
+			var high := Vector3(0, 20.0, 0)
+			m.quad(low + Vector3(0, 0, z), low + Vector3(0, 0, z + 6.2), high + Vector3(0, 0, z + 6.2), high + Vector3(0, 0, z), tone, out)
+			m.quad(low + Vector3(0, 0, z), low + Vector3(0, 0, z + 6.2), high + Vector3(0, 0, z + 6.2), high + Vector3(0, 0, z), HIDE_DARK.darkened(0.2), -out)
+	for i in 5:
+		var z := -15.6 + i * 6.0
+		for side: float in [-1.0, 1.0]:
+			m.limb(Vector3(side * 13.0, 6.4, z), Vector3(-side * 1.8, 21.8, z), 0.7, BONE if i % 2 else WOOD_DARK, 5)
+	m.limb(Vector3(0, 20.2, -16.4), Vector3(0, 20.4, 10.4), 0.9, WOOD_DARK, 6)
+	# Two tusks over the door.
+	for side: float in [-1.0, 1.0]:
+		var path := [Vector3(side * 1.0, 19.6, 9.0), Vector3(side * 5.2, 21.4, 9.6), Vector3(side * 8.0, 25.4, 9.8), Vector3(side * 7.4, 29.8, 9.4)]
+		for i in 3:
+			m.limb(path[i], path[i + 1], 1.5 - i * 0.42, BONE if i % 2 else BONE.darkened(0.07), 6)
+	_skull(m, Vector3(0, 17.4, 9.4), 2.5)
+	# The chair.
+	m.blob(Vector3(0, 1.8, 13.4), Vector3(3.0, 1.8, 2.4), STONE, 0.15, 8, 4)
+	m.blob(Vector3(0, 3.5, 13.4), Vector3(2.5, 0.5, 2.0), HIDE_DARK, 0.1, 8, 3)
+	for side: float in [-1.0, 1.0]:
+		m.limb(Vector3(side * 2.2, 2.0, 11.6), Vector3(side * 2.7, 10.0, 10.8), 0.7, WOOD, 5)
+		m.cone(Vector3(side * 2.7, 9.8, 10.8), 0.9, 0.0, 2.0, BONE, 5)
+	m.quad(Vector3(-2.2, 3.4, 11.7), Vector3(2.2, 3.4, 11.7), Vector3(2.6, 8.8, 11.0), Vector3(-2.6, 8.8, 11.0), STRAW, Vector3(0, 0.15, 1).normalized())
+	# Poles with a rag for each army.
+	for i in 3:
+		var foot := Vector3([-14.4, 14.6, -12.4][i], 0.4, [8.0, 7.0, 13.4][i])
+		var tall: float = [15.0, 13.4, 11.0][i]
+		var rag: Color = [Color("#b5522e"), Color("#4f7c8f"), Color("#d99a2b")][i]
+		m.limb(foot, foot + Vector3(0.3, tall, 0), 0.6, WOOD_DARK, 5)
+		for face: float in [-1.0, 1.0]:
+			m.quad(foot + Vector3(0.4, tall - 5.6, 0), foot + Vector3(5.6, tall - 5.0, 0.8), foot + Vector3(5.2, tall - 0.8, 0.4), foot + Vector3(0.4, tall - 0.4, 0), rag, Vector3(0, 0, face))
 	return m.mesh()
 
 

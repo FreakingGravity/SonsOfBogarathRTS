@@ -41,6 +41,9 @@ var battle_lines := {}
 var army := {}
 var spy := {}
 var ideas: Array[Dictionary] = []
+## Commanders, the loyalty of armies and the names of goblins. See WGGuild and 85_commanders.json.
+var commander := {}
+var names := {}
 ## Rounds, ages, how islands end, and rare items. See WGCampaign and 90_campaign.json.
 var campaign := {}
 var ages: Array[Dictionary] = []
@@ -89,7 +92,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["campaign", campaign]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -459,8 +462,45 @@ func _check_spy() -> void:
 	_check_goods(spy.get("cost"), "Spy")
 
 
+func _check_commanders() -> void:
+	for key in ["first", "last"]:
+		if names.has(key) and (not names[key] is Array or names[key].is_empty() or not names[key].all(func(n): return n is String)):
+			errors.append("Names: %s must be a list of names" % key)
+	if commander.is_empty():
+		return
+	if not town_buildings.any(func(b): return b.get("muster", false)):
+		errors.append("Commanders: a town building must have \"muster\"")
+	_check_number(commander, "bond_seconds", "Commanders", 1.0)
+	for key in ["bench", "bond_win", "bond_fight", "follow", "shrink"]:
+		_check_number(commander, key, "Commanders", 0.0)
+	for how in WGGuild.HOW:
+		if not commander.get(how) is Dictionary:
+			errors.append("Commanders: \"%s\" must hold the chances defect and shrink" % how)
+			continue
+		for key in ["defect", "shrink"]:
+			_check_number(commander[how], key, "Commanders, " + how, 0.0)
+		if float(commander[how].get("defect", 0)) + float(commander[how].get("shrink", 0)) > 1.0:
+			errors.append("Commanders: the chances of \"%s\" add up to more than 1" % how)
+	for skill in WGTowns.SKILLS:
+		if not commander.get("skills", {}).get(skill) is Dictionary or str(commander.skills[skill].get("name", "")) == "":
+			errors.append("Commanders: skills needs \"%s\" with a name" % skill)
+	if not commander.get("levels") is Array or commander.levels.is_empty():
+		errors.append("Commanders: levels must be a list of loyalty and name")
+	if not commander.get("rebels") is Dictionary:
+		errors.append("Commanders: rebels must be an object")
+		return
+	for key in ["folk", "most_folk", "near", "far"]:
+		_check_number(commander.rebels, key, "Rebels", 1.0)
+	for key in ["most", "rest_seconds"]:
+		_check_number(commander.rebels, key, "Rebels", 0.0)
+	_check_goods(commander.rebels.get("goods"), "Rebels")
+	if not commander.rebels.get("plan") is Array or not commander.rebels.plan.all(func(id): return town_buildings.any(func(b): return b.id == id)):
+		errors.append("Rebels: plan must list known buildings")
+
+
 func _check_armies() -> void:
 	_check_spy()
+	_check_commanders()
 	for key in ["armies", "slots", "keep_folk", "pace", "heal_seconds", "rest_seconds"]:
 		_check_number(army, key, "Army", 0.1)
 	for key in ["attack_after", "town_share", "town_most", "ambush_least", "ambush_most", "hill_power", "field_food"]:

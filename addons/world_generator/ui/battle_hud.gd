@@ -649,7 +649,7 @@ func _paint_list() -> void:
 			WGStone.hole(_top, box)
 		var strip := Rect2(box.position + Vector2(0, high - 21), Vector2(box.size.x, 21))
 		_top.draw_rect(strip, Color(INK, 0.86))
-		_line(strip.position + Vector2(5, 11), kind.name, 14, TEXT, box.size.x - 8.0)
+		_line(strip.position + Vector2(5, 11), battle.name_of(g), 14, TEXT, box.size.x - 8.0)
 		if gone:
 			_line(box.position + Vector2(0, high * 0.45), {"dead": "Lost", "ran": "Ran off", "across": "Across"}.get(g.out, ""), 19, AMBER, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 		else:
@@ -840,9 +840,9 @@ func _paint_tag() -> void:
 	elif _over.has("gang"):
 		var g := battle.groups[_over.gang]
 		if g.side != side or _over.has("list"):
-			text = "%s. %s" % [battle.kinds[g.kind].name, battle.kinds[g.kind].rule]
+			text = "%s. %s" % [battle.name_of(g), battle.kinds[g.kind].rule]
 		else:
-			text = "%s, %d of %d" % [battle.kinds[g.kind].name, g.folk.size(), g.whole]
+			text = "%s, %d of %d" % [battle.name_of(g), g.folk.size(), g.whole]
 	if text == "":
 		return
 	var wide := minf(_wide(text, 17) + 16.0, size.x - 20.0)

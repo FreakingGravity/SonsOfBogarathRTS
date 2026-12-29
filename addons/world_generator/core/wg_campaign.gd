@@ -49,6 +49,8 @@ var past: Array[Dictionary] = []
 var owned: Array[Dictionary] = []
 ## Gangs on the boat: { player, card }.
 var aboard: Array[Dictionary] = []
+## Commanders, and goblins that a player gave a name, on the same boat: { player, who, leads }.
+var crew: Array[Dictionary] = []
 ## The settings of the first island.
 var first := {}
 
@@ -96,7 +98,7 @@ func open(with: WGArmies, config: WGConfig) -> void:
 	if first.is_empty():
 		first = config.to_dict()
 		seed_value = config.world_seed
-	while wins.size() < towns.towns.size():
+	while wins.size() < towns.towns.filter(func(t): return not t.has("rebel")).size():
 		wins.append(0)
 	if stands.size() != towns.towns.size():
 		_land()
@@ -110,6 +112,7 @@ func open(with: WGArmies, config: WGConfig) -> void:
 	towns.happened.connect(_on_town)
 	armies.battle_over.connect(_on_battle)
 	armies.spies.told.connect(_on_spy)
+	armies.guild.split.connect(_on_split)
 
 
 ## Everybody gets off the boat.
@@ -131,12 +134,27 @@ func _land() -> void:
 		for i in int(gift.get("folk", 0)):
 			towns._add_villager(t, t.folk.size())
 	_refresh()
+	for t in towns.towns:
+		var mine := crew.filter(func(o): return o.player == t.player)
+		var free: Array = t.folk.duplicate()
+		for one: Dictionary in mine:
+			if one.leads:
+				t.war.bench.append(one.who.merged({"id": WGTowns.take_id(t)}, true))
+			elif not free.is_empty():
+				# One of those who get off the boat anyway.
+				var v: Dictionary = free.pop_front()
+				v.who = one.who.merged({"id": v.id}, true)
+	crew.clear()
 	for one in aboard:
 		if one.player >= towns.towns.size():
 			_put_down(one.card.item)
 			continue
 		var t := towns.towns[one.player]
 		var card: Dictionary = one.card.duplicate()
+		if card.has("who"):
+			card.who = card.who.merged({"id": WGTowns.take_id(t)}, true)
+		card.to = -1
+		card.bond = 0.0
 		var a: Array = t.war.armies.filter(func(o): return armies.slots_used(o) + int(armies.kinds[card.kind].slots) <= armies.slots(one.player))
 		var mine := _record(card.item)
 		card.id = t.war.next
@@ -147,6 +165,8 @@ func _land() -> void:
 			continue
 		a[0].cards.append(card)
 		mine.card = card.id
+		if a[0].chief.is_empty() and not t.war.bench.is_empty():
+			a[0].chief = t.war.bench.pop_front()
 	aboard.clear()
 
 
@@ -221,7 +241,7 @@ func embers_for_city(player: int) -> int:
 
 
 func is_cold(player: int) -> bool:
-	return stands[player].home + stands[player].taken <= 0
+	return not towns.is_rebel(player) and stands[player].home + stands[player].taken <= 0
 
 
 # --- Time ----------------------------------------------------------------------------------
@@ -257,6 +277,8 @@ func _step() -> void:
 		s.sat += WGTowns.STEP * held.size()
 		_tell_once(t.player, "sits", s.sat >= rules.hold_seconds * 0.5)
 	for t in towns.towns:
+		if t.has("rebel"):
+			continue
 		var s := stands[t.player]
 		if s.taken >= int(rules.embers_to_win):
 			return _end(t.player, "embers")
@@ -293,6 +315,8 @@ func _leader() -> int:
 	var most := -1.0
 	var second := 0.0
 	for t in towns.towns:
+		if t.has("rebel"):
+			continue
 		var s := standing(t.player)
 		if s > most:
 			second = maxf(most, 0.0)
@@ -310,6 +334,8 @@ func _hold_grudges() -> void:
 		var worst := -1
 		var most := float(rules.grudge_at)
 		for o in towns.towns:
+			if o.has("rebel"):
+				continue
 			var p := progress(o.player)
 			var far := maxf(maxf(p.embers, p.crown), p.city if is_city(o.player) else 0.0)
 			if o.player != t.player and o.home == t.home and far > most:
@@ -318,6 +344,9 @@ func _hold_grudges() -> void:
 			if o.player != t.player and far > float(rules.grudge_at):
 				_tell_once(o.player, "ahead", true)
 		if worst < 0:
+			if t.has("rebel"):
+				# They remember where they came from.
+				armies.grudges[t.player] = {"player": t.rebel, "town": true}
 			continue
 		armies.grudges[t.player] = {"player": worst, "town": true}
 		var p := progress(worst)
@@ -366,6 +395,15 @@ func _on_battle(report: Dictionary) -> void:
 	_refresh()
 
 
+## Some of the gangs of a nation are a nation of their own now. It has no embers, and what its gangs carry is theirs.
+func _on_split(them: int, player: int, cards: Array) -> void:
+	stands.append({"home": 0, "taken": 0, "city": 0.0, "sat": 0.0})
+	for one in owned:
+		if one.player == player and one.card in cards:
+			one.player = them
+	_refresh()
+
+
 ## A spy has taken a rare item, brought one home, or lost it again.
 func _on_spy(player: int, what: String, them: int, item: String, _at: Vector2) -> void:
 	var one := _record(item)
@@ -379,7 +417,7 @@ func _on_spy(player: int, what: String, them: int, item: String, _at: Vector2) -
 
 func _take_ember(player: int, them: int) -> void:
 	var s := stands[them]
-	if is_cold(them):
+	if s.home + s.taken <= 0:
 		return
 	if s.taken > 0:
 		s.taken -= 1
@@ -557,6 +595,17 @@ func sail() -> void:
 	armies.spies.bring_in()
 	_refresh()
 	aboard.clear()
+	# Rebels stay behind, and what they had is lost again.
+	owned.assign(owned.filter(func(o): return o.player < 0 or not towns.is_rebel(o.player)))
+	crew.clear()
+	for t in towns.towns:
+		if t.has("rebel"):
+			continue
+		for one in armies.guild.everybody(t.player):
+			var leads: bool = one.post in ["chief", "bench"]
+			# A gang with an item brings its goblin along itself.
+			if leads or (one.who.own and _record(one.get("card", {}).get("item", "")).is_empty()):
+				crew.append({"player": t.player, "who": one.who.duplicate(), "leads": leads})
 	for one in owned:
 		if one.card < 0:
 			continue
@@ -614,7 +663,7 @@ func mark(world: WGWorld, tables: WGTables) -> WGDeck:
 
 # --- Saving --------------------------------------------------------------------------------
 
-const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "first", "clock", "doom", "omens", "stands", "feats", "tries", "over", "final"]
+const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "first", "clock", "doom", "omens", "stands", "feats", "tries", "over", "final"]
 
 
 func untouched() -> bool:

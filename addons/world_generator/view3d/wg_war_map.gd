@@ -344,7 +344,8 @@ func _draw_marks() -> void:
 				WGWarMapArt.crystal(_marks, p, s * 0.40, _clock, _color(tower.player) if tower else Color.TRANSPARENT)
 	var towns := view.towns.towns
 	var on := towns != null and towns.exists()
-	for w in _world.starts:
+	var homes := _homes()
+	for w in homes:
 		var p := spot(Vector2(w.pos) + middle)
 		if p == Vector2.INF:
 			continue
@@ -353,12 +354,24 @@ func _draw_marks() -> void:
 			huts = 1 + towns.towns[w.player].buildings.filter(func(b): return b.done >= 1.0).size() / 2
 		WGWarMapArt.town(_marks, p, s, _color(w.player), huts, w.home == "sea")
 	_draw_armies(s)
-	for w in _world.starts:
+	for w in homes:
 		var p := spot(Vector2(w.pos) + middle)
 		if p != Vector2.INF:
 			var who := "You" if w.player == player else NATION % (w.player + 1)
 			WGWarMapArt.words(_marks, WGDeckHud.title_font(), p + Vector2(0, s * 1.95), who, int(s * 0.95), WGWarMapArt.RED if w.player == player else WGWarMapArt.INK)
 	_draw_visitors(s)
+
+
+## Where the nations live, as { player, pos, home }, with those that split off since.
+func _homes() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	out.assign(_world.starts)
+	var towns := view.towns.towns
+	if towns != null and towns.exists():
+		for t in towns.towns:
+			if t.has("rebel"):
+				out.append({"player": t.player, "pos": Vector2i(t.buildings[0].at.floor()), "home": t.home})
+	return out
 
 
 func _armies() -> Array[Dictionary]:

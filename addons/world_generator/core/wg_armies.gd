@@ -43,6 +43,8 @@ var age := {}
 var grudges := {}
 ## The spy of every nation, who is no part of any army.
 var spies: WGSpies
+## Who leads the armies.
+var guild: WGGuild
 ## Battles that nobody has settled yet.
 var wars: Array[Dictionary] = []
 
@@ -67,12 +69,24 @@ func _init(with: WGTowns = null, tables: WGTables = null, crystals: WGBogarite =
 	_world = with._world
 	for t in with.towns:
 		if not t.has("war"):
-			t.war = {"armies": [], "ideas": {}, "study": "", "next": 1, "rest": 0.0}
-			for i in int(rules.get("armies", 0)):
-				_add_army(t)
+			_equip(t, int(rules.get("armies", 0)))
 		for a: Dictionary in t.war.armies:
 			a.busy = -1
 	spies = WGSpies.new(self, tables)
+	guild = WGGuild.new(self, tables)
+
+
+func _equip(t: Dictionary, many: int) -> void:
+	t.war = {"armies": [], "bench": [], "ideas": {}, "study": "", "next": 1, "rest": 0.0}
+	for i in many:
+		_add_army(t)
+
+
+## Gives a nation that has just come into being its armies, empty.
+func settle_in(t: Dictionary, many: int) -> void:
+	_equip(t, many)
+	spies.settle_in(t)
+	guild.settle_in(t)
 
 
 func _notification(what: int) -> void:
@@ -100,7 +114,7 @@ func use(world: WGWorld) -> void:
 
 
 func _add_army(t: Dictionary) -> void:
-	var a := {"id": t.war.next, "cards": [], "at": Vector2.ZERO, "was": Vector2.ZERO, "path": PackedVector2Array(), "yaw": 0.0, "gone": 0.0,
+	var a := {"id": t.war.next, "chief": {}, "cards": [], "at": Vector2.ZERO, "was": Vector2.ZERO, "path": PackedVector2Array(), "yaw": 0.0, "gone": 0.0,
 		"job": {"do": "home"}, "busy": -1, "runs": false, "wait": 0.0, "known": false}
 	t.war.next += 1
 	t.war.armies.append(a)
@@ -187,6 +201,8 @@ func recruit_refusal(player: int, id: int, kind: String) -> String:
 	var a := army(player, id)
 	if a.is_empty() or not kinds.has(kind) or not kinds[kind].get("taught", true):
 		return "Nobody knows how."
+	if guild.exists() and a.chief.is_empty():
+		return "First comes a Guild Hall, to pick a commander." if guild.hall(player).is_empty() else "It has no commander. Click the Guild Hall."
 	if _house(player, "train").is_empty():
 		return "That takes a Clubbing Ground."
 	if not is_home(player, a):
@@ -215,17 +231,19 @@ func _pay(player: int, cost: Dictionary) -> void:
 		towns.towns[player].goods[good] -= float(cost[good])
 
 
-## The goblin that leads the new gang: one with nothing to do, or else one who gathers.
+## The goblin that leads the new gang: one with nothing to do, or else one who gathers. Those the player gave a name
+## come last.
 func _volunteer(player: int) -> Dictionary:
-	var second := {}
+	var best := {}
+	var least := 4
 	for v: Dictionary in towns.towns[player].folk:
-		if v.phase == "held" or not v.load.is_empty():
+		if v.phase == "held" or not v.load.is_empty() or not v.job.get("do", "gather") == "gather":
 			continue
-		if v.job.is_empty():
-			return v
-		if second.is_empty() and v.job.get("do", "") == "gather":
-			second = v
-	return second
+		var worth := int(not v.job.is_empty()) + 2 * int(v.who.own)
+		if worth < least:
+			least = worth
+			best = v
+	return best
 
 
 ## Puts a unit card into an army. It costs its goods and one goblin of the town, and the gang takes a while to
@@ -235,8 +253,9 @@ func recruit(player: int, id: int, kind: String) -> String:
 	if why != "":
 		return why
 	_pay(player, kinds[kind].cost)
-	towns.towns[player].folk.erase(_volunteer(player))
-	army(player, id).cards.append({"id": towns.towns[player].war.next, "kind": kind, "done": 0.0, "left": 1.0, "kills": 0, "won": 0})
+	var v := _volunteer(player)
+	towns.towns[player].folk.erase(v)
+	army(player, id).cards.append({"id": towns.towns[player].war.next, "kind": kind, "done": 0.0, "left": 1.0, "kills": 0, "won": 0, "who": v.who, "to": -1, "bond": 0.0})
 	towns.towns[player].war.next += 1
 	return ""
 
@@ -269,7 +288,7 @@ func dismiss(player: int, id: int, card: int) -> String:
 		return "That army is not at home."
 	a.cards.erase(c)
 	var t := towns.towns[player]
-	towns._add_villager(t, t.folk.size())
+	towns._add_villager(t, t.folk.size(), c.get("who", {}))
 	return ""
 
 
@@ -343,6 +362,8 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 		return ""
 	if fit(a).is_empty():
 		return "This army has nobody in it."
+	if guild.exists() and a.chief.is_empty():
+		return "Nobody leads this army."
 	if strength(a) < 0.2:
 		return "They can hardly stand."
 	var them: int = target.get("player", -1)
@@ -473,6 +494,7 @@ func pass_time(seconds: float) -> void:
 func _step() -> void:
 	for t in towns.towns:
 		_train(t)
+		guild.step(t)
 		for a: Dictionary in t.war.armies:
 			_march(t, a)
 		t.war.rest = maxf(t.war.rest - WGTowns.STEP, 0.0)
@@ -642,7 +664,7 @@ func setup_of(war: Dictionary) -> Dictionary:
 	var sides := []
 	for s: Dictionary in war.sides:
 		var a := army(s.player, s.army) if s.army >= 0 else {}
-		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player),
+		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": guild.lead(a),
 			"gangs": fit(a).map(func(c): return {"kind": c.kind, "card": c.id, "left": c.left, "boon": perks.get(c.get("item", ""), {})}) if a else []})
 	return {"type": war.type, "seed": war.seed, "sides": sides, "age": age}
 
@@ -697,6 +719,7 @@ func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 			c.won += int(result.winner == i)
 			if result.best.get("card", -1) == c.id and result.best.side == i:
 				report.best = {"side": i, "kind": c.kind, "kills": f.kills}
+		guild.fought(a, result.winner == i, int(result.get("chiefs", [0, 0])[i]))
 		# Winners of a hill or an open field keep it. Everybody else goes home.
 		var stays: bool = result.winner == i and war.type in ["kingdom", "bogarite"] and strength(a) > 0.35
 		if stays and war.type == "bogarite":
@@ -771,6 +794,8 @@ func _think(t: Dictionary) -> void:
 	for a: Dictionary in t.war.armies:
 		if not is_home(p, a):
 			continue
+		if guild.exists() and a.chief.is_empty() and not guild.pick(p, a.id):
+			break
 		var next := _next_card(p, a, plan)
 		if next != "":
 			var cost: Dictionary = kinds[next].cost

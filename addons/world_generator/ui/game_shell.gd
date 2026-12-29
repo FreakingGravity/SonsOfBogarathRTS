@@ -247,7 +247,7 @@ func _writes() -> bool:
 
 func _uses_esc() -> bool:
 	return tool._space.driving or tool._space.directed or tool._town_hud._pressed or tool._hud.visible or tool._creature_hud.visible \
-			or tool._dragon_hud.visible or tool._voyage_hud.visible or tool._creature_tools._placing \
+			or tool._dragon_hud.visible or tool._voyage_hud.visible or tool._guild_hud.visible or tool._creature_tools._placing \
 			or (tool._battle_hud.visible and tool._battle_hud._pressed)
 
 

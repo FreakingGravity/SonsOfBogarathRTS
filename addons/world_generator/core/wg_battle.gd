@@ -60,7 +60,7 @@ var _left := 0.0
 var _slow: Array[float] = []
 
 
-## war is { type, seed, sides: [{ player, auto, talk (0 to 2), gangs: [{ kind, card, left (0 to 1) }] }, ...] }.
+## war is { type, seed, sides: [{ player, auto, talk (0 to 2), lead (see WGGuild.lead()), gangs: [{ kind, card, left (0 to 1) }] }, ...] }.
 func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void:
 	if tables:
 		rules = tables.battle
@@ -79,11 +79,17 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 	for i in 2:
 		var from: Dictionary = war.sides[i]
 		var talk: Dictionary = rules.talk[clampi(from.get("talk", 0), 0, rules.talk.size() - 1)]
+		var lead: Dictionary = from.get("lead", {})
+		if float(lead.get("reach", 1.0)) != 1.0:
+			talk = talk.merged({"reach": float(talk.reach) * float(lead.reach)}, true)
+		var firm := float(lead.get("steady", 1.0))
 		sides.append({"player": from.player, "auto": from.get("auto", true), "talk": talk, "hand": [], "deck": _shuffled(i), "next_card": 3.0, "rest": 0.0,
 			"ready": false, "points": 0.0, "stunned": 0.0, "think": 2.0 + i})
 		for card: Dictionary in from.gangs:
-			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)), card.get("boon", {}))
-		_add_group(i, "chief", null)
+			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)), _firmer(card.get("boon", {}), firm))
+		_add_group(i, "chief", null, 1.0, lead.get("boon", {}))
+		if lead.get("name", "") != "":
+			groups[-1].name = lead.name
 	for i in int(type_rules().get("mobs", 0)):
 		_add_group(1, "mob", null)
 	for i in int(type_rules().get("sledges", 0)):
@@ -94,6 +100,16 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 			sides[i].hand.append(sides[i].deck.pop_back())
 		if sides[i].auto:
 			sides[i].ready = true
+
+
+## A boon that also makes a gang steadier.
+static func _firmer(boon: Dictionary, by: float) -> Dictionary:
+	return boon if by == 1.0 else boon.merged({"steady": float(boon.get("steady", 1.0)) * by}, true)
+
+
+## What a gang is called. A commander has a name.
+func name_of(g: Dictionary) -> String:
+	return g.get("name", kinds[g.kind].name)
 
 
 ## The rules of a unit times a boon, such as { health: 1.2 }, from a rare item or an age. Whatever a unit doesn't have
@@ -1213,18 +1229,21 @@ func _end(who: int) -> void:
 
 
 ## What became of every card, for the map: { winner, seconds, fates: [{ side, card, kind, out, left (0 to 1), kills }], best }.
-## best is the card that did better than all others by far, or null.
+## chiefs is how many foes the chief of each side beat. best is the card that did better than all others by far, or null.
 func result() -> Dictionary:
 	var fates := []
 	var best := {}
+	var chiefs := [0, 0]
 	for g in groups:
+		if g.kind == "chief":
+			chiefs[g.side] += g.kills
 		if g.card == null:
 			continue
 		var one := {"side": g.side, "card": g.card, "kind": g.kind, "out": g.out, "left": strength(g) * g.size / g.whole if g.out != "dead" else 0.0, "kills": g.kills}
 		fates.append(one)
 		if g.kills >= 10 and g.out != "dead" and (best.is_empty() or g.kills > best.kills):
 			best = one
-	return {"winner": winner, "type": type, "seconds": clock, "fates": fates, "best": best}
+	return {"winner": winner, "type": type, "seconds": clock, "fates": fates, "best": best, "chiefs": chiefs}
 
 
 # --- Nations that run themselves -----------------------------------------------------------

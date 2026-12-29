@@ -8,6 +8,8 @@ const PAGES: PackedStringArray = ["Units", "Ideas", "Finds"]
 const NAMES: PackedStringArray = ["First army", "Second army", "Third army", "Fourth army", "Fifth army", "Sixth army"]
 const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a", "spy": "#5d5872"}
 const WIDE := 262.0
+## The height of an army in the book, with the line of its commander.
+const ROW := 98.0
 
 var armies: WGArmies
 var campaign: WGCampaign
@@ -15,7 +17,8 @@ var player := 0
 var page := 0
 var art: WGUnitArt
 ## What was drawn where: { box, what }. what holds "page", "unit", "idea", "army", "item", "novice" (the card of a
-## spy), "spy" (its slot), or "army" and "card".
+## spy), "spy" (its slot), "army" and "card", or
+## "army" and "chief" (the line of its commander).
 var spots: Array[Dictionary] = []
 var _box := Rect2()
 
@@ -70,14 +73,14 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	if has_spies():
 		units.append(spy_kind())
 	var rows := ceili(units.size() / 4.0)
-	var high := mine.size() * 82.0 + (62.0 if has_spies() else 0.0) + 34.0 + maxf(rows * 88.0, armies.ideas.size() * 33.0) + 8.0
+	var high := mine.size() * ROW + (62.0 if has_spies() else 0.0) + 34.0 + maxf(rows * 88.0, armies.ideas.size() * 33.0) + 8.0
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
 	var y := _box.position.y + 4.0 * k
 	for i in mine.size():
 		_paint_army(hud, mine[i], NAMES[mini(i, NAMES.size() - 1)], Vector2(_box.position.x + 8.0 * k, y), k, over, held)
-		y += 82.0 * k
+		y += ROW * k
 	if has_spies():
 		_paint_spy(hud, Rect2(_box.position.x + 8.0 * k, y, (WIDE - 16.0) * k, 58.0 * k), k, over, held)
 		y += 62.0 * k
@@ -101,7 +104,7 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 
 func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: float, over: Dictionary, held: Dictionary) -> void:
 	var color: Color = hud.view.towns.colors[player % hud.view.towns.colors.size()]
-	var row := Rect2(at, Vector2((WIDE - 16.0) * k, 78.0 * k))
+	var row := Rect2(at, Vector2((WIDE - 16.0) * k, (ROW - 4.0) * k))
 	var here: bool = over.get("army", -1) == a.id and not over.has("card")
 	if here and (held.has("unit") or held.has("card")):
 		hud.draw_rect(row.grow(2.0 * k), Color(WGStone.AMBER, 0.28))
@@ -112,13 +115,14 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 		_flag(hud, at + Vector2(6.0 * k, 20.0 * k - lift), k, color)
 	hud._line(at + Vector2(32.0 * k, 16.0 * k), title, int(18 * k))
 	hud._line(at + Vector2(0, 16.0 * k), state(armies, player, a), int(16 * k), WGStone.MUTED, row.size.x - 4.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
+	_paint_chief(hud, a, at + Vector2(32.0, 18.0) * k, k, over)
 	var most := armies.slots(player)
 	var each := minf(48.0, (WIDE - 18.0) / most)
 	var x := 0.0
 	for c: Dictionary in a.cards:
 		var kind: Dictionary = armies.kinds[c.kind]
 		var n := int(kind.slots)
-		var box := Rect2(at + Vector2(x, 22.0) * k + Vector2(0, 0), Vector2(each * n - 4.0, 54.0) * k)
+		var box := Rect2(at + Vector2(x, 38.0) * k, Vector2(each * n - 4.0, 54.0) * k)
 		x += each * n
 		if held.get("card", -1) == c.id:
 			_empty(hud, box, k)
@@ -130,8 +134,29 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 			_star(hud, box.position + Vector2(box.size.x - 8, 7), 8.0)
 		spots.append({"box": box, "what": {"army": a.id, "card": c.id}})
 	while x < most * each - 1.0:
-		_empty(hud, Rect2(at + Vector2(x, 22.0) * k, Vector2(each - 4.0, 54.0) * k), k)
+		_empty(hud, Rect2(at + Vector2(x, 38.0) * k, Vector2(each - 4.0, 54.0) * k), k)
 		x += each
+
+
+## Who leads an army, and how loyal it is.
+func _paint_chief(hud: WGTownHud, a: Dictionary, at: Vector2, k: float, over: Dictionary) -> void:
+	if not armies.guild.exists():
+		return
+	var line := Rect2(at, Vector2((WIDE - 48.0) * k, 17.0 * k))
+	var lit: bool = over.has("chief") and over.army == a.id
+	spots.append({"box": line, "what": {"army": a.id, "chief": true}})
+	if a.chief.is_empty():
+		hud._line(at + Vector2(0, 13.0 * k), "No commander", int(16 * k), WGStone.AMBER if lit else WGStone.BAD)
+		return
+	hud._line(at + Vector2(0, 13.0 * k), a.chief.name, int(16 * k), Color.WHITE if lit else WGStone.AMBER, line.size.x - 66.0 * k)
+	if not a.cards.is_empty():
+		loyalty_bar(hud, Rect2(line.end.x - 58.0 * k, at.y + 5.0 * k, 56.0 * k, 7.0 * k), armies.guild.loyalty(a))
+
+
+## A bar that fills up as an army grows loyal.
+static func loyalty_bar(canvas: CanvasItem, box: Rect2, much: float) -> void:
+	WGStone.hole(canvas, box.grow(1))
+	canvas.draw_rect(Rect2(box.position, Vector2(box.size.x * much, box.size.y)), Color("#d9607a"))
 
 
 ## What a spy is up to.
@@ -344,6 +369,8 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 			c = face(kind)
 			c.label = "In training" if one.done < 1.0 else "%d of %d fit" % [maxi(roundi(one.left * kind.folk), 1), int(kind.folk)]
 			c.corner = "%d won, %d beaten" % [one.won, one.kills]
+			if one.has("who"):
+				c.text = "Led by %s." % one.who.name
 			if one.get("item", "") != "" and campaign:
 				c.text = "They carry %s." % campaign.items[one.item].name
 				c.rule = campaign.items[one.item].rule

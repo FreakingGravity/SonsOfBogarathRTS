@@ -4,7 +4,9 @@ extends Control
 
 const PLAYER_COLORS: Array[Color] = [Color("#e0483b"), Color("#3f7fe0"), Color("#f0c02f"),
 	Color("#9a55d8"), Color("#f08a2f"), Color("#32c7c0"), Color("#e873b5"), Color("#ffffff"),
-	Color("#8a5a2b"), Color("#9be04a"), Color("#2f3f8f"), Color("#7a7a7a")]
+	Color("#8a5a2b"), Color("#9be04a"), Color("#2f3f8f"), Color("#7a7a7a"),
+	# For nations that split off.
+	Color("#c98fd6"), Color("#5d8a3c"), Color("#c2552d")]
 const SEA_RING := Color("#5fe0ff")
 const INK := Color("#151715")
 const TEXT := Color("#d8dcd0")
@@ -69,6 +71,7 @@ var _show_town: Button
 ## The campaign of WGCampaign, its chart, and the world cards it still has to show: [card, caption].
 var _campaign: WGCampaign
 var _voyage_hud: WGVoyageHud
+var _guild_hud: WGGuildHud
 var _shows: Array[Array] = []
 var _showing := false
 var _sails := false
@@ -277,6 +280,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
 	_campaign.ended.connect(_on_island_over)
 	_shows.clear()
+	_guild_hud.close()
 	_town_hud.open(_towns, _armies, _campaign)
 	_town_tools.open(_towns, _armies, _campaign)
 	_voyage_hud.arrive(_campaign, _space.towns.colors)
@@ -1154,12 +1158,21 @@ func _build_ui() -> void:
 	_voyage_hud = WGVoyageHud.new()
 	add_child(_voyage_hud)
 	_voyage_hud.sail.connect(_on_sail)
+	_guild_hud = WGGuildHud.new()
+	add_child(_guild_hud)
+	_guild_hud.changed.connect(func():
+		_space.towns.dirty = true
+		_space.wake()
+		if not _guild_hud.visible and _space.is_visible_in_tree():
+			_space.overlay.grab_focus())
+	_guild_hud.look_at.connect(func(cell: Vector2): _space.look_at_cell(cell, 900.0))
+	_town_hud.guild_wanted.connect(func(id: int): _town_hud._let_go(); _guild_hud.open(_armies, _town_hud.player, _space.towns.colors, id))
 	_town_hud.chart_wanted.connect(func(): _voyage_hud.open(_town_hud.player))
 	_visitor_tools.setup(_space, _dragon_hud, _creature_tools)
 	_visitor_tools.look_at.connect(_look_at)
 	_visitor_tools.show_layer = _show_layer
 	_visitor_tools.paid.connect(func(): _bogarite_tools.refresh())
-	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _voyage_hud.visible or _showing or not _shows.is_empty() or not _battles.is_empty() or _space.directed or get_tree().paused
+	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _voyage_hud.visible or _guild_hud.visible or _showing or not _shows.is_empty() or not _battles.is_empty() or _space.directed or get_tree().paused
 	_town_tools.busy = _visitor_tools.busy
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)
