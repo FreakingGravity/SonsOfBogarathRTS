@@ -1,0 +1,88 @@
+{
+	"battle": {
+		"sight": 250,
+		"arm": 12,
+		"muster_room": 120,
+		"card_seconds": 22,
+		"card_rest": 7,
+		"hand": 3,
+		"most_cards": 5,
+		"order_note": "Better communication means more kinds of orders, heard further away, sooner, and for longer.",
+		"talk": [
+			{"id": "shout", "name": "Shouting", "text": "Loud, close, and often misheard.", "orders": ["go", "hit"], "reach": 170, "wait": 1.6, "keep": 14, "misheard": 0.2, "shared": false},
+			{"id": "drums", "name": "Talking drums", "text": "Heard from the chief and from every drum.", "orders": ["go", "hit", "guard", "back"], "reach": 280, "wait": 0.8, "keep": 45, "misheard": 0.0, "shared": true},
+			{"id": "hive", "name": "Hive mind", "text": "One thought, many noses. If the chief falls, everybody feels it.", "orders": ["go", "hit", "guard", "back", "steer"], "reach": 9999, "wait": 0.0, "keep": 9999, "misheard": 0.0, "shared": true, "shock": 6}
+		],
+		"types": {
+			"kingdom": {"name": "Kingdom battle", "goal": "Drive every gang of the other side off the field.", "seconds": 300},
+			"town": {"name": "Town battle", "goal": "Attackers have to hold the hearth for 20 seconds. Defenders have to stop them.", "seconds": 240, "hold": 20, "heart": 75, "mobs": 2},
+			"bogarite": {"name": "Bogarite battle", "goal": "King of the hill. Hold the crystal for 60 seconds in all.", "seconds": 300, "hold": 60, "heart": 70, "mound": 13},
+			"ambush": {"name": "Ambush", "goal": "Raiders have to stop the sledges. Everybody else has to get them across.", "seconds": 200, "sledges": 2}
+		}
+	},
+	"gangs": [
+		{"id": "clubs", "name": "Clubbers", "act": "line", "text": "Walk up. Hit. Repeat.", "rule": "Go for the nearest foe and stay together. Good at everything, best at nothing.",
+			"slots": 1, "cost": {"wood": 10, "stone": 10}, "seconds": 14, "folk": 9, "health": 5, "pace": 30, "hit": 0.6, "hurt": 1, "every": 1.0, "steady": 1.0},
+		{"id": "slings", "name": "Slingers", "act": "skirmish", "text": "Brave, from over there.", "rule": "Throw stones from far off and back away when somebody comes. They stop to pick up stones.",
+			"slots": 1, "cost": {"wood": 5, "stone": 20}, "seconds": 16, "folk": 8, "health": 3, "pace": 33, "hit": 0.3, "hurt": 1, "every": 1.2, "steady": 0.8, "range": 135, "keep": 62, "throw": 0.5, "throw_every": 2.0, "stones": 10, "pick_up": 7},
+		{"id": "shields", "name": "Shellbacks", "act": "wall", "text": "The turtle was finished with it.", "rule": "Stand in front of slingers, drums and whatever has to be held. Stones bounce off. They never chase.",
+			"slots": 1, "cost": {"wood": 25, "stone": 15}, "seconds": 20, "folk": 7, "health": 7, "pace": 21, "hit": 0.5, "hurt": 1, "every": 1.2, "steady": 1.7, "block": 0.75, "parry": 0.35},
+		{"id": "sneaks", "name": "Sneaks", "act": "sneak", "text": "You did not see him. He would like to keep it that way.", "rule": "Hide in the woods, jump on slingers and drums from behind, and vanish again. The first blow counts three times.",
+			"slots": 1, "cost": {"food": 20, "wood": 15}, "seconds": 20, "folk": 6, "health": 3, "pace": 41, "hit": 0.7, "hurt": 1, "every": 0.9, "steady": 0.8, "first": 3, "strike_seconds": 7, "hides": true},
+		{"id": "ragers", "name": "Ragers", "act": "rage", "text": "He was told there would be soup. There was no soup.", "rule": "Run at the nearest foe and never flee. Every loss makes them angrier. After a while they are out of breath, and they rarely listen.",
+			"slots": 1, "cost": {"food": 30, "stone": 5}, "seconds": 16, "folk": 7, "health": 5, "pace": 43, "hit": 0.68, "hurt": 1.25, "every": 0.85, "steady": 99, "deaf": 0.6, "rage_seconds": 16, "gasp_seconds": 9},
+		{"id": "drums", "name": "Drummers", "act": "drum", "text": "It is not music. It is instructions.", "rule": "Follow the biggest gang. Everybody near them is faster and braver, and your orders are heard around them.",
+			"slots": 1, "cost": {"food": 10, "wood": 30}, "seconds": 18, "folk": 4, "health": 4, "pace": 32, "hit": 0.25, "hurt": 1, "every": 1.4, "steady": 1.0, "lift": 100},
+		{"id": "tuskers", "name": "Rusthides", "act": "trample", "text": "They do not take sides. They take straight lines.", "rule": "Two beasts that charge straight through a gang, turn around and do it again. Badly hurt, they run wild and trample anybody.",
+			"slots": 2, "cost": {"food": 90, "wood": 30}, "seconds": 35, "animal": {"land": "rusthide", "sea": "anvilhead"}, "larger": 5.2,
+			"folk": 2, "health": 20, "pace": 46, "hit": 0.6, "hurt": 1.5, "every": 1.5, "steady": 99, "trample": 0.8, "run": 130, "wild_below": 0.3},
+		{"id": "mob", "name": "Angry Neighbours", "act": "mob", "text": "They were having lunch.", "rule": "Stay near home, come running together, and run away together.", "taught": false,
+			"folk": 7, "health": 2, "pace": 28, "hit": 0.4, "hurt": 1, "every": 1.1, "steady": 0.7},
+		{"id": "sledges", "name": "Sledges", "act": "haul", "text": "Heavy. Also slow. Also theirs.", "rule": "Pull for the far side and hope.", "taught": false,
+			"folk": 4, "health": 4, "pace": 18, "hit": 0.2, "hurt": 1, "every": 1.4, "steady": 2.5},
+		{"id": "chief", "name": "Chief", "act": "chief", "text": "Has the hat. Therefore has the plan.", "rule": "Stays behind the others. Orders come from here, and gangs near the chief are braver.", "taught": false,
+			"folk": 1, "health": 16, "pace": 33, "hit": 0.75, "hurt": 1.5, "every": 0.9, "steady": 99}
+	],
+	"battle_plans": [
+		{"id": "stone_rain", "name": "Stone Rain", "gangs": ["slings", "shields", "slings", "drums", "shields"]},
+		{"id": "stampede", "name": "Stampede", "gangs": ["ragers", "tuskers", "ragers", "clubs"]},
+		{"id": "quiet_ones", "name": "The Quiet Ones", "gangs": ["sneaks", "clubs", "sneaks", "slings", "shields"]},
+		{"id": "honest_work", "name": "Honest Work", "gangs": ["clubs", "slings", "shields", "drums", "clubs"]},
+		{"id": "slow_wall", "name": "The Slow Wall", "gangs": ["shields", "drums", "clubs", "slings", "shields"]}
+	],
+	"battle_cards": [
+		{"id": "courage_soup", "name": "Courage Soup", "text": "Nobody asks what is in it. Everybody feels it.", "rule": "Your gangs here are brave again and heal a little.", "on": "own", "radius": 90, "effects": [{"do": "nerve", "by": 1.0}, {"do": "heal", "by": 1.5}]},
+		{"id": "big_noise", "name": "Big Noise", "text": "It was only a pot. They do not know that.", "rule": "Foes here lose heart.", "on": "foe", "radius": 80, "effects": [{"do": "nerve", "by": -0.45}]},
+		{"id": "wrong_words", "name": "Wrong Words", "text": "He said left. Or lunch.", "rule": "Foes here forget their orders and mill about for 6 seconds.", "on": "foe", "radius": 85, "effects": [{"do": "forget", "seconds": 6}]},
+		{"id": "second_wind", "name": "Second Wind", "text": "The first one was used up.", "rule": "Your gangs here run faster for 12 seconds. No gasping, full stone bags.", "on": "own", "radius": 100, "effects": [{"do": "haste", "by": 1.35, "seconds": 12}, {"do": "refill"}]},
+		{"id": "cooking_smoke", "name": "Cooking Smoke", "text": "Dinner is burnt. For the war.", "rule": "Nobody can be aimed at in here for 18 seconds.", "on": "all", "radius": 80, "effects": [{"do": "hide", "seconds": 18}]},
+		{"id": "angry_goose", "name": "Angry Goose", "text": "It belongs to no side. It chose yours.", "rule": "Bites and scares foes here for 8 seconds.", "on": "foe", "radius": 55, "effects": [{"do": "hurt", "by": 0.12, "seconds": 8}, {"do": "nerve", "by": -0.05, "seconds": 8}]},
+		{"id": "bee_tree", "name": "Bee Tree", "text": "They were asleep. You woke them. Well done.", "rule": "Stings everybody here for 9 seconds.", "place": ["woods"], "on": "all", "radius": 65, "effects": [{"do": "hurt", "by": 0.22, "seconds": 9}, {"do": "slow", "by": 0.8, "seconds": 9}]},
+		{"id": "leaf_coats", "name": "Leaf Coats", "text": "He is a bush. Leave him alone.", "rule": "Your gangs here can't be seen for 14 seconds.", "place": ["woods"], "on": "own", "radius": 85, "effects": [{"do": "hide", "seconds": 14}]},
+		{"id": "deep_mud", "name": "Deep Mud", "text": "It was a path this morning.", "rule": "Everybody here wades at half speed for 25 seconds.", "place": ["wet", "water"], "on": "all", "radius": 95, "effects": [{"do": "slow", "by": 0.5, "seconds": 25}]},
+		{"id": "loose_rocks", "name": "Loose Rocks", "text": "They were waiting for this. The rocks, I mean.", "rule": "Hits everybody here hard, once.", "place": ["high"], "on": "all", "radius": 50, "effects": [{"do": "hurt", "by": 2.2}, {"do": "nerve", "by": -0.15}]},
+		{"id": "cold_snap", "name": "Cold Snap", "text": "Their fingers said no.", "rule": "Foes here are slow for 14 seconds.", "place": ["cold"], "on": "foe", "radius": 90, "effects": [{"do": "slow", "by": 0.6, "seconds": 14}]},
+		{"id": "sand_in_eyes", "name": "Sand in the Eyes", "text": "Somebody shook out a rug. A large rug.", "rule": "Foes here can't throw for 14 seconds.", "place": ["hot"], "on": "foe", "radius": 110, "effects": [{"do": "blind", "seconds": 14}]},
+		{"id": "ink_cloud", "name": "Ink Cloud", "text": "An octopus was startled on purpose.", "rule": "Nobody can be aimed at in here for 20 seconds.", "place": ["sea"], "on": "all", "radius": 100, "effects": [{"do": "hide", "seconds": 20}]},
+		{"id": "hot_porridge", "name": "Hot Porridge", "text": "Out of every window. We have one window.", "rule": "Burns and slows foes here for 6 seconds.", "place": ["town"], "on": "foe", "radius": 55, "effects": [{"do": "hurt", "by": 0.2, "seconds": 6}, {"do": "slow", "by": 0.7, "seconds": 6}]},
+		{"id": "sticky_hands", "name": "Sticky Hands", "text": "It hums. He licked it. Do not lick it.", "rule": "Your gangs here are brave again and run faster for 10 seconds.", "types": ["bogarite"], "on": "own", "radius": 80, "effects": [{"do": "nerve", "by": 1.0}, {"do": "haste", "by": 1.25, "seconds": 10}]},
+		{"id": "greased_runners", "name": "Greased Runners", "text": "Lard. All of it.", "rule": "Your gangs here run faster for 9 seconds.", "types": ["ambush"], "on": "own", "radius": 110, "effects": [{"do": "haste", "by": 1.5, "seconds": 9}]}
+	],
+	"battle_lines": {
+		"go": ["Over there? Fine.", "That is further than it looks.", "Walking. Again."],
+		"hit": ["That one? The big one?", "I never liked his hat."],
+		"guard": ["I will stand next to him. Quietly."],
+		"back": ["Finally, a good idea.", "I was already leaving."],
+		"free": ["I will think of something.", "No orders. Best kind."],
+		"misheard": ["He said over here. I think.", "What? Yes. No. What?"],
+		"deaf": ["NO.", "SOUP."],
+		"flee": ["I have a thing at home.", "Everybody else is running too."],
+		"rally": ["Fine. One more time."],
+		"pounce": ["Boo.", "Hello from behind."],
+		"gasp": ["Moment. Breathing.", "Hhhh."],
+		"stones": ["Out of stones. Who has stones?"],
+		"chief": ["The hat is down!"],
+		"win": ["Is it over? Did we do that?"],
+		"lose": ["We will say it was raining."]
+	}
+}
