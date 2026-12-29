@@ -2593,7 +2593,8 @@ func battle_screen() -> void:
 		await process_frame
 	ok(b.battle.stage == "over" and not b._report.is_empty() and mine.busy < 0, "the end is reported and settled")
 	ok(t.clock == stopped, "the map waits for a battle")
-	await create_timer(0.6).timeout
+	# The report ignores clicks for its first second.
+	await create_timer(1.3).timeout
 	press.call(o, Vector2(400, 400), true)
 	press.call(o, Vector2(400, 400), false)
 	for i in 5:
