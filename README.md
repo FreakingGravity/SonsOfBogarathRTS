@@ -63,10 +63,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	itself to move the view, as always. Goods count once they reach the hearth, and what lies at a camp has to be
 	hauled there along its supply line. Beds and food bring more goblins, and finished buildings push the border
 	out. The other nations run their own towns.
-	Drop a goblin on a Clubbing Ground to make it a fighter. Drop a fighter on a Storage Camp to guard its supply
-	line, on your own land to stand guard, or on another nation's land to raid it. Hold it against the edge of the
-	view to go there, or zoom out first. Raiders take the load of a hauler, and it counts once they are home with it.
-	A red mark shows where you are being raided. Click it to go there. A beaten fighter limps home and rests. The row on top is for testing: which nation you play, speed and
+	Goblins of the town never fight. That is what armies are for. A red mark shows where something of yours is in
+	trouble. Click it to go there. Once a town has more than eight goblins it grows into a **city**: houses, streets, fields and a
+	wall, laid out by the habits of your nation's creature and built in the way of the age. They are only looks and
+	cost nothing. The row on top is for testing: which nation you play, speed and
 	pause. Time only passes for towns while **Town** is on.
 13. **Armies** are cards in the book at the right side of the town view. Drag a unit card onto one of your three
 	armies to train it. That takes a Clubbing Ground, goods and one goblin. An army has three slots, and large units
@@ -74,6 +74,11 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	Camp to ambush its sledges, onto a crystal to hold it, onto another army to fight it, or onto your own hearth to
 	come home. The second page of the book holds ideas. They take a **Thinking Rock** and give more slots, a
 	fourth army, and better ways to give orders.
+	Under the armies is the slot of your **spy**. Drop its card there, then drag the spy onto somebody's town to
+	steal one rare item, or a sack of goods if they have nothing rare. Drop it anywhere else to watch from there, and
+	point at the slot to read what it sees. Nobody else can see it, but true sight, noses, webs, creaking floors,
+	tracks in the snow, beasts and other spies can give it away. The eye over it is open while somebody has noticed
+	it. Then it can't take anything, and an army can catch it. Drop an army on a spy you have noticed.
 14. **Battles** open on a field cut from the place where the armies meet. Set your gangs down and blow the horn.
 	They fight by themselves. Pick one up, on the field or from the list on the left, and drop it where it should go or
 	on whom it should hit. Shouting only carries as far as the ring around your chief. **Talking Drums** and
@@ -225,16 +230,20 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 walking speed, what a villager eats, and the `plan` that nations follow when they run themselves.
 `town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
-be hauled on) and `train` (makes fighters) say what it does. `fight` under `town` has the price of a club, health,
-how often a strike hits, how far fighters see, and when the others begin to raid. A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
+be hauled on) and `train` (armies and spies train there) say what it does. A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
 hut. `town_lines` is what goblins say.
+
+`tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
+one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
+nation notices spies with: `eyes`, `nose`, `web` or `steps`.
 
 ## Change battles and armies
 
 `tables/80_battles.json` has all of it. `gangs` are the unit cards: `slots`, price, people, health, pace in metres
 a second, `hit` (how often a blow lands), `every` (seconds between blows), `steady` (courage) and `act`, one of ten
 ways to behave. `battle_cards` are the deck of effects. `place` or `types` limit a card to some places or battles.
-`battle` holds the four types, the three ways to give orders and the `speed` on the screen, `army` the number of armies and slots and what
+`battle` holds the four types, the three ways to give orders and the `speed` on the screen, `spy` the price of a spy, how long it takes to
+steal and from how far it is noticed, `army` the number of armies and slots and what
 winning brings, `ideas` what a Thinking Rock can find out, and `battle_plans` the armies that other nations like.
 Pictures are `cards/<id>.png`, 232 by 144 pixels.
 
@@ -420,10 +429,8 @@ func _process(delta):
 
 Orders are the only thing that changes a town, and time moves in fixed steps without chance. The same orders at
 the same time give the same towns on every computer. `towns.owner_at(cell)` says whose land it is,
-`towns.supply_lines(player)` gives the way from every camp to the hearth, and `towns.intercept(raider, player, id)`
-takes the load of a villager on the way at once, for your own kinds of raids. Fighters do it by themselves:
-`towns.assign(0, id, {"raid": 2})` sends one to nation 3. `towns.clash` tells when raiders are seen, take a load or
-are beaten, and where, which is the place to start a battle.
+`towns.supply_lines(player)` gives the way from every camp to the hearth. Only armies can rob them, see below.
+`towns.clash` tells when a foreign army is on somebody's land, and where.
 
 ### Armies and battles
 
@@ -454,6 +461,10 @@ campaign.pass_time(delta)                        # Instead of armies.pass_time()
 
 `WGBattle` needs no screen. The same orders at the same time give the same battle on every computer. `result()` also
 says which gang did best.
+
+Spies are in `armies.spies`: `spies.train(0)`, then `spies.order(0, {"steal": 2})` or `spies.order(0, {"cell": spot})`.
+`spies.seen_by(2, 0)` says whether nation 3 has noticed the spy of nation 1, and `spies.told` tells about everything
+that happens. `armies.order(2, army_id, {"spy": 0})` goes after one that was noticed.
 
 ## Test
 

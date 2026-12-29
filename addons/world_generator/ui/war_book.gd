@@ -32,7 +32,7 @@ func find(at: Vector2) -> Dictionary:
 static func face(kind: Dictionary) -> Dictionary:
 	var n := int(kind.get("slots", 0))
 	return {"name": kind.name, "text": kind.text, "rule": kind.rule, "color": COLORS.get(kind.act, "#8f978a"),
-		"label": "%d %s" % [int(kind.folk), "beasts" if kind.has("animal") else "goblins"], "corner": "" if n == 0 else ("1 slot" if n == 1 else "%d slots" % n)}
+		"label": "One goblin" if kind.folk == 1 else "%d %s" % [int(kind.folk), "beasts" if kind.has("animal") else "goblins"], "corner": "Own slot" if kind.id == "spy" else "" if n == 0 else ("1 slot" if n == 1 else "%d slots" % n)}
 
 
 static func state(armies_of: WGArmies, who: int, a: Dictionary) -> String:

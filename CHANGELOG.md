@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Towns grow into cities** with houses, streets, fields and walls. Seven layouts follow the habits of your nation's
+  creature: ring, farmstead, tower, spiral, canal, web and burrow towns. They look different in each of the five ages.
+- **Only armies fight now.** Single goblins with clubs, their raids and patrols are gone. Fighters in older saves go
+  back to work. The Clubbing Ground trains the gangs of your armies.
+- **Spies.** Every nation has one slot for a spy beside its armies. It is unseen, steals one rare item or watches
+  a town. True sight, smell, webs, creaking floors, tracks in the snow, beasts and other spies give it away, and an
+  army can catch it. The others send theirs too. The new idea **The Third Eye** gives your town true sight.
 - **The war map.** Zoom far out and ink soaks through the world until it is an old map on a table: hatched mountains,
   little woods, wavy sea lines, ships, a compass, a list of signs and a scroll with the name of the island. Every
   world gets its own names, always the same ones for the same seed. Towns, armies with their marching lines,

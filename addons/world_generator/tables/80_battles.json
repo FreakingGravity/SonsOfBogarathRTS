@@ -39,7 +39,7 @@
 	"spy": {
 		"name": "Spy",
 		"text": "He is not here. If he were, he would like his hat back.",
-		"rule": "Fights nobody. Nobody else can see it. Sneaks into a town and takes one thing, or stands somewhere and watches. Sharp eyes, noses, webs, snow, beasts and other spies give it away.",
+		"rule": "Unseen. Steals one thing from a town, or watches it. True sight, noses, webs and snow give it away. Never fights.",
 		"cost": {"food": 40, "wood": 10},
 		"seconds": 25,
 		"pace": 1.45,
