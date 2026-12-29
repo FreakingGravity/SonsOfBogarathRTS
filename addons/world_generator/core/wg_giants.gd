@@ -99,26 +99,44 @@ func whereabouts(v: Dictionary, time := clock) -> Dictionary:
 	var way: float = maxf(t - RISE, 0.0) * v.speed
 	var pace := 1.0 if t > RISE else 0.0
 	# Every stop holds it for some seconds, and it slows down and speeds up around them.
+	var from := 0.0
+	var to: float = v.along[-1]
+	var turned := -1.0
 	for s in v.stops:
 		if way <= s[0]:
+			to = s[0]
 			pace = minf(pace, clampf((s[0] - way) / v.speed / 2.0, 0.0, 1.0))
 			break
 		var over: float = way - s[0]
 		if over < s[1] * v.speed:
 			way = s[0]
 			pace = 0.0
+			turned = over / (s[1] * v.speed)
 			break
+		from = s[0]
 		way -= s[1] * v.speed
 	var long: float = v.along[-1]
 	way = clampf(way, 0.0, long)
 	if way >= long:
 		pace = 0.0
 	var at := _on_path(v, way)
-	var step := 0.8
-	var ahead := _on_path(v, minf(way + step, long)) - _on_path(v, maxf(way - step, 0.0))
+	# Something this long turns slowly.
+	var step := maxf(float(kinds[v.giant].size) * (2.2 if kinds[v.giant].home == "air" else 0.9) / _world.cell_meters(), 0.8)
+	var yaw := 0.0
+	if turned < 0.0:
+		yaw = _heading(v, maxf(way - step, from), minf(way + step, to))
+	else:
+		# It looks round while it rests, and leaves the way it goes next.
+		yaw = lerp_angle(_heading(v, way - step, way), _heading(v, way, way + step), smoothstep(0.25, 0.95, turned))
 	var sunk := maxf(1.0 - t / RISE, 1.0 - (v.ends - v.begun - t) / RISE)
-	return {"at": at, "yaw": atan2(-ahead.x, -ahead.y), "gone": way, "pace": pace, "sunk": clampf(sunk, 0.0, 1.0),
+	return {"at": at, "yaw": yaw, "gone": way, "pace": pace, "sunk": clampf(sunk, 0.0, 1.0),
 		"high": 190.0 if kinds[v.giant].home == "air" else 0.0}
+
+
+func _heading(v: Dictionary, from: float, to: float) -> float:
+	var long: float = v.along[-1]
+	var ahead := _on_path(v, clampf(maxf(to, from + 0.2), 0.2, long)) - _on_path(v, clampf(minf(from, long - 0.2), 0.0, long))
+	return atan2(-ahead.x, -ahead.y)
 
 
 func _on_path(v: Dictionary, way: float) -> Vector2:
@@ -149,12 +167,12 @@ func _plan(id: String) -> Dictionary:
 				break
 			var next := Vector2i(1 + WGHash.unit(_seed, 9006, salt, i) * (COARSE - 2), 1 + WGHash.unit(_seed, 9007, salt, i) * (COARSE - 2))
 			var far := Vector2(next - points[-1]).length()
-			if far > COARSE * 0.12 and far < COARSE * 0.45 and _good(map, next, home) and not _path(map, points[-1], next).is_empty():
+			if far > COARSE * 0.12 and far < COARSE * 0.45 and _good(map, next, home) and _bends(points, next, home) and not _path(map, points[-1], next).is_empty():
 				points.append(next)
 		if points.size() < 3:
 			continue
 		# Out by the nearest door of the same kind, but not the one it came from if there is another.
-		var out := doors.filter(func(d): return d != from and not _path(map, points[-1], d).is_empty())
+		var out := doors.filter(func(d): return d != from and _bends(points, d, home) and not _path(map, points[-1], d).is_empty())
 		out.sort_custom(func(a, b): return Vector2(a - points[-1]).length() < Vector2(b - points[-1]).length())
 		points.append(out[0] if not out.is_empty() else from)
 		return _visit(id, via, map, points, salt)
@@ -183,6 +201,13 @@ func _visit(id: String, via: String, map: AStarGrid2D, points: Array, salt: int)
 		if (i + 1) in rests:
 			marks.append(path.size())
 	path.append((raw[-1] + Vector2(0.5, 0.5)) * scaled)
+	if kinds[id].home == "air":
+		for pass_by in 40:
+			var last := path[0]
+			for i in range(1, path.size() - 1):
+				var here := path[i]
+				path[i] = (last + here * 2.0 + path[i + 1]) * 0.25
+				last = here
 	var along := PackedFloat32Array([0.0])
 	for i in range(1, path.size()):
 		along.append(along[-1] + maxf(path[i].distance_to(path[i - 1]), 0.001))
@@ -208,6 +233,11 @@ func _path(map: AStarGrid2D, from: Vector2i, to: Vector2i) -> PackedVector2Array
 
 func _cell(p: Vector2i) -> Vector2i:
 	return Vector2i((Vector2(p) + Vector2(0.5, 0.5)) * _world.size / COARSE)
+
+
+## Flyers don't turn on the spot, so their next goal has to lie more or less ahead.
+func _bends(points: Array, next: Vector2i, home: String) -> bool:
+	return home != "air" or points.size() < 2 or absf(Vector2(points[-1] - points[-2]).angle_to(Vector2(next - points[-1]))) < 1.7
 
 
 func _good(map: AStarGrid2D, p: Vector2i, home: String) -> bool:
@@ -251,6 +281,11 @@ func _map(home: String) -> AStarGrid2D:
 			var weight := 1.0
 			if home == "sea":
 				map.set_point_solid(p, deep < 25.0)
+				# Not too close along the shore.
+				for way: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					var there := _world.index((cell + way * _world.size / COARSE).clampi(0, _world.size - 1))
+					if _world.water[there] != WGWorld.Water.OCEAN:
+						weight = 3.0
 			elif home == "land":
 				# They wade and swim, but would rather not.
 				weight = 3.0 if deep > 20.0 else (1.5 if deep > 0.0 else 1.0 + clampf(_world.height[i] / 500.0, 0.0, 2.0))

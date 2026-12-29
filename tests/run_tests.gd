@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -877,6 +877,7 @@ func car() -> void:
 	view.size = Vector2(640, 360)
 	root.add_child(view)
 	await process_frame
+	var slid := 0
 	for layer in [-1, 0]:
 		var r := WGRelief.build(w, layer)
 		view.show_relief(r)
@@ -892,6 +893,26 @@ func car() -> void:
 		ok(c.trail.marks() > 40 and c.trail.busy(), "layer %d: it leaves rubber and smoke (%d marks)" % [layer, c.trail.marks()])
 		run.call(0.05, 1.0, 0.0, false, false)
 		ok(c.speed > 35.0 and not c.burning, "layer %d: letting go of the brake launches the car (%.0f)" % [layer, c.speed])
+		# Drifting to both sides: the car points into the bend while it still goes on, and grips again after.
+		for i in 12:
+			var way := 1.0 if i % 2 else -1.0
+			c.yaw = i * 0.52
+			c.speed = 60.0
+			c._steer = 0.0
+			run.call(0.6, 1.0, way, false, true)
+			var out := c.slide
+			var fast := c.speed
+			var rubber := c.trail.marks()
+			if c.drifting:
+				run.call(0.3, 1.0, way, false, true)
+				ok(out * way < 0.0, "layer %d: the tail goes out the right way (%.2f at %.0f)" % [layer, out, fast])
+				ok(c.trail.marks() >= rubber, "layer %d: a drift leaves rubber" % layer)
+				run.call(1.6, 1.0, 0.0, false, false)
+				ok(not c.drifting and absf(c.slide) < 0.01, "layer %d: the wheels grip again (%.3f)" % [layer, c.slide])
+				# Rough ground can cut a slide short.
+				slid += int(absf(out) > 0.4 and fast > 45.0)
+			c.speed = 0.0
+			c.park(Vector2(from.x, from.z), w)
 		# Every mode at random, changed now and then, also in the middle of things.
 		var sunk := 0
 		var broken := 0
@@ -979,6 +1000,7 @@ func car() -> void:
 		view._on_input(key)
 		ok(c.mode == WGCar.Mode.WHEELS, "layer %d: and in again" % layer)
 		view.stop_driving()
+	ok(slid >= 12, "it drifts on open ground (%d of 24 tries)" % slid)
 	ok(digest(w) == before, "driving never changes the world")
 	view.queue_free()
 	await process_frame
@@ -1363,11 +1385,18 @@ func creature_screen() -> void:
 		worst = maxf(worst, a.at.distance_to(b.at))
 		a = b
 	ok(worst < 1.0, "animals walk without jumps (%.2f m at most)" % worst)
+	# After leafing through the animals in practice, a nation still sees the bodies.
+	ui._creature_tools._practice.pressed.emit()
+	await process_frame
+	ui._creature_hud.press("more")
+	ui._creature_hud.press("leave")
+	await process_frame
 	# A whole choice through the screen.
 	ui._creature_tools._make.pressed.emit()
 	var hud: WGCreatureHud = ui._creature_hud
 	await process_frame
 	ok(hud.visible, "the creature screen opens")
+	ok(hud._choices().slice(hud._bodies_from, hud._bodies_from + 6).size() == 6, "it shows all six bodies")
 	hud.press("body", "many_legged")
 	for id in ui._creatures.nations[0].hand.duplicate():
 		if ui._creatures.refusal(0, id) == "":
@@ -1387,5 +1416,287 @@ func creature_screen() -> void:
 	while ui._thread.is_started():
 		await process_frame
 	ok(ui._creatures.nations == kept, "generating the same world again keeps the creatures")
+	ui.queue_free()
+	await process_frame
+
+
+func giants() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and tables.giants.size() >= 9, "the giants' tables are valid")
+	var bad := "\n".join(WGTables.load_from(["res://tests/broken_tables"]).errors)
+	for word in ["via must", "home must be one of", "Giant \"g1\": unknown body", "stay_stops"]:
+		ok(bad.contains(word), "a broken giant is reported (%s)" % word)
+	var shapes := WGCreatures.new(null, tables)
+	for s in [5, 77, 912]:
+		var w := build({"world_seed": s, "sea_player_count": 2})
+		var before := digest(w)
+		var g := WGGiants.new(w, tables)
+		for id: String in g.kinds:
+			if s == 5:
+				_check_model(WGCreatureMesh.arrays(shapes.make(id, []), 30), id)
+			var t := Time.get_ticks_msec()
+			var v := g.call_one(id)
+			t = Time.get_ticks_msec() - t
+			ok(not v.is_empty() and t < 400, "seed %d: %s finds a way (%d ms)" % [s, id, t])
+			if v.is_empty():
+				continue
+			ok(g.call_one(id) == v and g.visits.size() == 1, "there is only one %s" % id)
+			_check_visit(w, g, v)
+			g.visits.clear()
+		ok(digest(w) == before, "giants leave the world itself alone")
+	# By themselves, and the same for every player.
+	var w := build({"world_seed": 5})
+	var a := WGGiants.new(w, tables)
+	var b := WGGiants.new(w, tables)
+	var log_a: Array = []
+	var most := [0]
+	a.arrived.connect(func(v): log_a.append([v.giant, roundi(a.clock)]))
+	a.left.connect(func(v): log_a.append([v.giant, "left"]))
+	for i in 14400:
+		a.pass_time(0.5)
+		b.pass_time(0.5)
+		most[0] = maxi(most[0], a.visits.size())
+	ok(log_a.filter(func(l): return l[1] is String).size() > 5 and most[0] <= int(a.rules.most_at_once), "giants come and go for two hours, %d at most (%d times)" % [most[0], log_a.size()])
+	ok(str(a.to_dict()) == str(b.to_dict()), "the same giants come for everybody")
+	if a.visits.is_empty():
+		a.call_one()
+	var v: Dictionary = a.visits[0]
+	a.send_off(v)
+	a.pass_time(WGGiants.RISE + 0.1)
+	ok(not a.visits.has(v), "a giant can be sent away")
+	a.call_one()
+	w.giants = a.to_dict()
+	w.save("user://test_giants.bgw")
+	var back := WGWorld.load_file("user://test_giants.bgw")
+	DirAccess.remove_absolute("user://test_giants.bgw")
+	ok(str(WGGiants.from_dict(back.giants, back, tables).to_dict()) == str(a.to_dict()), "giants come back from a file")
+	ok(WGGiants.from_dict({}, w, tables).untouched(), "a world from before the giants opens")
+	a.come = false
+	a.visits.clear()
+	for i in 2000:
+		a.pass_time(1.0)
+	ok(a.visits.is_empty(), "they stay away when told to")
+	# A map without anything they need does no harm.
+	var dry := build({"world_seed": 5, "land_amount": 0.85, "entrance_count": 0, "underground_layers": 0})
+	var d := WGGiants.new(dry, tables)
+	for id in d.kinds:
+		d.call_one(id)
+	ok(true, "giants cope with a map without caves (%d of %d come)" % [d.visits.size(), d.kinds.size()])
+
+
+## Follows a visit from its first to its last second.
+func _check_visit(w: WGWorld, g: WGGiants, v: Dictionary) -> void:
+	var kind: Dictionary = g.kinds[v.giant]
+	var cell := w.cell_meters()
+	var first := g.whereabouts(v, v.begun)
+	var last := g.whereabouts(v, v.ends)
+	ok(first.sunk > 0.99 and last.sunk > 0.99 and first.at.distance_to(v.path[0]) < 0.1 and last.at.distance_to(v.path[-1]) < 0.5, "%s comes and leaves out of sight" % v.giant)
+	var old := first
+	var jump := 0.0
+	var spin := 0.0
+	var dry := 0
+	var near := INF
+	var steps := 0
+	var t: float = v.begun
+	while t < v.ends:
+		t += 0.5
+		var now := g.whereabouts(v, t)
+		jump = maxf(jump, now.at.distance_to(old.at) * cell)
+		spin = maxf(spin, absf(angle_difference(now.yaw, old.yaw)))
+		old = now
+		steps += 1
+		var i := w.index(Vector2i(now.at).clampi(0, w.size - 1))
+		if kind.home == "sea" and w.water[i] != WGWorld.Water.OCEAN:
+			dry += 1
+		if kind.home == "land":
+			for s in w.starts:
+				near = minf(near, Vector2(s.pos).distance_to(now.at) * cell)
+	ok(jump < kind.speed * 0.5 * 1.3 + 0.5, "%s moves without jumps (%.1f m in half a second)" % [v.giant, jump])
+	ok(spin < 0.7, "%s doesn't spin round (%.2f at most)" % [v.giant, spin])
+	ok(dry < steps * 0.04, "%s stays in the sea (%d of %d outside)" % [v.giant, dry, steps])
+	ok(near > 150.0, "%s keeps away from home bases (%.0f m)" % [v.giant, near])
+	var minutes: float = (v.ends - v.begun) / 60.0
+	ok(minutes > 1.0 and minutes < 40.0, "%s stays for a while (%.1f minutes)" % [v.giant, minutes])
+
+
+func dragon() -> void:
+	var tables := WGTables.load_default()
+	var bad := "\n".join(WGTables.load_from(["res://tests/broken_tables"]).errors)
+	for word in ["Dragon: lines", "Dragon: think_seconds"]:
+		ok(bad.contains(word), "a broken dragon is reported (%s)" % word)
+	for s in [5, 77]:
+		var w := build({"world_seed": s})
+		var far := INF
+		var at := WGDragon.new(w, tables, WGBogarite.new(w, tables)).lair
+		for start in w.starts:
+			far = minf(far, Vector2(start.pos).distance_to(at) * w.cell_meters())
+		ok(w.water[w.index(Vector2i(at))] == WGWorld.Water.NONE and far > 1200.0, "seed %d: the lair is on dry land, away from everybody (%.0f m)" % [s, far])
+	var w := build({"world_seed": 5})
+	var power := WGBogarite.new(w, tables)
+	var d := WGDragon.new(w, tables, power)
+	_check_model(WGCreatureMesh.arrays(WGCreatures.new(null, tables).make("dragon", []), 30), "the dragon")
+	# Every situation has a line, and every answer does something.
+	for kind in Array(WGDragon.MOODS) + ["greet", "greet_again", "gift", "no_gift", "demand", "pay", "refuse", "ignore", "pact", "alliance", "not_yet", "taken", "tired",
+			"favour", "asked_raid", "insult", "broken", "raid", "offer_pact", "offer_alliance"]:
+		ok(d._line(kind, 0) != "", "the dragon has words for \"%s\"" % kind)
+	var stock := power.nations[0]
+	stock.spheres = 0
+	stock.power = 0.0
+	var liked: float = d.nations[0].attitude
+	d.act(0, "gift_sphere")
+	ok(d.nations[0].attitude == liked and d.hoard.spheres == 3, "an empty hand is no gift")
+	d.act(0, "ask_pact")
+	ok(d.nations[0].treaty == "", "strangers get no pact")
+	stock.spheres = 6
+	d.act(0, "gift_sphere")
+	d.act(0, "gift_sphere")
+	ok(stock.spheres == 4 and d.hoard.spheres == 5 and d.nations[0].attitude > liked + 40.0, "gifts go on the pile and are liked")
+	d.act(0, "ask_pact")
+	ok(d.nations[0].treaty == "pact", "a friend gets a pact")
+	d.act(0, "gift_sphere")
+	d.act(0, "gift_sphere")
+	d.act(0, "ask_alliance")
+	ok(d.nations[0].treaty == "alliance" and d.ally() == 0, "a good friend becomes its ally")
+	d.nations[1].attitude = 90.0
+	d.nations[1].treaty = "pact"
+	d.act(1, "ask_alliance")
+	ok(d.nations[1].treaty == "pact", "it has only one ally")
+	var had: float = stock.power
+	d.act(0, "ask_favour")
+	ok(stock.power > had, "the ally may ask for power")
+	d.pass_time(200.0)
+	d.journey = {}
+	d._next = INF
+	power.nations[2].spheres = 2
+	power.nations[2].power = 500.0
+	var raids: Array = []
+	d.raided.connect(func(p, loot): raids.append([p, loot]))
+	d.act(0, "raid_2")
+	ok(d.journey.get("player", -1) == 2, "the ally may send it to somebody")
+	var place := d.whereabouts()
+	var jump := 0.0
+	var burnt := 0.0
+	for i in 4000:
+		d.pass_time(0.1)
+		if d.journey.is_empty():
+			break
+		var now := d.whereabouts()
+		jump = maxf(jump, now.at.distance_to(place.at) * w.cell_meters())
+		burnt = maxf(burnt, now.breath)
+		place = now
+	ok(raids.size() == 1 and raids[0][0] == 2 and power.nations[2].spheres == 1 and power.nations[2].power < 500.0, "a raid takes spheres and power")
+	ok(d.journey.is_empty() and burnt > 0.9 and jump < 60.0 and place.at.distance_to(d.lair) * w.cell_meters() < 60.0, "it flies there, burns and comes home without jumps (%.0f m at most)" % jump)
+	d.act(0, "break")
+	ok(d.nations[0].treaty == "" and d.nations[0].attitude < 45.0, "a broken alliance is remembered")
+	# A bill.
+	d._arrive(3, "demand")
+	ok(not d.nations[3].demand.is_empty() and d.options(3)[0].id == "pay", "a bill can be paid")
+	power.nations[3].spheres = 2
+	power.nations[3].power = 500.0
+	var before: float = d.nations[3].attitude
+	d.act(3, "pay")
+	ok(d.nations[3].demand.is_empty() and d.nations[3].attitude > before, "paying helps")
+	d._arrive(3, "demand")
+	before = d.nations[3].attitude
+	d.pass_time(d.rules.demand_seconds + 1.0)
+	ok(d.nations[3].demand.is_empty() and d.nations[3].attitude < before - 15.0, "not answering is taken badly")
+	# Three hours by itself. Nobody may be left out, and the others answer for themselves.
+	var a := WGDragon.new(w, tables, WGBogarite.new(w, tables))
+	var b := WGDragon.new(w, tables, WGBogarite.new(w, tables))
+	var seen := {"raid": 0, "demand": 0, "offer": 0}
+	a.raided.connect(func(_p, _l): seen.raid += 1)
+	a.demanded.connect(func(_p): seen.demand += 1)
+	a.offered.connect(func(_p, _t): seen.offer += 1)
+	for one in [a, b]:
+		one.people.assign([0])
+		for i in 21600:
+			if i % 400 == 0:
+				for n in one.bogarite.nations:
+					n.power += 60.0
+			if i % 2000 == 0:
+				one.bogarite.nations[1 + i / 2000 % 5].spheres += 1
+			one.pass_time(0.5)
+	ok(seen.raid > 0 and seen.demand > 20, "it keeps busy: %s" % str(seen))
+	ok(str(a.to_dict()) == str(b.to_dict()), "the same dragon for everybody")
+	ok(a.nations.all(func(n): return absf(n.attitude) <= 100.0), "feelings stay in bounds")
+	print("after three hours: ", a.nations.map(func(n): return "%d %s" % [n.attitude, n.treaty]))
+	w.dragon = a.to_dict()
+	w.save("user://test_dragon.bgw")
+	var back := WGWorld.load_file("user://test_dragon.bgw")
+	DirAccess.remove_absolute("user://test_dragon.bgw")
+	var again := WGDragon.from_dict(back.dragon, back, tables, a.bogarite)
+	ok(str(again.nations) == str(a.nations) and again.lair.distance_to(a.lair) < 0.01 and again.hoard == a.hoard, "it comes back from a file and forgets nothing")
+	ok(WGDragon.from_dict({}, w, tables, power).untouched(), "a world from before the dragon opens")
+	# Tables without a dragon.
+	tables.dragon = {}
+	var none := WGDragon.new(w, tables, power)
+	none.pass_time(1000.0)
+	ok(not none.exists() and none.journey.is_empty(), "no dragon, no trouble")
+
+
+## Giants and the dragon in the World tab.
+func visitor_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	var space: WGView3D = ui._space
+	var tools: WGVisitorTools = ui._visitor_tools
+	ui._show_creatures.button_pressed = true
+	ok(tools.visible and not tools._call.disabled and not tools._talk.disabled, "the row for giants opens")
+	tools._which.select(1)
+	tools._call.pressed.emit()
+	var id: String = tools._which.get_item_metadata(1)
+	for i in 1500:
+		await process_frame
+		if space.visitors._bodies.has(id) and i > 60:
+			break
+	ok(space.following == id and space.visitors.moving and space.visitors._bodies.has(id), "a called giant is drawn and followed")
+	ui._giants.pass_time(60.0)
+	for i in 120:
+		await process_frame
+	var spot := space.visitors.spot_of(id)
+	ok(spot != Vector3.INF and Vector2(spot.x, spot.z).distance_to(space._focus) < 40.0, "the camera goes along")
+	ui._describe(Vector2i(space.visitors.shown.filter(func(v): return v.key == id)[0].at))
+	ok(ui._hover.text.begins_with(ui._giants.kinds[id].name), "the line below names it")
+	space._drag(Vector2(100, 100), Vector2(120, 100))
+	ok(space.following == "" and not tools._follow.button_pressed, "dragging the map lets go")
+	tools._stir.pressed.emit()
+	for i in 200:
+		await process_frame
+	ok(not ui._dragon.journey.is_empty() and space.following == "dragon", "the dragon flies out and is followed")
+	# Talking stops the time.
+	ui._bogarite.nations[0].spheres = 1
+	tools._talk.pressed.emit()
+	var hud: WGDragonHud = ui._dragon_hud
+	for i in 900:
+		await process_frame
+		if hud.settled():
+			break
+	var clock: float = ui._dragon.clock
+	var liked: float = ui._dragon.nations[0].attitude
+	for i in 20:
+		await process_frame
+	ok(hud.visible and hud.settled() and ui._dragon.clock == clock, "the dragon listens, and the world waits")
+	hud.press("say", "gift_sphere")
+	ok(ui._dragon.nations[0].attitude > liked and ui._bogarite.nations[0].spheres == 0, "a sphere changes hands")
+	hud.press("leave")
+	await process_frame
+	ok(not hud.visible, "and the talk ends")
+	tools._lives.button_pressed = false
+	var kept: String = str(ui._dragon.nations)
+	ui._build.pressed.emit()
+	await process_frame
+	while ui._thread.is_started():
+		await process_frame
+	ok(str(ui._dragon.nations) == kept and not ui._giants.visits.is_empty(), "generating the same world again keeps the giants and the dragon's opinions")
+	space.show_all(true)
+	for i in 300:
+		await process_frame
+		if not space.is_processing():
+			break
+	ok(not space.is_processing(), "the view still rests when nothing close by moves")
 	ui.queue_free()
 	await process_frame

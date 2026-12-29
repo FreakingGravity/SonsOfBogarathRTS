@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.0 - 2026-12-28
+
+- **Giants roam the map.** Nine giant creatures walk out of the sea, climb out of caves or fly in, wander about
+  for some minutes with rests on the way, and leave again. They keep away from home bases and harm nobody yet.
+  Under **Creatures**, **Call it** brings one now and the camera goes along.
+- **The dragon is a nation of its own.** Orsmolder the Unpaid lives on a hoard in the mountains. It demands tribute,
+  takes gifts, signs peace pacts, picks a single ally, and flies out to burn those it can't stand. A raid takes
+  spheres and power. **Talk to the dragon** opens a talk for the chosen nation, **Wake it up** makes it act now.
+- **The car drifts.** Hold Space and steer at speed. Letting go gives a push.
+- Fixed: after paging through the animals in **Practice**, **Make creature** showed an empty wall.
+- Saved worlds keep the giants on their way and what the dragon thinks of everybody. Older worlds open as before.
+
 ## 0.14.0 - 2026-12-28
 
 - **Creature creator.** Press **Creatures**, then **Make creature**. Each nation chooses one of six bodies, draws

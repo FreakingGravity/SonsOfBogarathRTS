@@ -30,6 +30,8 @@ const DIVE_BOOST := 60.0
 const SWIM_DEPTH := 5.0
 ## With the brake held and slower than this, the gas only spins the wheels.
 const BURNOUT_SPEED := 16.0
+## Braking and steering above this speed lets the tail go.
+const DRIFT_SPEED := 32.0
 const REAR := Vector3(0.72, 0.0, 1.12)
 
 var terrain: WGTerrain3D
@@ -41,6 +43,9 @@ var mode := Mode.WHEELS
 ## True from diving in until the car is back on the surface.
 var under := false
 var burning := false
+## True while the tail is out, and how far the car points away from where it is going, in radians.
+var drifting := false
+var slide := 0.0
 var trail := WGCarTrail.new()
 
 var _body := MeshInstance3D.new()
@@ -55,6 +60,9 @@ var _spin := 0.0
 ## How long the wheels have been spinning, from 0 to 1. Letting go of the brake turns it into speed.
 var _heat := 0.0
 var _sinking := false
+## Which way it drifts, and for how long, from 0 to 1. Letting go turns it into speed.
+var _drift_way := 0.0
+var _drift_heat := 0.0
 var _thrust := 0.0
 var _due := 0.0
 ## Where each rear wheel last left rubber.
@@ -128,6 +136,8 @@ func park(at: Vector2, world: WGWorld) -> void:
 	var p := ((Vector2(best) + Vector2(0.5, 0.5)) / r.size - Vector2(0.5, 0.5)) * r.world_meters
 	position = Vector3(p.x, terrain.smooth_height(p), p.y)
 	speed = 0.0
+	drifting = false
+	slide = 0.0
 	_fall = 0.0
 	basis = Basis(Vector3.UP, yaw)
 	_shade.position = position
@@ -148,6 +158,11 @@ func park(at: Vector2, world: WGWorld) -> void:
 func drive(delta: float, gas: float, turn: float, boost: bool, up: bool, down := false) -> void:
 	_steer = lerpf(_steer, turn, 1.0 - exp(-delta * 9.0))
 	burning = false
+	if mode != Mode.WHEELS or under:
+		drifting = false
+		_drift_heat = 0.0
+	if not drifting:
+		slide = lerpf(slide, 0.0, 1.0 - exp(-delta * 4.5)) if absf(slide) > 0.002 else 0.0
 	if mode == Mode.WINGS and not airborne and not under and up and gas > 0.0 and speed > LIFT_SPEED:
 		airborne = true
 		_fall = 16.0
@@ -178,7 +193,27 @@ func _ride(delta: float, gas: float, boost: bool, brake: bool) -> void:
 	elif mode == Mode.FLOATIES or mode == Mode.SUBMARINE:
 		top *= 0.55
 	burning = brake and gas > 0.0 and absf(speed) < BURNOUT_SPEED and not airborne and not afloat and not under
-	if burning:
+	var out := brake and mode == Mode.WHEELS and not burning and not airborne and not afloat and not under
+	# A bump doesn't end it.
+	var hop := drifting and brake and airborne and altitude() < 14.0
+	if drifting and not (out or hop) or drifting and speed < BURNOUT_SPEED:
+		# It grips again and shoots off the way it points.
+		drifting = false
+		if gas > 0.0 and not brake and not airborne and not afloat:
+			speed = minf(speed + 30.0 * _drift_heat, BOOST_SPEED)
+		_drift_heat = 0.0
+	elif out and not drifting and speed > DRIFT_SPEED and absf(_steer) > 0.2:
+		drifting = true
+		_drift_way = signf(_steer)
+	if drifting and not hop:
+		_drift_heat = minf(_drift_heat + delta / 1.6, 1.0)
+		# Steering into the bend throws the tail further out, steering against it catches it.
+		var turn := _drift_way * 0.62 + _steer * 0.5
+		var old := slide
+		slide = lerpf(slide, -(_drift_way * 0.52 + _steer * 0.34), 1.0 - exp(-delta * 5.0))
+		yaw += slide - old - turn * 1.15 * delta
+		speed = move_toward(speed, 0.0, (9.0 if gas > 0.0 else 45.0) * delta)
+	elif burning:
 		_heat = minf(_heat + delta / 1.4, 1.0)
 		speed = move_toward(speed, 2.5, 60.0 * delta)
 		_swing(-_steer * delta * 2.6)
@@ -194,10 +229,10 @@ func _ride(delta: float, gas: float, boost: bool, brake: bool) -> void:
 			speed = move_toward(speed, 0.0, 22.0 * delta)
 		if brake:
 			speed = move_toward(speed, 0.0, 110.0 * delta)
-	if not burning:
+	if not burning and not drifting:
 		_heat = 0.0
 		_steer_by(delta, 0.25 if airborne else 1.0)
-	var ahead := _ahead()
+	var ahead := Vector2(-sin(yaw - slide), -cos(yaw - slide))
 	var here := Vector2(position.x, position.z)
 	var ground := terrain.smooth_height(here)
 	if speed != 0.0:
@@ -226,7 +261,7 @@ func _ride(delta: float, gas: float, boost: bool, brake: bool) -> void:
 			_fall = minf(_fall * 0.4, 18.0)
 			_splash(26)
 		position = Vector3(here.x, minf(rise, ground), here.y)
-		_lean(delta, ahead)
+		_lean(delta, _ahead())
 		return
 	_fall -= 95.0 * delta
 	var y := old_y + _fall * delta
@@ -240,7 +275,7 @@ func _ride(delta: float, gas: float, boost: bool, brake: bool) -> void:
 	else:
 		airborne = y > ground + 1.2
 	position = Vector3(here.x, y, here.y)
-	_lean(delta, ahead)
+	_lean(delta, _ahead())
 
 
 ## On its wings. It pulls up by itself before a hill, and lands when it is slow or told to go down.
@@ -316,6 +351,7 @@ func _dive(delta: float, gas: float, boost: bool, up: bool, down: bool) -> void:
 	_lean(delta, ahead)
 	if not _in_deep_water():
 		under = false
+		position.y = maxf(position.y, terrain.smooth_height(here))
 
 
 func _in_deep_water() -> bool:
@@ -349,7 +385,7 @@ func _swing(by: float) -> void:
 
 
 func _advance(here: Vector2, way: float) -> Vector2:
-	here += _ahead() * way
+	here += Vector2(-sin(yaw - slide), -cos(yaw - slide)) * way
 	var edge := terrain.relief.world_meters * 0.5 - 60.0
 	if absf(here.x) > edge or absf(here.y) > edge:
 		here = here.clampf(-edge, edge)
@@ -364,7 +400,7 @@ func _turn_wheels(delta: float) -> void:
 	for i in 4:
 		_roll = fmod(_roll + speed * delta / (WHEEL_R * SIZE) * 0.25, TAU)
 		var side := 1.0 - (i % 2) * 2.0
-		_wheels[i].basis = Basis(Vector3.BACK, side * flat * PI * 0.5) * Basis(Vector3.UP, -_steer * 0.45 if i < 2 else 0.0) \
+		_wheels[i].basis = Basis(Vector3.BACK, side * flat * PI * 0.5) * Basis(Vector3.UP, -_steer * 0.45 - slide * 0.6 if i < 2 else 0.0) \
 				* Basis(Vector3.RIGHT, -_roll - (_spin if i > 1 else 0.0))
 
 
@@ -376,7 +412,7 @@ func _leave_trail(delta: float, up: bool, boost: bool) -> void:
 	var side := Vector3(back.z, 0, -back.x)
 	var sliding := burning
 	if not airborne and not under and not wet and not burning:
-		sliding = (up and fast > 18.0) or (absf(_steer) > 0.8 and fast > 130.0) or (boost and fast > 1.0 and fast < 45.0)
+		sliding = (up and fast > 18.0) or absf(slide) > 0.12 or (absf(_steer) > 0.8 and fast > 130.0) or (boost and fast > 1.0 and fast < 45.0)
 	for i in 2:
 		var hand := 1.0 - i * 2.0
 		var wheel := transform * (REAR * Vector3(hand, 1, 1) * SIZE)
@@ -392,7 +428,7 @@ func _leave_trail(delta: float, up: bool, boost: bool) -> void:
 	if burning:
 		rate = 46.0
 	elif sliding:
-		rate = 26.0
+		rate = 44.0 if drifting else 26.0
 	elif under:
 		rate = 9.0 if fast > 2.0 else 0.0
 	elif airborne:
@@ -412,7 +448,7 @@ func _leave_trail(delta: float, up: bool, boost: bool) -> void:
 					Vector2(0.8, 3.0), Color("#e8701a") if hot else WGCarTrail.TIRE, 0.0, 1.5)
 		elif sliding:
 			trail.puff(WGCarTrail.PUFF, wheel + Vector3(0, 0.6, 0) + trail.any(0.5), back * (13.0 if burning else 2.0) + side * hand * 3.0 + Vector3(0, 3.5, 0) + trail.any(1.5), 1.7,
-					Vector2(0.9, 4.6 if burning else 2.8), WGCarTrail.TIRE.darkened(absf(trail.any(0.16).x)), -1.5, 1.8)
+					Vector2(0.9, 4.6 if burning else (3.8 if drifting else 2.8)), WGCarTrail.TIRE.darkened(absf(trail.any(0.16).x)), -1.5, 1.8)
 		else:
 			trail.puff(WGCarTrail.PUFF, transform * Vector3(hand * 2.9, 0.3, 4.0), side * hand * (3.0 + fast * 0.05) + Vector3(0, 5.0 + fast * 0.05, 0) + trail.any(1.0), 1.0,
 					Vector2(0.8, 1.6 + minf(fast * 0.01, 1.6)), WGCarTrail.FOAM, 15.0, 0.0)
@@ -425,7 +461,7 @@ func _splash(count: int) -> void:
 
 
 func moving() -> bool:
-	return absf(speed) > 0.05 or airborne or absf(_steer) > 0.01 or (under and (_fall != 0.0 or mode != Mode.SUBMARINE)) or burning \
+	return absf(speed) > 0.05 or airborne or absf(_steer) > 0.01 or (under and (_fall != 0.0 or mode != Mode.SUBMARINE)) or burning or slide != 0.0 \
 			or _thrust > 0.02 or trail.busy() or _parts.folding(mode - 1)
 
 

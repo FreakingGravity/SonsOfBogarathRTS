@@ -1,5 +1,8 @@
 {"biomes": [{"id": "x", "zone": "sky", "color": "nope", "resources": {"unobtainium": 1}}],
 	"bodies": [{"id": "b1", "name": "B", "draw": -2, "shape": {"wheels": 4}}],
 	"animals": [{"id": "a1", "name": "A", "body": "nope", "near": ["cheese"], "home": ["moon"], "herd": [5, 2]}],
-	"creature_cards": [{"id": "k1", "name": "K", "slot": "hat", "effects": [{"do": "part", "part": "trombone"}, {"do": "explode"}]}]
+	"creature_cards": [{"id": "k1", "name": "K", "slot": "hat", "effects": [{"do": "part", "part": "trombone"}, {"do": "explode"}]}],
+	"giant_rules": {"stay_stops": "many"},
+	"giants": [{"id": "g1", "name": "G", "body": "nope", "via": ["tunnel"], "home": "moon", "size": 80, "speed": 5}],
+	"dragon": {"lines": [], "rules": {"think_seconds": 5}}
 }

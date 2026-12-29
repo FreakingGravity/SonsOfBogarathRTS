@@ -97,6 +97,8 @@ func choose(with: WGCreatures, who: int) -> void:
 	_message = ""
 	_held = ""
 	_over = {}
+	# Practice has more pages to choose from than a nation.
+	_bodies_from = 0
 	_wait = 0.0
 	_multi.instance_count = 0
 	_model_key = ""

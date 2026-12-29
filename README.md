@@ -15,7 +15,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 5. **Look** switches between the hand-drawn Sons of Bogarath style and a plain one. **Pixels** sets
    how many art pixels fit across the view.
 6. **Drive** puts a car where you are looking. WASD drives, Shift boosts, Space brakes, dragging looks
-   around, the wheel moves the camera and Esc gets out. Hold gas and brake together for a burnout, steer to
+   around, the wheel moves the camera and Esc gets out. At speed, hold Space and steer to drift, steer
+   against it to catch the tail, and let go for a push. Standing still, hold gas and brake for a burnout, steer to
    spin round, and let go of the brake to shoot off. The number keys fold out the car's gear, and the same
    key folds it back in:
    - **2 Wings**: get up to speed, then gas and Space to take off. Space climbs, C goes down, Shift lights
@@ -47,6 +48,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    **Practice** tries any body or animal with new cards every time, and belongs to nobody.
    Wild animals live near the resources all over the map. Zoom in to see them move, and hover to read what
    they are. **Animals** hides them.
+11. Under **Creatures**, a second row is for the large ones. Giants come and go by themselves while **Giants roam**
+    is on. **Call it** brings the one in the menu and **Follow** goes along with the nearest. **Talk to the dragon**
+    is for the nation picked in the row above. **Lair** shows its hoard, and **Wake it up** makes it do something
+    now. From far away their names stand over them, and pointing at one tells more.
 
 Edits, cards and creatures come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
@@ -122,7 +127,7 @@ Cards go in the same files, in a `"cards"` list. The built-in ones are in
 ## Add bodies, animals and creature cards
 
 They are in `addons/world_generator/tables/40_creatures.json`. Add your own in a file in `world_tables/`, or
-change one by writing its `id` again with everything in it. A card's `copies` 0 takes it out of the deck.
+change one by writing its `id` again with the fields you want to change. A card's `copies` 0 takes it out of the deck.
 
 ```json
 {
@@ -151,6 +156,29 @@ change one by writing its `id` again with everything in it. A card's `copies` 0 
   - `moves`: `add` `land`, `sea` or `air`. `size` and `herd`: by `times`. `element`: a name. `mind`: `graze`,
     `shy`, `guard`, `roam`, `hunt` or `hide`, which sets how it wanders.
 - For a picture, add `world_cards/<id>.png`, or `world_cards/body_<id>.png` for a body or an animal.
+
+## Add giants, or change the dragon
+
+Giants are in `tables/50_giants.json` and are built like bodies, with some fields of their own. A file in
+`world_tables/` can add more:
+
+```json
+{
+	"giants": [{
+		"id": "mud_uncle", "name": "Mud Uncle", "text": "He was a hill once. It was quieter.",
+		"body": "four_legged", "shape": {"leg": 0.3, "nose": "bulb"}, "paint": {"main": "#6f4629"}, "parts": [{"part": "mushrooms"}],
+		"home": "land", "via": ["cave", "edge"], "size": 75, "speed": 15,
+		"arrives": "The ground clears its throat.", "leaves": "Mud Uncle has gone back to bed."
+	}]
+}
+```
+
+`home` is `land`, `sea` or `air`. `via` says how it comes: `edge` (out of the sea at the rim), `cave` or `sky`.
+`size` is in meters and `speed` in meters a second. `weight` 0 keeps it from coming by itself. `giant_rules`
+sets how often they come and how long they stay.
+
+The dragon is in `tables/60_dragon.json`: its looks, everything it says, and the numbers under `rules`, such as
+how much a gift is liked and what a raid takes. Write only what you want to change under `"dragon"`.
 
 ## Bogarite numbers
 
@@ -278,6 +306,37 @@ Each start and entrance has a `home` of `land` or `sea`. `passable` marks usable
 marks the parts under water.
 
 `addons/world_generator/core/wg_world.gd` lists everything a world holds.
+
+### Giants and the dragon
+
+```gdscript
+var tables := WGTables.load_default()
+var giants := WGGiants.new(world, tables)
+var dragon := WGDragon.new(world, tables, bogarite)
+dragon.people = [0]    # Player 0 answers the dragon. The others answer by themselves.
+giants.arrived.connect(func(visit): print(giants.kinds[visit.giant].arrives))
+dragon.raided.connect(func(player, loot): print("Nation %d lost %s" % [player + 1, loot]))
+dragon.treaty_changed.connect(func(player, treaty): print(player, " ", treaty))
+
+view.visitors.creatures = creatures    # WGView3D draws them.
+view.visitors.giants = giants
+view.visitors.dragon = dragon
+view.landmarks.dragon = dragon
+
+func _process(delta):
+	giants.pass_time(delta)
+	dragon.pass_time(delta)
+	view.visitors.dirty = true
+	view.wake()
+
+func talk():
+	await dragon_hud.talk(dragon, creatures, 0)    # A WGDragonHud
+```
+
+`giants.whereabouts(visit)` and `dragon.whereabouts()` say where they are, for battles or fog of war. The same
+seed and the same time give the same visits for every player. `dragon.act(player, id)` does without the screen
+what a player can do on it, and `dragon.options(player)` lists what is possible. What a raid or an alliance does
+in a battle is left to the game.
 
 ## Test
 

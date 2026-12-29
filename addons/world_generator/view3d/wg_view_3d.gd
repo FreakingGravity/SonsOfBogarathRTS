@@ -399,7 +399,7 @@ func _follow_car(delta: float) -> void:
 		car.drive(delta / steps, gas, turn, _keys.has(KEY_SHIFT), _keys.has(KEY_SPACE), _keys.has(KEY_C))
 	if gas != 0.0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		_look_aside = lerpf(_look_aside, 0.0, 1.0 - exp(-delta * 1.5))
-	_chase_yaw = lerp_angle(_chase_yaw, car.yaw, 1.0 - exp(-delta * 4.5))
+	_chase_yaw = lerp_angle(_chase_yaw, car.yaw - car.slide, 1.0 - exp(-delta * 4.5))
 	var turned := _chase_yaw + _look_aside
 	var reach := _chase * (1.0 + absf(car.speed) / WGCar.BOOST_SPEED * 0.35)
 	var target := car.position + Vector3(0, 3.5, 0)

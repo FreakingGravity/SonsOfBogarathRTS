@@ -12,7 +12,7 @@ const TEXT := Color("#d8dcd0")
 const MUTED := Color("#8f978a")
 const HELP_FLY := "Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: fly"
 const HELP_EDIT := "Drag: brush    Right-drag: turn    Middle-drag: move    Wheel: zoom    [ ]: brush size    Ctrl+Z, Ctrl+Y"
-const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake    Gas and brake together: burnout    Drag: look around    Esc: leave the car"
+const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake, and steer to drift    Gas and brake together: burnout    Drag: look around    Esc: leave the car"
 
 var world: WGWorld
 
