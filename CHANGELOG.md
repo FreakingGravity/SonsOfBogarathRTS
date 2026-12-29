@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Pixelated look** in the settings turns the large pixels off. The world, battles, creatures, the dragon and the
+  buildings on the shelf are then drawn smoothly in full resolution, still with ink outlines and pencil shading. The
+  game remembers it. Card pictures, and the signs and lettering on cards, were made as pixel art and stay that way.
 - **A handbook** in the game: 21 chapters on how to play and on everything there is, from the first goblin to the end
   of the world, with pictures and all the cards. It opens from the main menu, the pause menu and with H, and the
   game stands still while you read. Its numbers come from the roll tables, so they stay right when those change.

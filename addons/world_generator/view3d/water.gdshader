@@ -42,7 +42,7 @@ void vertex() {
 }
 
 void fragment() {
-	float pixel = max(length(dFdx(at.xz)), length(dFdy(at.xz)));
+	float pixel = max(length(dFdx(at.xz)), length(dFdy(at.xz))) * max(smooth_ink, 1.0);
 	vec2 uv = at.xz / world_size + 0.5;
 	float depth = pixel < 5.0 ? ground_shape(shape_map, uv, cells).g : rough_shape(shape_map, uv).g;
 	float far = length(at - CAMERA_POSITION_WORLD);
@@ -89,7 +89,7 @@ void fragment() {
 		float reach = max(world_size * 0.55, eye.y * 3.2);
 		color = mix(color, colour_in(haze, OUTPUT_IS_SRGB), underground ? 0.0 : (1.0 - exp(-pow(far / reach, 2.0))) * 0.42);
 	}
-	vec4 mark = submerged ? vec4(0.0) : aim_mark(at.xz, uv, pixel, FRAGCOORD.xy, TIME, OUTPUT_IS_SRGB);
+	vec4 mark = submerged ? vec4(0.0) : aim_mark(at.xz, uv, pixel, drawn_at(FRAGCOORD.xy), TIME, OUTPUT_IS_SRGB);
 	color = mix(color, mark.rgb, mark.a);
 	cover = max(cover, mark.a);
 	ALBEDO = finish(color, FRAGCOORD.xy, sketch, OUTPUT_IS_SRGB);

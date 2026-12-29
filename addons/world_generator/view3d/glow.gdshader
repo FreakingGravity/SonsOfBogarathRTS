@@ -28,5 +28,5 @@ void fragment() {
 	float a = pow(max(1.0 - length(across), 0.0), 1.8) * strength;
 	vec2 cell = mod(floor(FRAGCOORD.xy), 2.0);
 	float grid = (cell.x * 2.0 + abs(cell.x - cell.y) + 0.5) / 4.0 - 0.5;
-	ALBEDO = colour_out(pow(COLOR.rgb, vec3(2.2)), OUTPUT_IS_SRGB) * max(floor(a * 7.0 + 0.5 + grid) / 7.0, 0.0);
+	ALBEDO = colour_out(pow(COLOR.rgb, vec3(2.2)), OUTPUT_IS_SRGB) * (smooth_ink > 0.0 ? a : max(floor(a * 7.0 + 0.5 + grid) / 7.0, 0.0));
 }

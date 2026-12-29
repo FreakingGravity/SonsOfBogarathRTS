@@ -1,5 +1,13 @@
 // Shared by everything drawn in the 3D view: colour conversion, pencil strokes and shading steps.
 
+// 0 looks like pixels. Anything else draws smoothly, and is how many screen pixels one stroke is wide.
+uniform float smooth_ink = 0.0;
+
+// The place on the screen that strokes are measured in.
+vec2 drawn_at(vec2 pixel_at) {
+	return smooth_ink > 0.0 ? pixel_at / smooth_ink : pixel_at;
+}
+
 // The Compatibility renderer hands over colours as stored and shows them as written, so convert
 // both ways here. The other renderers do it themselves.
 vec3 colour_in(vec3 c, bool stored) {
@@ -30,7 +38,8 @@ float cross_stroke(vec2 pixel_at, float wobble) {
 }
 
 // Five shading steps. Each melts into the next with slanted strokes, crossed in the deepest shade.
-vec3 sketch_shade(float lit, vec2 pixel_at, float wobble) {
+vec3 sketch_shade(float lit, vec2 screen_at, float wobble) {
+	vec2 pixel_at = drawn_at(screen_at);
 	float tone = clamp(lit, 0.0, 1.0) * 5.0;
 	float base = floor(tone);
 	float part = tone - base;
@@ -96,7 +105,7 @@ float scene_ground(vec2 uv) {
 	return scene_spot.w > 0.5 ? scene_front(uv, scene_time.x) : scene_time.x;
 }
 
-// Everything in the drawn look ends here: a trace of dither, enough to look like pixels.
+// Everything in the drawn look ends here: a trace of dither, enough to look like pixels, unless it is smooth.
 vec3 pixels(vec3 c, vec2 pixel_at, bool drawn, bool stored) {
 	if (!drawn) {
 		return colour_out(c, stored);
@@ -105,6 +114,9 @@ vec3 pixels(vec3 c, vec2 pixel_at, bool drawn, bool stored) {
 	float grid = (cell.x * 2.0 + abs(cell.x - cell.y) + 0.5) / 4.0 - 0.5;
 	vec3 s = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
 	s = floor(s * 28.0 + 0.5 + grid * 0.3) / 28.0;
+	if (smooth_ink > 0.0) {
+		return colour_out(c, stored);
+	}
 	return stored ? s : pow(s, vec3(2.2));
 }
 

@@ -3336,7 +3336,8 @@ func menu() -> void:
 	var game := WGGameShell.new()
 	# Never touches the campaign somebody is playing.
 	game.save_file = "user://test_campaign.bgw"
-	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw"]:
+	game.settings_file = "user://test_settings.cfg"
+	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw", "user://test_settings.cfg"]:
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)
 	root.add_child(game)
@@ -3372,6 +3373,34 @@ func menu() -> void:
 	ok(tab.dev and tab._panel.visible and tab._toolbar.visible and tab._town_tools.visible, "F1 shows the dev tools")
 	key.call(KEY_F1)
 	ok(not tab.dev and not tab._panel.visible and tab._town_hud.visible, "F1 hides them again")
+	var space: WGView3D = tab._space
+	var strokes := func(node: GeometryInstance3D) -> float:
+		var width = node.material_override.get_shader_parameter("smooth_ink")
+		return 0.0 if width == null else width
+	ok(space._holder.stretch_shrink > 1 and strokes.call(space.terrain) == 0.0, "the game starts in large pixels")
+	game._show_settings(game._close_sheet)
+	var tick: CheckBox = game._sheet.find_children("", "CheckBox", true, false)[2]
+	tick.button_pressed = false
+	ok(space._holder.stretch_shrink == 1 and strokes.call(space.terrain) >= 1.0 and strokes.call(space._ink) >= 1.0, "without the pixelated look the world is drawn smoothly")
+	ok(tab._town_hud._art > WGTownHud.ART, "and so are the buildings on the shelf")
+	var late := MeshInstance3D.new()
+	late.material_override = ShaderMaterial.new()
+	late.material_override.shader = preload("res://addons/world_generator/view3d/prop.gdshader")
+	space.stage().add_child(late)
+	space.wake()
+	for i in 3:
+		await process_frame
+	ok(strokes.call(late) >= 1.0, "what is built later is drawn smoothly too")
+	late.queue_free()
+	game._keep_settings()
+	var again := WGGameShell.new()
+	again.settings_file = game.settings_file
+	again._load_settings()
+	ok(again.settings.pixelated == false, "the choice is remembered")
+	again.free()
+	tick.button_pressed = true
+	ok(space._holder.stretch_shrink > 1 and strokes.call(space.terrain) == 0.0 and tab._town_hud._art == WGTownHud.ART, "the large pixels come back")
+	game._close_sheet()
 	# Esc first lets go of what is in the hand.
 	tab._town_hud._pressed = true
 	key.call(KEY_ESCAPE)
@@ -3397,7 +3426,7 @@ func menu() -> void:
 	tab._space._distance_to = tab._space._farthest()
 	tab._space._jump()
 	tab._space.wake()
-	for i in 200:
+	for i in 2000:
 		await process_frame
 		if tab._space.war_map.covers():
 			break
@@ -3499,7 +3528,8 @@ func handbook() -> void:
 
 	var game := WGGameShell.new()
 	game.save_file = "user://test_campaign.bgw"
-	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw"]:
+	game.settings_file = "user://test_settings.cfg"
+	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw", "user://test_settings.cfg"]:
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)
 	root.add_child(game)
