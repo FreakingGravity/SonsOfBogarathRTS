@@ -312,7 +312,8 @@ func _call_vote(omens_at: Array) -> void:
 	var every := float(towns.makes.rules.vote_seconds)
 	if clock < every * (ballots + 1):
 		return
-	ballots += 1
+	# A game saved before there were votes doesn't have to catch up.
+	ballots = int(clock / every)
 	var clear := float(towns.makes.rules.vote_clear)
 	var end := float(rules.doom_seconds)
 	if clock < end - clear * 2.0 and not omens_at.any(func(share): return absf(clock - float(share) * end) < clear):
