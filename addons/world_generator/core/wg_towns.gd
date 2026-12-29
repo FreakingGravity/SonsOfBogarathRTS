@@ -755,6 +755,7 @@ func _step(t: Dictionary) -> void:
 			t.goods.food -= float(rules.birth_food)
 			var before := rank(t.player)
 			var v := _add_villager(t, t.folk.size())
+			t.most = most_people(t.player)
 			happened.emit(t.player, "born", v.id)
 			if rank(t.player) != before:
 				happened.emit(t.player, "rank", v.id)
