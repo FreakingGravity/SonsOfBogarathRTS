@@ -62,6 +62,8 @@ var giants := {}
 var dragon := {}
 ## The towns, as WGTowns.to_dict() made them.
 var towns := {}
+## Islands won, rare items and the state of this round, as WGCampaign.to_dict() made it.
+var campaign := {}
 
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
 	"water_level", "cliff", "passable", "sea_passable", "biome", "ice", "biomes", "resource_types", "underground",
@@ -125,6 +127,8 @@ func save(path: String) -> Error:
 		d.dragon = dragon
 	if not towns.is_empty():
 		d.towns = towns
+	if not campaign.is_empty():
+		d.campaign = campaign
 	f.store_var(d)
 	var err := f.get_error()
 	f.close()
@@ -149,6 +153,7 @@ static func load_file(path: String) -> WGWorld:
 	w.giants = d.get("giants", {})
 	w.dragon = d.get("dragon", {})
 	w.towns = d.get("towns", {})
+	w.campaign = d.get("campaign", {})
 	if int(d.format) < 6:
 		# Worlds from before 0.9 have no bogarite yet. It is laid out as a new world would have it.
 		var g := WGGenerator.for_world(w.base if w.base else w)

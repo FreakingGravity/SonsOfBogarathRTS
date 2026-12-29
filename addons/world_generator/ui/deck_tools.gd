@@ -120,6 +120,19 @@ func play(id: String) -> void:
 	go_to.emit(result.play)
 
 
+## Plays one card that the world picked itself, as an omen does. It finds its own place.
+func play_for_world(id: String, caption: String) -> void:
+	if deck == null or not deck.cards.has(id):
+		return
+	var result := deck.play_card(id, _editor.world)
+	if result.play.is_empty():
+		return
+	if _space.is_visible_in_tree():
+		await _show_scenes([deck.cards[id]], [result.play], {}, false, false, caption)
+	else:
+		await _show([deck.cards[id]], result.areas, false, caption)
+
+
 ## The same, but every card gets its own turn: a player picks its place, and a cutscene shows it. The
 ## first step settles the older cards, and each card then adds its own change to the one before.
 func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool, choose: bool, caption := "", chooser := "") -> void:

@@ -58,6 +58,12 @@ var _armies: WGArmies
 var _battle_hud: WGBattleHud
 var _battles: Array[Dictionary] = []
 var _show_town: Button
+## The campaign of WGCampaign, its chart, and the world cards it still has to show: [card, caption].
+var _campaign: WGCampaign
+var _voyage_hud: WGVoyageHud
+var _shows: Array[Array] = []
+var _showing := false
+var _sails := false
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -111,23 +117,33 @@ func generate() -> void:
 	_keep_edits()
 	_set_busy(true)
 	_thread = Thread.new()
-	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}, {}, {}, {}])))
+	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}, {}, {}, {}, {}])))
 
 
 func _keep_edits() -> void:
 	if _editor == null:
 		return
-	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched() and _giants.untouched() and _dragon.untouched() and _towns.untouched():
+	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched() and _giants.untouched() and _dragon.untouched() and _towns.untouched() and _campaign.untouched():
 		_kept.erase(_editor.base.config.world_seed)
 	else:
-		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict(), _towns.to_dict()]
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict(), _towns.to_dict(), _campaign.to_dict()]
 
 
-func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
+## With a voyage, the world is the next island of that campaign, and the islands before have left their marks on it.
+func _work(config: WGConfig, generator: WGGenerator, kept: Array, voyage: WGCampaign = null) -> void:
 	var t := Time.get_ticks_msec()
 	var made := generator.generate(config)
+	if voyage:
+		# Everybody who came along needs room.
+		for i in 3:
+			if made == null or made.starts.size() >= voyage.wins.size():
+				break
+			config.world_seed += 1
+			made = generator.generate(config)
 	var editor: WGEditor
 	if made:
+		if voyage:
+			kept = [null, voyage.mark(made, WGTables.load_default()).to_dict(), {}, {}, {}, {}, {}, voyage.to_dict()]
 		editor = WGEditor.new(made, kept[0])
 		editor.plays.assign(kept[1].get("plays", []))
 		made.deck = kept[1]
@@ -136,6 +152,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 		made.giants = kept[4]
 		made.dragon = kept[5]
 		made.towns = kept[6]
+		made.campaign = kept[7]
 		editor.apply_all()
 	var images := _draw_images(editor.world) if editor else {}
 	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
@@ -143,7 +160,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 
 ## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
 func _cards_done() -> void:
-	while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible:
+	while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _showing:
 		_status.text = "The new world waits for the cards."
 		await get_tree().process_frame
 
@@ -166,6 +183,11 @@ func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
 		return
 	var made := editor.world
 	show_world(editor, images)
+	if _sails:
+		_sails = false
+		_show_settings(made.config)
+		if _show_town.button_pressed:
+			_go_to_town()
 	_status.text = "Built in %.1f s" % seconds
 	if not editor.edits.is_empty() or not editor.plays.is_empty():
 		_status.text += ", with your edits and cards put back"
@@ -218,8 +240,15 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_armies = WGArmies.new(_towns, tables, _bogarite)
 	_armies.battle_due.connect(func(war: Dictionary): _battles.append(war); _next_battle.call_deferred())
 	_space.towns.armies = _armies
-	_town_hud.open(_towns, _armies)
-	_town_tools.open(_towns, _armies)
+	_campaign = WGCampaign.from_dict(editor.base.campaign, tables)
+	editor.base.campaign = {}
+	_campaign.open(_armies, w.config)
+	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
+	_campaign.ended.connect(_on_island_over)
+	_shows.clear()
+	_town_hud.open(_towns, _armies, _campaign)
+	_town_tools.open(_towns, _armies, _campaign)
+	_voyage_hud.arrive(_campaign, _space.towns.colors)
 	_visitor_tools.open(_giants, _dragon)
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.color = Color(str(tables.bogarite.color))
@@ -254,6 +283,58 @@ func _next_battle() -> void:
 		return
 	_town_hud._let_go()
 	_battle_hud.open(_battles.pop_front(), _armies, WGTables.load_default(), _space, _town_hud.player)
+
+
+## Plays the world cards that omens and the end of the world bring, one after the other. The towns wait.
+func _next_show() -> void:
+	if _showing:
+		return
+	_showing = true
+	while not _shows.is_empty():
+		while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or not _battles.is_empty() or _edit_tools.busy():
+			await get_tree().process_frame
+		var show: Array = _shows.pop_front()
+		_town_hud._let_go()
+		await _deck_tools.play_for_world(show[0], show[1])
+	_showing = false
+	if not _campaign.over.is_empty():
+		_voyage_hud.open(_town_hud.player)
+	elif _show_town.button_pressed:
+		_town_tools.go_home()
+
+
+func _on_island_over(outcome: Dictionary) -> void:
+	_town_hud._let_go()
+	if outcome.how == "doom":
+		_shows.append([_campaign.ending(outcome.ending).scene, "The end of the world"])
+	_next_show.call_deferred()
+
+
+## Everybody gets on the boat: the next island of this campaign, or a new campaign in another sea.
+func _on_sail(fresh: bool) -> void:
+	if _thread and _thread.is_started():
+		return
+	var tables := WGTables.load_default()
+	var next: WGCampaign = null
+	var config: WGConfig
+	if fresh:
+		config = WGConfig.from_dict(_campaign.first)
+		config.world_seed = randi() & 0x7FFFFFFF
+	else:
+		# The island left behind stays as it was.
+		_keep_edits()
+		next = WGCampaign.from_dict(_campaign.to_dict(), tables)
+		next.armies = _campaign.armies
+		next.towns = _campaign.towns
+		next.sail()
+		config = next.config()
+	_generator = WGGenerator.new(tables)
+	_generator.progress.connect(_on_progress, CONNECT_DEFERRED)
+	_generator.progress.connect(func(_step: String, share: float): _voyage_hud.sailed = share, CONNECT_DEFERRED)
+	_set_busy(true)
+	_sails = true
+	_thread = Thread.new()
+	_thread.start(_work.bind(config, _generator, [null, {}, {}, {}, {}, {}, {}, {}], next))
 
 
 func _on_battle_closed() -> void:
@@ -673,6 +754,8 @@ func _on_file(path: String) -> void:
 			world.dragon = _dragon.to_dict()
 		if not _towns.untouched():
 			world.towns = _towns.to_dict()
+		if not _campaign.untouched():
+			world.campaign = _campaign.to_dict()
 		if not _editor.edits.is_empty() or not _editor.plays.is_empty():
 			world.base = _editor.base
 			world.edits = _editor.edits
@@ -685,6 +768,7 @@ func _on_file(path: String) -> void:
 		world.giants = {}
 		world.dragon = {}
 		world.towns = {}
+		world.campaign = {}
 		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
 		return
 	_keep_edits()
@@ -705,6 +789,7 @@ func _read_file(path: String) -> void:
 		editor.base.giants = loaded.giants
 		editor.base.dragon = loaded.dragon
 		editor.base.towns = loaded.towns
+		editor.base.campaign = loaded.campaign
 		WGTables.load_default().add_new_biomes(editor.base)
 		editor.world = editor.base.copy()
 		editor.plays.assign(loaded.deck.get("plays", []))
@@ -721,10 +806,14 @@ func _on_opened(editor: WGEditor, images: Dictionary, path: String) -> void:
 		return
 	var loaded := editor.world
 	show_world(editor, images)
-	for key in _fields:
-		_fields[key].value = loaded.config.get(key)
-	_fields_size.select(_fields_size.get_item_index(loaded.size))
+	_show_settings(loaded.config)
 	_status.text = "Opened %s" % path.get_file()
+
+
+func _show_settings(config: WGConfig) -> void:
+	for key in _fields:
+		_fields[key].value = config.get(key)
+	_fields_size.select(_fields_size.get_item_index(config.size))
 
 
 # --- Interface -----------------------------------------------------------------------------
@@ -973,11 +1062,15 @@ func _build_ui() -> void:
 	_battle_hud = WGBattleHud.new()
 	add_child(_battle_hud)
 	_battle_hud.closed.connect(_on_battle_closed)
+	_voyage_hud = WGVoyageHud.new()
+	add_child(_voyage_hud)
+	_voyage_hud.sail.connect(_on_sail)
+	_town_hud.chart_wanted.connect(func(): _voyage_hud.open(_town_hud.player))
 	_visitor_tools.setup(_space, _dragon_hud, _creature_tools)
 	_visitor_tools.look_at.connect(_look_at)
 	_visitor_tools.show_layer = _show_layer
 	_visitor_tools.paid.connect(func(): _bogarite_tools.refresh())
-	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or not _battles.is_empty() or _space.directed or get_tree().paused
+	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _voyage_hud.visible or _showing or not _shows.is_empty() or not _battles.is_empty() or _space.directed or get_tree().paused
 	_town_tools.busy = _visitor_tools.busy
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)

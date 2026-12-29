@@ -4,16 +4,17 @@ extends RefCounted
 ## The card book at the side of the screen: the armies with their card slots, the units to choose from, and the
 ## ideas for the Thinking Rock. WGTownHud owns the hand. This only draws and says what lies where.
 
-const PAGES: PackedStringArray = ["Units", "Ideas"]
+const PAGES: PackedStringArray = ["Units", "Ideas", "Finds"]
 const NAMES: PackedStringArray = ["First army", "Second army", "Third army", "Fourth army", "Fifth army", "Sixth army"]
 const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a"}
 const WIDE := 262.0
 
 var armies: WGArmies
+var campaign: WGCampaign
 var player := 0
 var page := 0
 var art: WGUnitArt
-## What was drawn where: { box, what }. what holds "page", "unit", "idea", "army", or "army" and "card".
+## What was drawn where: { box, what }. what holds "page", "unit", "idea", "army", "item", or "army" and "card".
 var spots: Array[Dictionary] = []
 var _box := Rect2()
 
@@ -78,6 +79,8 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	if page == 0:
 		for i in units.size():
 			_paint_unit(hud, units[i], Rect2(_box.position.x + (8.0 + (i % 4) * 62.0) * k, y + (2.0 + (i / 4) * 88.0) * k, 58.0 * k, 64.0 * k), k, over)
+	elif page == 2:
+		_paint_finds(hud, Rect2(_box.position.x + 8.0 * k, y + 2.0 * k, (WIDE - 16.0) * k, _box.end.y - y - 6.0 * k), k, over, held)
 	else:
 		for i in armies.ideas.size():
 			_paint_idea(hud, armies.ideas[i], Rect2(_box.position.x + 8.0 * k, y + (2.0 + i * 33.0) * k, (WIDE - 16.0) * k, 29.0 * k), k, over)
@@ -111,10 +114,52 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 		if over.get("card", -1) == c.id and held.is_empty():
 			box.position.y -= 3.0 * k
 		small(hud, kind, box, c)
+		if c.get("item", "") != "":
+			_star(hud, box.position + Vector2(box.size.x - 8, 7), 8.0)
 		spots.append({"box": box, "what": {"army": a.id, "card": c.id}})
 	while x < most * each - 1.0:
 		_empty(hud, Rect2(at + Vector2(x, 22.0) * k, Vector2(each - 4.0, 54.0) * k), k)
 		x += each
+
+
+## A gang with a rare item wears a star.
+static func _star(canvas: CanvasItem, at: Vector2, r: float) -> void:
+	for ring: Array in [[r + 2.5, WGDeckHud.INK], [r, Color("#ffd23f")]]:
+		var points := PackedVector2Array()
+		for i in 8:
+			points.append(at + Vector2.from_angle(i * PI / 4.0 - PI / 2.0) * ring[0] * (1.0 if i % 2 == 0 else 0.42))
+		canvas.draw_colored_polygon(points, ring[1])
+
+
+## The picture of a rare item in its frame.
+func trinket(canvas: CanvasItem, item: Dictionary, box: Rect2, tint := Color.WHITE) -> void:
+	canvas.draw_rect(box.grow(2), WGDeckHud.INK)
+	WGPaper.sign(canvas, item.id, Color(str(item.color)) * tint, box)
+
+
+## The rare items of the nation. Those for gangs can be picked up and handed out.
+func _paint_finds(hud: WGTownHud, box: Rect2, k: float, over: Dictionary, held: Dictionary) -> void:
+	var mine: Array = campaign.items_of(player) if campaign else []
+	if mine.is_empty():
+		for i in 3:
+			hud._line(box.position + Vector2(6.0, 24.0 + i * 20.0) * k, ["Nothing yet. Rare things come to gangs", "that do insanely well, and to anybody", "with insane luck."][i], int(17 * k), WGDeckHud.RULE)
+		return
+	for i in mine.size():
+		var one: Dictionary = mine[i]
+		var at := Rect2(box.position + Vector2((i % 3) * 82.0, (i / 3) * 74.0) * k, Vector2(78.0, 48.0) * k)
+		if held.get("item", "") == one.id:
+			_empty(hud, at, k)
+			continue
+		if over.get("item", "") == one.id:
+			at.position.y -= 3.0 * k
+		trinket(hud, campaign.items[one.id], at)
+		var who: String = "Town" if campaign.items[one.id].for == "town" else "Nobody"
+		for a: Dictionary in armies.armies(player):
+			var c := armies._card(a, one.card)
+			if c:
+				who = armies.kinds[c.kind].name
+		hud._line(Vector2(at.position.x, at.end.y + 15.0 * k), who, int(15 * k), WGDeckHud.INK if who != "Nobody" else Color("#b03018"), at.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		spots.append({"box": Rect2(at.position, at.size + Vector2(0, 18.0 * k)), "what": {"item": one.id}})
 
 
 func _empty(hud: WGTownHud, box: Rect2, k: float) -> void:
@@ -213,6 +258,12 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 			c = face(kind)
 			c.label = "In training" if one.done < 1.0 else "%d of %d fit" % [maxi(roundi(one.left * kind.folk), 1), int(kind.folk)]
 			c.corner = "%d won, %d beaten" % [one.won, one.kills]
+			if one.get("item", "") != "" and campaign:
+				c.text = "They carry %s." % campaign.items[one.item].name
+				c.rule = campaign.items[one.item].rule
+	elif over.has("item"):
+		var i: Dictionary = campaign.items[over.item]
+		c = {"name": i.name, "text": i.text, "rule": i.rule + " " + campaign._record(i.id).story, "color": i.color, "label": "Rare item", "corner": "For a gang" if i.for == "gang" else "For the town"}
 	elif over.has("idea"):
 		var i := armies.idea(over.idea)
 		c = {"name": i.name, "text": i.text, "rule": i.rule, "color": "#8a5fb0", "label": "Idea", "corner": "Known" if armies.knows(player, i.id) else "%d seconds" % int(i.seconds)}
@@ -223,4 +274,4 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	var s := 1.75
 	var wide := WGPaper.CARD * s
 	var where := Rect2(Vector2(_box.position.x - wide.x - 26.0, clampf(hud._mouse.y - wide.y * 0.4, 12.0, hud.size.y - wide.y - 60.0)).floor(), wide)
-	WGPaper.card(hud, c, where, func(box: Rect2): if kind and art: art.draw(hud, kind, box) else: WGPaper.sign(hud, over.get("idea", ""), Color("#8a5fb0"), box))
+	WGPaper.card(hud, c, where, func(box: Rect2): if kind and art: art.draw(hud, kind, box) else: WGPaper.sign(hud, over.get("idea", over.get("item", "")), Color(str(c.color)), box))

@@ -20,6 +20,9 @@ const SAY_SECONDS := 3.4
 var towns: WGTowns
 var player := 0
 var view: WGView3D
+## The player opens the chart of the campaign.
+signal chart_wanted
+
 ## Returns true while the world stands still, such as under a card.
 var busy := func() -> bool: return false
 
@@ -41,6 +44,8 @@ var _note_left := 0.0
 ## Places where something happens to the player's people: { at, left, bad }.
 var _alarms: Array[Dictionary] = []
 var armies: WGArmies
+var campaign: WGCampaign
+var _chart := Rect2()
 ## The card book at the side of the screen.
 var book := WGWarBook.new()
 ## Something from the book or an army in the hand: { unit }, { army, card }, { army } or { idea }.
@@ -62,11 +67,16 @@ func setup(over: WGView3D) -> void:
 	view.overlay.mouse_exited.connect(func(): if not _pressed: _mouse = Vector2.INF; queue_redraw())
 
 
-func open(with: WGTowns, and_armies: WGArmies = null) -> void:
+func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = null) -> void:
 	_let_go()
 	towns = with
 	armies = and_armies if and_armies and and_armies.exists() else null
+	campaign = in_campaign if in_campaign and in_campaign.exists() else null
 	book.armies = armies
+	book.campaign = campaign
+	if campaign:
+		campaign.news.connect(_on_news)
+		campaign.awarded.connect(_on_awarded)
 	if armies:
 		armies.happened.connect(_on_war)
 	_says.clear()
@@ -173,6 +183,34 @@ func _on_war(who: int, what: String, id: int) -> void:
 		"home": tell("%s is back home." % _army_name(id))
 
 
+func _on_news(who: int, them: int, what: String) -> void:
+	var nation := "Nation %d" % (who + 1)
+	match what:
+		"ember":
+			if who == player:
+				tell("You carry home an ember of nation %d. %d of %d." % [them + 1, campaign.stands[who].taken, int(campaign.rules.embers_to_win)])
+			elif them == player:
+				tell("%s took an ember from your hearth!" % nation)
+			else:
+				tell("%s took an ember from nation %d." % [nation, them + 1])
+		"cold":
+			if them == player:
+				tell("Your hearth is cold. Storm somebody and bring a fire home.")
+		"city":
+			var short: bool = campaign.embers_for_city(who) > campaign.stands[who].taken
+			tell(("You are a city now." + (" Nobody believes it without somebody else's ember." if short else " Stay one for a while and the island is yours.")) if who == player else "%s calls itself a city." % nation)
+		"sits": tell("You have been king of the hill for half of the time it takes." if who == player else "%s has been king of the hill for half of the time it takes." % nation)
+		"ahead": tell("You are close to winning this island. They noticed." if who == player else "%s is close to winning this island!" % nation)
+
+
+func _on_awarded(one: Dictionary, how: String) -> void:
+	var title: String = campaign.items[one.id].name
+	if one.player == player:
+		tell("%s is yours! %s" % [title, one.story])
+	elif how != "taken":
+		tell("Nation %d has found %s." % [one.player + 1, title])
+
+
 func _army_name(id: int) -> String:
 	return WGWarBook.NAMES[clampi(armies.armies(player).find(armies.army(player, id)), 0, WGWarBook.NAMES.size() - 1)]
 
@@ -223,6 +261,8 @@ func _find(at: Vector2) -> Dictionary:
 	for a in _alarms:
 		if at.distance_to(_alarm_spot(a)) < 20.0:
 			return {"alarm": a.at}
+	if _chart.has_point(at):
+		return {"chart": true}
 	for s in _shelf:
 		if s.box.has_point(at):
 			return {"kind": s.kind}
@@ -294,6 +334,8 @@ func _grab(at: Vector2) -> void:
 	var on := _find(at)
 	if on.has("alarm"):
 		view.look_at_cell(on.alarm, 430.0)
+	elif on.has("chart"):
+		chart_wanted.emit()
 	elif on.has("book"):
 		if on.book.has("page"):
 			book.page = on.book.page
@@ -307,6 +349,11 @@ func _grab(at: Vector2) -> void:
 				_held = on.book.duplicate()
 		elif on.book.has("army"):
 			_grab_army(on.book)
+		elif on.book.has("item"):
+			if campaign.items[on.book.item].for == "gang":
+				_held = {"item": on.book.item}
+			else:
+				tell("That is for the whole town. It works already.")
 	elif on.has("army"):
 		if on.player != player:
 			tell("That army belongs to nation %d." % (on.player + 1))
@@ -355,6 +402,10 @@ func _carry_held(cell: Vector2) -> void:
 		if part.has("army"):
 			_target = part
 			_why = armies.recruit_refusal(player, part.army, _held.unit)
+	elif _held.has("item"):
+		if part.has("card"):
+			_target = part
+			_why = campaign.give_refusal(player, _held.item, part.card)
 	elif _held.has("card"):
 		if part.has("army") and part.army != _held.army:
 			_target = part
@@ -398,6 +449,8 @@ func _drop_held() -> void:
 		tell(why)
 	elif _held.has("unit"):
 		why = armies.recruit(player, _target.army, _held.unit)
+	elif _held.has("item"):
+		why = campaign.give(player, _held.item, _target.card)
 	elif _held.has("card"):
 		why = armies.move_card(player, _held.army, _held.card, _target.army) if _target.has("army") else armies.dismiss(player, _held.army, _held.card)
 	elif _held.has("idea"):
@@ -411,6 +464,8 @@ func _drop_held() -> void:
 func _held_text() -> String:
 	if _held.has("unit"):
 		return "Train them for %s" % _army_name(_target.army).to_lower() if _target else "Drop it on a slot"
+	if _held.has("item"):
+		return "Give it to them" if _target else "Drop it on a gang"
 	if _held.has("card"):
 		return "" if _target.is_empty() else ("Join %s" % _army_name(_target.army).to_lower() if _target.has("army") else "Back to work in the town")
 	if _held.has("idea"):
@@ -608,6 +663,7 @@ func _draw() -> void:
 	for a in _alarms:
 		_draw_alarm(a)
 	_draw_stock()
+	_draw_chart()
 	_draw_shelf()
 	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), _held)
 	_draw_note()
@@ -637,7 +693,7 @@ func _draw_stock() -> void:
 	_sheet(box)
 	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 4.0, INK)
 	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 2.5, Color("#cf9a3e"))
-	draw_string(WGDeckHud.title_font(), box.position + Vector2(12, 27), "%s, %s" % [towns.rank(player), str(towns.rules.get("age", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, INK)
+	draw_string(WGDeckHud.title_font(), box.position + Vector2(12, 27), "%s, %s" % [towns.rank(player), str(campaign.age().name if campaign else towns.rules.get("age", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, INK)
 	for i in 3:
 		var good := WGTowns.GOODS[i]
 		var at := box.position + Vector2(10 + i * 74, 36)
@@ -647,6 +703,39 @@ func _draw_stock() -> void:
 	_line(box.position + Vector2(12, 98), "%d goblins, %d beds%s" % [towns.people(player), towns.beds(player), ", %d armed" % towns.fighters(player).size() if towns.fighters(player) else ""], 18)
 	if idle > 0:
 		_line(box.position + Vector2(0, 98), "%d idle" % idle, 18, RULE, box.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## The rolled up chart of the campaign, with a candle on it that burns down until the world ends.
+func _draw_chart() -> void:
+	_chart = Rect2()
+	if campaign == null:
+		return
+	var up := 3.0 if _over.has("chart") else 0.0
+	var box := Rect2(26, 142 - up, 212, 40)
+	_chart = box.grow_individual(12, 6, 32, 8)
+	draw_rect(box.grow(3), INK)
+	draw_rect(box, PAPER)
+	draw_rect(Rect2(box.position.x, box.end.y - 9, box.size.x, 9), PAPER_SHADE)
+	draw_rect(Rect2(box.position.x, box.position.y + 5, box.size.x, 1), PAPER_SHADE)
+	for x: float in [box.position.x - 9, box.end.x]:
+		draw_rect(Rect2(x - 3, box.position.y + 3, 15, box.size.y - 6), INK)
+		draw_rect(Rect2(x, box.position.y + 6, 9, box.size.y - 12), WOOD)
+	# A ribbon in the color of the nation holds it together.
+	draw_rect(Rect2(box.position.x + 14, box.position.y - 2, 12, box.size.y + 4), INK)
+	draw_rect(Rect2(box.position.x + 16, box.position.y, 8, box.size.y), view.towns.colors[player % view.towns.colors.size()])
+	_line(box.position + Vector2(36, 26), "Island %d of %d" % [campaign.island, int(campaign.rules.islands)], 21)
+	var left := campaign.time_left() / float(campaign.rules.doom_seconds)
+	var foot := box.position + Vector2(box.size.x + 32, box.size.y + 2)
+	var high := 8.0 + 34.0 * left
+	draw_rect(Rect2(foot + Vector2(-11, -5), Vector2(22, 8)), INK)
+	draw_rect(Rect2(foot + Vector2(-8, -3), Vector2(16, 4)), WOOD)
+	draw_rect(Rect2(foot + Vector2(-7, -5 - high), Vector2(14, high)), INK)
+	draw_rect(Rect2(foot + Vector2(-5, -3 - high), Vector2(10, high - 2)), Color("#f1e3c4") if left > 0.3 else Color("#e2a08a"))
+	draw_rect(Rect2(foot + Vector2(1, -1 - high), Vector2(4, high * 0.4)), PAPER_SHADE)
+	var lick := sin(Time.get_ticks_msec() * 0.009) * 1.5
+	var tip := foot + Vector2(lick, -20 - high)
+	draw_colored_polygon(PackedVector2Array([foot + Vector2(-6, -7 - high), tip, foot + Vector2(6, -7 - high), foot + Vector2(0, -3 - high)]), INK)
+	draw_colored_polygon(PackedVector2Array([foot + Vector2(-3.5, -7.5 - high), tip + Vector2(0, 4), foot + Vector2(3.5, -7.5 - high), foot + Vector2(0, -5 - high)]), Color("#ffb04a") if left > 0.15 else Color("#a45fe0"))
 
 
 ## A plank with a small model of everything that can be built, and its price on a tag.
@@ -829,6 +918,8 @@ func _draw_tag() -> void:
 		bad = _why != ""
 	elif _over.has("alarm"):
 		text = "Go and look"
+	elif _over.has("chart"):
+		text = "The sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "The boat is waiting"
 	elif _over.has("army"):
 		var a := armies.army(_over.player, _over.army)
 		text = ("%s. %s" % [_army_name(a.id), WGWarBook.state(armies, player, a)] if _over.player == player else "Army of nation %d" % (_over.player + 1)) + ", %d gangs" % armies.fit(a).size()
@@ -922,11 +1013,13 @@ func describe_building(who: int, id: int) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("kind") or _over.has("alarm") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")
 		if kind != "":
 			book.small(self, armies.kinds[kind], Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
+	elif _held.has("item"):
+		book.trinket(self, campaign.items[_held.item], Rect2(_mouse + Vector2(-40, -30), Vector2(80, 50)))
 	elif _held.has("army"):
 		WGWarBook._flag(self, _mouse + Vector2(-2, 10), 2.2, view.towns.colors[player % view.towns.colors.size()])
 	elif _held.has("idea"):
