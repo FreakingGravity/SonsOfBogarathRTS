@@ -213,7 +213,7 @@ func _pay(player: int, cost: Dictionary) -> void:
 func _volunteer(player: int) -> Dictionary:
 	var second := {}
 	for v: Dictionary in towns.towns[player].folk:
-		if v.arm != "" or v.phase == "held" or not v.load.is_empty():
+		if v.phase == "held" or not v.load.is_empty():
 			continue
 		if v.job.is_empty():
 			return v

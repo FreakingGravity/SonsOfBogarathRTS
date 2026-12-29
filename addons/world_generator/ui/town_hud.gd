@@ -153,27 +153,25 @@ func _process(delta: float) -> void:
 
 
 func _on_clash(who: int, them: int, what: String, at: Vector2) -> void:
-	if who != player and not (what == "beaten" and them == player):
+	if who != player or what != "army":
 		return
-	match what:
-		"seen":
-			if _note_left <= 0.0:
-				tell("Raiders from nation %d are on your land!" % (them + 1))
-		"army": tell("An army of nation %d is on your land!" % (them + 1))
-		"robbed": tell("Nation %d took a load from you. Beat them before they get home." % (them + 1))
-		"beaten": tell("Your fighters sent one of nation %d home." % (them + 1) if who == player else "Nation %d beat one of your fighters. It limps home." % (who + 1))
-	# One mark for one place.
+	tell("An army of nation %d is on your land!" % (them + 1))
+	_alarm(at, true)
+
+
+## Marks a place where something happens. One mark for one place.
+func _alarm(at: Vector2, bad: bool) -> void:
 	for a in _alarms.duplicate():
 		if a.at.distance_to(at) * towns._world.cell_meters() < 300.0:
 			_alarms.erase(a)
-	_alarms.append({"at": at, "left": 12.0, "bad": who == player and what != "beaten"})
+	_alarms.append({"at": at, "left": 12.0, "bad": bad})
 
 
 func _on_happened(who: int, what: String, id: int) -> void:
 	if who != player:
 		return
 	match what:
-		"born", "hungry", "empty", "armed", "loot", "robbed", "beaten":
+		"born", "hungry", "empty":
 			say(id, what)
 		"built":
 			view.towns.dirty = true
@@ -529,19 +527,8 @@ func _carry() -> void:
 		_target = _place_at(_mouse)
 		if _target.is_empty():
 			_target = {"cell": cell}
-		if _armed():
-			# A fighter dropped on foreign land goes to rob it.
-			var whose: int = _target.get("player", towns.owner_at(cell))
-			if whose >= 0 and whose != player:
-				_target = {"raid": whose}
-				if towns.towns[whose].home != towns.towns[player].home:
-					_why = "They live where a club is no use."
-		elif _target.get("player", player) != player:
+		if _target.get("player", player) != player:
 			_why = "That belongs to nation %d." % (_target.player + 1)
-
-
-func _armed() -> bool:
-	return _held_id >= 0 and towns.villager(player, _held_id).arm != ""
 
 
 func _drop() -> void:
@@ -725,7 +712,7 @@ func _draw_stock() -> void:
 		_draw_model(good, Rect2(at, Vector2(40, 40)))
 		_line(at + Vector2(40, 27), str(int(t.goods[good])), 20, RULE if good == "food" and t.hungry else INK)
 	var idle := towns.idle(player).size()
-	_line(box.position + Vector2(12, 98), "%d goblins, %d beds%s" % [towns.people(player), towns.beds(player), ", %d armed" % towns.fighters(player).size() if towns.fighters(player) else ""], 18)
+	_line(box.position + Vector2(12, 98), "%d goblins, %d beds" % [towns.people(player), towns.beds(player)], 18)
 	if idle > 0:
 		_line(box.position + Vector2(0, 98), "%d idle" % idle, 18, RULE, box.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
 
@@ -902,11 +889,8 @@ func advice() -> String:
 			return "Something is only half built. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
 			return "Drop a goblin on the Storage Camp to haul its goods to the hearth."
-	if towns.clock > float(towns.rules.get("fight", {}).get("raid_after", INF)) * 0.6 and towns.fighters(player).is_empty():
-		var yard: Array = t.buildings.filter(func(b): return towns.kinds[b.kind].get("train", false))
-		return "The others will come for your goods. Set down a Clubbing Ground." if yard.is_empty() else "Drop a goblin on the Clubbing Ground to give it a club."
-	if towns.fighters(player).any(func(v): return v.job.get("do", "") == "guard") and not towns.supply_lines(player).is_empty() and towns.fighters(player).all(func(v): return v.job.get("do", "") == "guard"):
-		return "Drop a fighter on your Storage Camp to guard its supply line, or on foreign land to raid."
+	if armies and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("train", false)):
+		return "The others are raising armies. Set down a Clubbing Ground."
 	if armies and not armies._house(player, "train").is_empty() and armies.armies(player).all(func(a): return a.cards.is_empty()):
 		return "Take a unit card from the book and drop it on a slot of your first army."
 	if armies and towns.clock > float(armies.rules.attack_after) and armies.armies(player).any(func(a): return armies.is_home(player, a) and armies.fit(a).size() >= 3 and armies.strength(a) > 0.9):
@@ -968,15 +952,6 @@ func _draw_tag() -> void:
 
 
 func _order_text(target: Dictionary) -> String:
-	if target.has("raid"):
-		return "Raid nation %d" % (target.raid + 1)
-	if _armed():
-		if target.has("node"):
-			return "Fighters gather nothing"
-		if target.has("id"):
-			var k: Dictionary = towns.kinds[towns.building(player, target.id).kind]
-			return "Hand back the club" if k.get("train", false) else ("Guard the supply line" if k.get("line", false) else "Guard this")
-		return "Stand guard here" if target else ""
 	if target.has("node"):
 		return "Gather " + towns.node(target.node).get("id", "")
 	if target.has("id"):
@@ -986,9 +961,6 @@ func _order_text(target: Dictionary) -> String:
 			return "Build it"
 		if k.has("farm"):
 			return "Tend the mushrooms"
-		if k.get("train", false):
-			var short := towns.lacks_club(player)
-			return "Learn to use a club" if short == "" else short
 		return "Haul to the hearth" if k.get("line", false) else "Rest here"
 	return "Stand here" if target else ""
 
@@ -998,11 +970,9 @@ func describe(who: int, id: int) -> String:
 	var v := towns.villager(who, id)
 	if v.is_empty():
 		return ""
-	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth", "train": "Learns to use a club", "guard": "Fighter on guard", "patrol": "Fighter, guards the supply line", "raid": "Fighter on a raid"}.get(v.job.get("do", ""), "Has nothing to do")
+	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth"}.get(v.job.get("do", ""), "Has nothing to do")
 	if v.job.get("do", "") == "gather":
 		text += " " + str(towns.node(v.job.node).get("id", ""))
-	if v.phase in ["limp", "heal"]:
-		text = "Beaten fighter, needs a rest"
 	var parts: PackedStringArray = []
 	for good: String in v.load:
 		parts.append("%d %s" % [v.load[good], good])
@@ -1027,9 +997,6 @@ func describe_building(who: int, id: int) -> String:
 		text += ", empty" if parts.is_empty() else ", holds " + ", ".join(parts)
 		var hands := towns.workers(who, id)
 		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". Nobody hauls"
-		var guards := towns.fighters(who, id).size()
-		if guards > 0:
-			text += ", %d on guard" % guards
 	elif k.has("farm"):
 		text += ", %d of %d workers" % [towns.workers(who, id), k.get("workers", 1)]
 	return text if who == player else "Nation %d. %s" % [who + 1, text]

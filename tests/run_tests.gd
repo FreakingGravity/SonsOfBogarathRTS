@@ -1884,12 +1884,8 @@ func towns() -> void:
 		if not hauler.load.is_empty():
 			break
 	ok(hauler.load.get("stone", 0.0) == float(tables.town.haul), "with a full sledge")
-	var theirs: float = t.towns[1].goods.stone
-	var loot := t.intercept(1, 0, hauler.id)
-	ok(loot.get("stone", 0.0) == 40.0 and t.towns[1].goods.stone == theirs + 40.0 and hauler.load.is_empty(), "another nation can take the load")
-	ok(t.intercept(1, 0, hauler.id).is_empty() and t.intercept(0, 0, hauler.id).is_empty(), "but only once, and not from itself")
 	t.pass_time(120.0)
-	ok(is_equal_approx(me.goods.stone, stone + 60.0), "the rest arrives (%.0f)" % (me.goods.stone - stone))
+	ok(is_equal_approx(me.goods.stone, stone + 100.0), "all of it arrives (%.0f)" % (me.goods.stone - stone))
 
 	# Hunger.
 	me.goods.food = 0.0
@@ -2041,39 +2037,10 @@ func town_screen() -> void:
 	press.call(good, false)
 	ok(t.towns[0].buildings.size() == 2 and view.towns.ghost.is_empty(), "and sets it down")
 	ok(Array(view.scenery.keep_clear).any(func(c): return c.is_equal_approx(t.towns[0].buildings[1].at)), "trees make room for it")
-	# A fighter onto foreign land, and an alarm.
-	var strong: Dictionary = t.villager(0, id)
-	strong.arm = "club"
-	strong.health = 5.0
-	var foe: int = t.towns.filter(func(n): return n.player != 0 and n.home == t.towns[0].home)[0].player
-	view.look_at_cell(home, 500.0, true)
-	for i in 20:
-		await process_frame
-	strong.at = home + Vector2(0.0, 40.0 / ui.world.cell_meters())
-	strong.was = strong.at
-	strong.path = PackedVector2Array()
-	view.towns.dirty = true
-	view.wake()
-	for i in 3:
-		await process_frame
-	var shown: Dictionary = view.towns.seen.filter(func(v): return v.player == 0 and v.id == id)[0]
-	press.call(hud._on_screen(shown.at + Vector3(0, shown.tall * 0.5, 0)), true)
-	var picked := hud._held_id
-	if picked != id and picked >= 0:
-		strong = t.villager(0, picked)
-		strong.arm = "club"
-		strong.health = 5.0
-	view.look_at_cell(t.hearth(foe).at, 500.0, true)
-	for i in 20:
-		await process_frame
-	move.call(hud._on_screen(view.terrain.to_world(t.hearth(foe).at, true)))
+	# An alarm.
+	t.clash.emit(0, 1, "army", home)
 	await process_frame
-	ok(hud._target.get("raid", -1) == foe, "a fighter held over foreign land would raid it")
-	press.call(hud._mouse, false)
-	ok(strong.job == {"do": "raid", "player": foe}, "and goes there when it is dropped")
-	t.clash.emit(0, foe, "robbed", home)
-	await process_frame
-	ok(hud._alarms.size() == 1 and hud._find(hud._alarm_spot(hud._alarms[0])).has("alarm"), "a robbery puts a mark on the view that can be clicked")
+	ok(hud._alarms.size() == 1 and hud._find(hud._alarm_spot(hud._alarms[0])).has("alarm"), "a foreign army puts a mark on the view that can be clicked")
 	# Another world and back again.
 	ui._town_tools._pause.button_pressed = false
 	ui._keep_edits()
@@ -2089,15 +2056,12 @@ func town_screen() -> void:
 	root.size = small
 
 
-## Fighters: training, guarding, raids on supply lines, and loads that are won back.
+## Supply lines without a battle: only armies fight, and nobody is robbed by a single goblin with a club.
 func raids() -> void:
 	var tables := WGTables.load_default()
 	var w := build({"world_seed": 5}, tables)
 	var t := WGTowns.new(w, tables)
-	for n in t.towns:
-		n.auto = false
 	var land: Array = t.towns.filter(func(n): return n.home == "land")
-	var sea: Array = t.towns.filter(func(n): return n.home == "sea")
 	var me: Dictionary = land[0]
 	var p: int = me.player
 	var them: Dictionary = {}
@@ -2105,7 +2069,6 @@ func raids() -> void:
 		if them.is_empty() and not t.route(p, me.buildings[0].at, n.buildings[0].at).is_empty():
 			them = n
 	ok(not them.is_empty(), "another nation can be reached on foot")
-	var q: int = them.player
 	var way := t.route(p, me.buildings[0].at, them.buildings[0].at)
 	ok(range(way.size() - 1).all(func(i): return t._straight("land", way[i], way[i + 1])), "the long way there only crosses open ground (%d corners)" % way.size())
 	var start := Time.get_ticks_msec()
@@ -2114,122 +2077,38 @@ func raids() -> void:
 		t.route(p, me.buildings[0].at + Vector2(i % 9, 0) * 0.2, them.buildings[0].at)
 	var each := (Time.get_ticks_msec() - start) / 200.0
 	ok(each < 60.0, "a long way is found quickly (%.1f ms)" % each)
-	var clashes: Array = []
-	t.clash.connect(func(who, other, what, _at): clashes.append([who, other, what]))
-
-	# Training.
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
-	them.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
-	var pupil: Dictionary = me.folk[0]
+	me.auto = false
 	var yard := t._add_building(me, "yard", t._choose_spot(me, "yard"), 1.0)
-	ok(t.assign(p, pupil.id, {"raid": q}) != "", "only fighters go raiding")
-	ok(t.assign(p, pupil.id, {"id": yard.id}) == "" and pupil.job.do == "train", "a villager learns to use a club")
-	t.pass_time(40.0)
-	ok(pupil.arm == "club" and pupil.health == 5.0 and me.goods.wood == 890.0 and me.goods.stone == 890.0, "and has one, for its price")
-	ok(t.fighters(p).size() == 1 and pupil.job.do == "guard", "it stands guard")
-	ok(t.assign(p, pupil.id, {"node": t.nodes()[0]}) != "", "it gathers nothing")
-	ok(t.assign(p, pupil.id, {"id": yard.id}) == "" and pupil.arm == "" and pupil.job.is_empty(), "it can hand the club back")
-	me.goods.wood = 5.0
-	ok("club" in t.assign(p, pupil.id, {"id": yard.id}), "without wood there is no club")
-	me.goods.wood = 900.0
-	var arm := func(v: Dictionary) -> void:
-		v.arm = "club"
-		v.health = 5.0
-	if not sea.is_empty():
-		arm.call(pupil)
-		ok(t.assign(p, pupil.id, {"raid": sea[0].player}) != "", "nobody raids the sea floor on foot")
+	var one: Dictionary = me.folk[0]
+	ok(t.assign(p, one.id, {"id": yard.id}) == "" and one.job.is_empty(), "a villager at the Clubbing Ground stays a villager")
 
-	# A raid on an unguarded line.
-	var camp := t._add_building(them, "camp", t._choose_spot(them, "camp"), 1.0)
-	camp.store = {"stone": 400.0}
-	var hauler: Dictionary = them.folk[0]
-	t.assign(q, hauler.id, {"id": camp.id})
-	var raider: Dictionary = pupil
-	arm.call(raider)
-	raider.at = t._lurk(me, q)
-	raider.was = raider.at
-	ok(t.owner_at(raider.at) == q, "raiders wait on the land of the others")
-	ok(t.assign(p, raider.id, {"raid": q}) == "" and raider.job == {"do": "raid", "player": q}, "a raid begins")
-	for i in 900:
-		t.pass_time(0.2)
-		if not raider.load.is_empty():
-			break
-	ok(raider.load.get("stone", 0.0) > 0.0, "the raider takes a load of stone")
-	ok(clashes.has([q, p, "seen"]) and clashes.has([q, p, "robbed"]), "the owner hears about both")
-	ok(t.owner_at(raider.at) == q, "the loot is still on their land")
-	var loot: float = raider.load.stone
-	var stone: float = me.goods.stone
-	var long := 0
-	while not raider.load.is_empty() and long < 6000:
-		t.pass_time(0.2)
-		long += 1
-	ok(me.goods.stone == stone + loot, "it counts once the raider is home (%d seconds)" % (long / 5))
-	ok(raider.job.do == "raid" and raider.phase == "go", "then it goes back for more")
-
-	# A guarded line: the guards win the load back.
-	t.assign(p, raider.id, {"cell": t._beside(me, me.buildings[0], 1)})
-	var guards: Array = them.folk.slice(1, 4)
-	for v: Dictionary in guards:
-		arm.call(v)
-		ok(t.assign(q, v.id, {"id": camp.id}) == "" and v.job.do == "patrol", "a fighter guards the line")
-	ok(t.workers(q, camp.id) == 1 and t.fighters(q, camp.id).size() == 3, "guards don't count as haulers")
-	raider.at = guards[0].at
-	raider.was = raider.at
-	raider.load = {"wood": 33.0}
-	raider.job = {"do": "raid", "player": q}
-	t._begin(me, raider)
-	var wood: float = them.goods.wood
-	for i in 300:
-		t.pass_time(0.2)
-		if raider.health <= 0.0:
-			break
-	ok(raider.health <= 0.0 and raider.load.is_empty(), "three guards beat one raider")
-	ok(clashes.has([q, p, "beaten"]), "and say so")
-	ok(raider in me.folk and raider.phase == "limp", "it limps home alive")
-	ok(t.assign(p, raider.id, {"raid": q}) != "", "and can't be sent out again yet")
-	t.pass_time(60.0)
-	ok(them.goods.wood == wood + 33.0, "the load is back where it belongs")
-	t.pass_time(600.0)
-	ok(raider.health == 5.0, "after a rest it is fit again")
-
-	# A cell on foreign land is a raid too.
-	var other: Dictionary = them.folk[1]
-	t.assign(q, other.id, {"cell": me.buildings[0].at})
-	ok(other.job.do == "raid", "a fighter sent to foreign land raids it")
-
-	# Saves from before there were fighters.
+	# Saves from when single goblins fought.
 	var old := t.to_dict()
 	for n: Dictionary in old.towns:
 		for v: Dictionary in n.folk:
-			for key: String in WGTowns.FIGHTER:
-				v.erase(key)
-			if v.job.get("do", "") in ["raid", "guard", "patrol"]:
-				v.job = {}
-				v.phase = ""
-				v.path = PackedVector2Array()
+			v.merge({"arm": "", "health": 0.0, "foe": {}, "known": false, "leg": 0})
+		var i := 0
+		for job: Dictionary in [{"do": "raid", "player": 1}, {"do": "patrol", "id": 2}, {"do": "guard", "cell": Vector2(3, 3)}, {"do": "train", "id": yard.id}]:
+			n.folk[i].job = job
+			n.folk[i].phase = ["chase", "limp", "heal", "work"][i]
+			n.folk[i].arm = "club" if i < 3 else ""
+			i += 1
 	var again := WGTowns.from_dict(old, w, tables)
-	again.pass_time(30.0)
-	ok(again.towns[0].folk.size() >= t.towns[0].folk.size() and again.fighters(0).is_empty(), "towns saved by 0.17 go on")
+	ok(again.towns.all(func(n): return n.folk.all(func(v): return not v.has("arm") and not v.job.get("do", "") in ["raid", "patrol", "guard", "train"])), "fighters of older saves put their clubs down")
+	again.pass_time(60.0)
+	ok(again.towns[1].folk.size() >= t.towns[1].folk.size() and again.idle(1).size() < 3, "and find work")
 
-	# Everybody against everybody, twice.
+	# Everybody on their own, twice.
 	var a := WGTowns.new(w, tables)
 	var b := WGTowns.new(w, tables)
 	for x: WGTowns in [a, b]:
 		x.towns[0].auto = true
-	var seen := {}
-	a.clash.connect(func(_who, _other, what, _at): seen[what] = true)
 	a.pass_time(840.0)
 	for i in 420:
 		b.pass_time(2.0)
-	ok(a.to_dict().towns.hash() == b.to_dict().towns.hash(), "the same time gives the same raids")
-	ok(seen.has("seen") and seen.has("beaten"), "nations raid each other by themselves: %s" % [seen.keys()])
-	ok(a.towns.all(func(n): return a.fighters(n.player).size() >= 2), "all of them have fighters")
+	ok(a.to_dict().towns.hash() == b.to_dict().towns.hash(), "the same time gives the same towns")
 	ok(a.towns.all(func(n): return n.goods.values().all(func(g): return g >= 0.0)), "nobody owes goods")
 	ok(a.towns.all(func(n): return n.folk.all(func(v): return a._stands(n.home, v.at))), "everybody stands on good ground")
-	var c := WGTowns.from_dict(a.to_dict(), w, tables)
-	a.pass_time(30.0)
-	c.pass_time(30.0)
-	ok(a.towns.map(func(n): return a.fighters(n.player).size()) == c.towns.map(func(n): return c.fighters(n.player).size()), "a save in the middle of a raid goes on")
 
 
 # --- Battles -------------------------------------------------------------------------------

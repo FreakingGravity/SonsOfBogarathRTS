@@ -88,7 +88,6 @@ func _init() -> void:
 	_add("pebble", WGTownMeshes.pebble(), _look)
 	_add("band", WGCreatureMesh.mesh_of(WGTownMeshes.headband()), _skin)
 	_add("sledge", WGCreatureMesh.mesh_of(WGTownMeshes.sledge()), _skin)
-	_add("club", WGCreatureMesh.mesh_of(WGTownMeshes.club()), _skin)
 	for kind in GEAR:
 		_add("gear_" + kind, null, _skin)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
@@ -225,7 +224,7 @@ func _put_places(eye: Vector3) -> void:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
-		if not key in ["near", "far", "band", "sledge", "club", "glow", "pole", "cloth"] and not key.begins_with("load_") and not key.begins_with("gear_"):
+		if not key in ["near", "far", "band", "sledge", "glow", "pole", "cloth"] and not key.begins_with("load_") and not key.begins_with("gear_"):
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		var at := _ground(Vector2(cell) + Vector2(0.5, 0.5))
@@ -508,7 +507,7 @@ func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3)
 func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
-	for key in ["near", "far", "band", "sledge", "club", "glow", "load_food", "load_wood", "load_stone", "pole", "cloth"]:
+	for key in ["near", "far", "band", "sledge", "glow", "load_food", "load_wood", "load_stone", "pole", "cloth"]:
 		rows[key] = PackedFloat32Array()
 	for kind in GEAR:
 		rows["gear_" + kind] = PackedFloat32Array()
@@ -524,7 +523,6 @@ func _put_villagers(eye: Vector3) -> void:
 		for v: Dictionary in t.folk:
 			var lifted: bool = held.get("id", -1) == v.id and held.player == t.player
 			var cell: Vector2 = held.cell if lifted else towns.place_of(v)
-			# Raiders can be far from home, so everybody is measured alone.
 			if eye.distance_to(terrain.to_world(cell)) > GONE + 400.0:
 				continue
 			moving = moving or running
@@ -535,8 +533,7 @@ func _put_villagers(eye: Vector3) -> void:
 				continue
 			var size := VILLAGER * clampf(pow(far / 600.0, 0.9), 1.0, 1.8) * (0.93 + 0.14 * WGHash.unit(v.id, 96, t.player))
 			var walks: bool = not v.path.is_empty() and v.was != v.at
-			var fights: bool = not walks and not v.foe.is_empty()
-			var works: bool = v.phase == "work" and (v.arm == "" or v.job.do == "train")
+			var works: bool = v.phase == "work"
 			var pace := 0.75 if walks else (0.45 if works else 0.0)
 			var stride: float = v.gone / (size * 0.62) if walks else (clock * 1.3 if works else 0.0)
 			var yaw: float = v.yaw + (sin(clock * 0.7 + v.id) * 0.35 if not walks and not works else 0.0)
@@ -545,13 +542,6 @@ func _put_villagers(eye: Vector3) -> void:
 				pace = 1.0
 				stride = clock * 2.2
 				yaw = sin(clock * 3.0) * 0.5 + PI
-			elif fights:
-				# Swings with the whole body.
-				pace = 1.0
-				stride = clock * 3.0
-				yaw += sin(clock * 11.0 + v.id) * 0.45
-			elif v.phase == "limp":
-				yaw += sin(clock * 6.0) * 0.4
 			elif v.phase == "dizzy":
 				yaw += clock * 5.0
 			var c := cos(yaw) * size
@@ -565,8 +555,6 @@ func _put_villagers(eye: Vector3) -> void:
 			band[13] = color.g
 			band[14] = color.b
 			rows.band.append_array(band)
-			if v.arm != "":
-				rows.club.append_array(row)
 			var hauls: bool = v.job.get("do", "") == "haul"
 			if hauls:
 				rows.sledge.append_array(row)

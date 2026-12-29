@@ -120,6 +120,6 @@ func _tell() -> void:
 	var words: PackedStringArray = []
 	for t in towns.towns:
 		if t.player != _nation.selected:
-			words.append("%d: %s, %d goblins, %d armed" % [t.player + 1, towns.rank(t.player), t.folk.size(), towns.fighters(t.player).size()])
+			words.append("%d: %s, %d goblins, %d gangs" % [t.player + 1, towns.rank(t.player), t.folk.size(), towns.people(t.player) - t.folk.size()])
 	_state.text = "   ".join(words)
 	_state.tooltip_text = "\n".join(words)

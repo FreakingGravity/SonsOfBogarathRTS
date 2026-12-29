@@ -358,8 +358,6 @@ func _check_towns(resource_ids: Dictionary) -> void:
 			_check_number(b, key, title, 1.0)
 		if not b.get("start", false):
 			_check_number(b, "seconds", title, 1.0)
-		if b.get("train", false):
-			_check_fight(town.get("fight"))
 		if b.has("farm") and not b.farm in WGTowns.GOODS:
 			errors.append("%s: farm must be one of %s" % [title, ", ".join(WGTowns.GOODS)])
 	if town_buildings.filter(func(b): return b.get("start", false) and b.get("drop", false)).size() != 1:
@@ -388,17 +386,6 @@ func _check_city() -> void:
 			for id in h.get(pair[0], []):
 				if not pair[1].any(func(e): return e.id == id):
 					errors.append("%s: unknown %s \"%s\"" % [title, pair[0], id])
-
-
-func _check_fight(rules: Variant) -> void:
-	if not rules is Dictionary:
-		errors.append("Town: a building that trains needs \"fight\" rules")
-		return
-	_check_goods(rules.get("cost"), "Town fight")
-	for key in ["train_seconds", "health", "heal_seconds", "pace", "sight", "share"]:
-		_check_number(rules, key, "Town fight", 0.1)
-	for key in ["hit", "hit_at_home", "most", "raid_after"]:
-		_check_number(rules, key, "Town fight", 0.0)
 
 
 func _check_battles() -> void:
