@@ -1,6 +1,5 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, cities, city_screen. No group runs all of them.
 ## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, menu. No group runs all of them.
 
 var _checks := 0
@@ -3386,7 +3385,23 @@ func menu() -> void:
 	ok(tab._towns.clock == clock, "nothing happens during the pause")
 	key.call(KEY_ESCAPE)
 	ok(not paused and game._kind == "", "and Esc goes on")
+	_rich(tab._towns, tab._campaign.armies, 0)
+	tab._towns.towns[0].most = 150
+	tab._campaign.owned.append({"id": "honest_axe", "player": 0, "card": -1, "island": 1, "story": ""})
+	tab._campaign._refresh()
+	ok(tab._campaign.armies.spies.train(0) == "", "a spy is trained")
 	tab._towns.towns[0].goods.wood = 77.0
+	var houses := WGCity.houses(tab._towns.city, 150, tab._towns.age)
+	var habits: PackedStringArray = tab._towns.habit_ids
+	# The war map has no need for the toolbar.
+	tab._space._distance_to = tab._space._farthest()
+	tab._space._jump()
+	tab._space.wake()
+	for i in 200:
+		await process_frame
+		if tab._space.war_map.covers():
+			break
+	ok(tab._space.war_map.covers(), "the war map opens without the dev tools")
 	ok(await game.save_game(), "the campaign is saved")
 	clock = tab._towns.clock
 	game.to_menu()
@@ -3394,6 +3409,9 @@ func menu() -> void:
 	plates.cont.pressed.emit()
 	await arrive.call()
 	ok(game.campaign and game.tool._towns.clock >= clock and game.tool._towns.towns[0].goods.wood >= 77.0, "Continue goes on where it was saved")
+	var back: WGTowns = game.tool._towns
+	ok(not game.tool._campaign.armies.spies.spy(0).is_empty() and game.tool._campaign.items_of(0).size() == 1, "with its spy and its rare item")
+	ok(houses > 0 and WGCity.houses(back.city, back.most_people(0), back.age) >= houses and back.habit_ids == habits, "and its grown city")
 	game.to_menu()
 	# A new campaign keeps the old file.
 	game.start_game({"world_seed": 6, "size": 256, "player_count": 2, "sea_player_count": 0})
