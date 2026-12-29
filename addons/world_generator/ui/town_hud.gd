@@ -551,7 +551,7 @@ func _army_target(cell: Vector2) -> Dictionary:
 		return {"player": on.player, "town": true}
 	for c in towns._world.crystals:
 		var spot := Vector2(c.pos) + Vector2(0.5, 0.5)
-		if c.layer < 0 and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
+		if c.layer == towns.layer_of(player) and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
 			return {"crystal": c.id}
 	return {"cell": cell}
 

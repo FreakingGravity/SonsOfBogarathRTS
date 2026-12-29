@@ -42,6 +42,7 @@ var dirty := true
 var moving := false
 var running := false
 ## A building in the player's hand: { kind, cell, fits }, or {}.
+var _layer := -1
 var ghost := {}
 ## A villager in the player's hand: { player, id, cell }, or {}.
 var held := {}
@@ -171,17 +172,20 @@ func clearings() -> PackedVector2Array:
 	if towns == null or world == null:
 		return out
 	var reach := 900.0 / world.cell_meters()
-	for t in towns.towns:
+	var here := _here()
+	for t in here:
 		for b: Dictionary in t.buildings:
 			out.append(b.at)
 	for cell: Vector2i in towns.nodes():
 		var spot := Vector2(cell) + Vector2(0.5, 0.5)
-		if towns.towns.any(func(t): return spot.distance_to(t.buildings[0].at) < reach):
+		if here.any(func(t): return spot.distance_to(t.buildings[0].at) < reach):
 			out.append(spot)
 	# The cities. One point for everything that stands close together is enough.
 	var some := {}
 	var m := world.cell_meters()
 	for player: int in _cities:
+		if not here.any(func(t): return t.player == player):
+			continue
 		var plan: Dictionary = _cities[player].plan
 		for h in plan.houses + plan.yards + plan.gates:
 			some[Vector2i((h.at * m / 22.0).floor())] = h.at
@@ -195,13 +199,22 @@ func clearings() -> PackedVector2Array:
 	return out
 
 
+## The nations that live on the layer on show.
+func _here() -> Array:
+	var layer := terrain.relief.layer if terrain.relief else -1
+	return towns.towns.filter(func(t): return WGWorld.layer_of(t.home) == layer)
+
+
 func refresh(sketch: bool) -> void:
 	moving = false
 	if towns == null or world == null or terrain.relief == null or not towns.exists():
 		return
-	visible = terrain.relief.layer < 0
+	visible = not _here().is_empty()
 	if not visible:
 		return
+	if _layer != terrain.relief.layer:
+		_layer = terrain.relief.layer
+		dirty = true
 	for key in ["shape_map", "light_map", "world_size", "cells", "eye", "height_scale", "haze", "show_water", "submerged", "murk"]:
 		for m in materials():
 			m.set_shader_parameter(key, terrain.shared(key))
@@ -219,11 +232,11 @@ func refresh(sketch: bool) -> void:
 func _put_places(eye: Vector3) -> void:
 	if _age != towns.age:
 		_dress()
-	for t in towns.towns:
+	for t in _here():
 		if not _many.has("hut_" + towns.habit(t.player)):
 			_add("hut_" + towns.habit(t.player), WGCityMeshes.hut(towns.habit(t.player), _age), _look)
 	var cities: Array[Dictionary] = []
-	for t in towns.towns:
+	for t in _here():
 		if eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
 			cities.append(_city_rows(t))
 	var rows := {}
@@ -231,6 +244,8 @@ func _put_places(eye: Vector3) -> void:
 		if not key in ["near", "far", "band", "sledge", "glow", "pole", "cloth"] and not key.begins_with("load_") and not key.begins_with("gear_"):
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
+		if towns.layer_at(cell) != terrain.relief.layer:
+			continue
 		var at := _ground(Vector2(cell) + Vector2(0.5, 0.5))
 		var far := eye.distance_to(at)
 		if far > GONE:
@@ -241,7 +256,7 @@ func _put_places(eye: Vector3) -> void:
 		var s: float = NODE * clampf(far / NEAR, 1.0, 1.5) * (0.6 + 0.4 * n.left / maxf(n.amount, 1.0))
 		_put(rows["node_" + (n.id if rows.has("node_" + n.id) else "food")], at, Vector3.ZERO, s, WGHash.unit(93, cell.x, cell.y) * 1.2 - 0.6)
 	_draw_up_borders()
-	for t in towns.towns:
+	for t in _here():
 		var color: Color = colors[t.player % colors.size()]
 		var home := _ground(t.buildings[0].at)
 		for b: Dictionary in t.buildings:
@@ -517,7 +532,7 @@ func _put_villagers(eye: Vector3) -> void:
 		rows["gear_" + kind] = PackedFloat32Array()
 	_put_armies(rows, eye)
 	_put_spies(rows, eye)
-	for t in towns.towns:
+	for t in _here():
 		var home := _ground(t.buildings[0].at)
 		var away := eye.distance_to(home)
 		var fire := (0.62 + 0.12 * sin(clock * 9.0 + t.player) * sin(clock * 5.3)) * (0.5 if t.hungry else 1.0)
@@ -586,7 +601,7 @@ func _put_armies(rows: Dictionary, eye: Vector3) -> void:
 	seen_armies.clear()
 	if armies == null or not armies.exists():
 		return
-	for t in towns.towns:
+	for t in _here():
 		var color: Color = colors[t.player % colors.size()]
 		for a: Dictionary in t.war.armies:
 			var some := armies.fit(a)
@@ -634,7 +649,7 @@ func _put_spies(rows: Dictionary, eye: Vector3) -> void:
 	seen_spies.clear()
 	if armies == null or not armies.exists() or not armies.spies.exists():
 		return
-	for t in towns.towns:
+	for t in _here():
 		var s := armies.spies.spy(t.player)
 		if s.get("done", 0.0) < 1.0 or not armies.spies.seen_by(eyes, t.player):
 			continue

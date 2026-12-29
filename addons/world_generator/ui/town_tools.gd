@@ -74,7 +74,7 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	var chosen := maxi(_nation.selected, 0)
 	_nation.clear()
 	for t in towns.towns:
-		_nation.add_item("Nation %d%s" % [t.player + 1, " (underwater)" if t.home == "sea" else ""])
+		_nation.add_item("Nation %d%s" % [t.player + 1, {"sea": " (underwater)", "deep": " (deep dark)"}.get(t.home, "")])
 	if _nation.item_count > 0:
 		_nation.select(mini(chosen, _nation.item_count - 1))
 	_choose()
@@ -92,9 +92,14 @@ func _choose() -> void:
 	_hud.show_hand(running)
 
 
+## The layer the chosen nation lives on.
+func layer() -> int:
+	return towns.layer_of(_nation.selected) if towns and _nation.selected >= 0 and _nation.selected < towns.towns.size() else -1
+
+
 func go_home() -> void:
 	if towns and not towns.towns.is_empty():
-		look_at.emit(-1, towns.hearth(_nation.selected).at, 430.0, INF)
+		look_at.emit(towns.layer_of(_nation.selected), towns.hearth(_nation.selected).at, 430.0, INF)
 
 
 func _process(delta: float) -> void:

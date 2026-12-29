@@ -346,7 +346,7 @@ func _draw_marks() -> void:
 	var on := towns != null and towns.exists()
 	for w in _world.starts:
 		var p := spot(Vector2(w.pos) + middle)
-		if p == Vector2.INF:
+		if p == Vector2.INF or w.home == "deep":
 			continue
 		var huts := 1
 		if on and w.player < towns.towns.size():
@@ -355,7 +355,7 @@ func _draw_marks() -> void:
 	_draw_armies(s)
 	for w in _world.starts:
 		var p := spot(Vector2(w.pos) + middle)
-		if p != Vector2.INF:
+		if p != Vector2.INF and w.home != "deep":
 			var who := "You" if w.player == player else NATION % (w.player + 1)
 			WGWarMapArt.words(_marks, WGDeckHud.title_font(), p + Vector2(0, s * 1.95), who, int(s * 0.95), WGWarMapArt.RED if w.player == player else WGWarMapArt.INK)
 	_draw_visitors(s)
@@ -367,6 +367,9 @@ func _armies() -> Array[Dictionary]:
 	if armies == null or not armies.exists():
 		return out
 	for t in armies.towns.towns:
+		# What goes on below is on no map.
+		if t.home == "deep":
+			continue
 		var home := 0
 		for a: Dictionary in t.war.armies:
 			var gangs := armies.fit(a).size()

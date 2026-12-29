@@ -37,7 +37,7 @@ var rules := {}
 var kinds := {}
 ## What villagers say, by situation.
 var lines := {}
-## One per nation: { player, home, auto, goods, grown (seconds towards the next villager), hungry, folk,
+## One per nation: { player, home ("land", "sea" or "deep"), auto, goods, grown (seconds towards the next villager), hungry, folk,
 ## buildings, next }. A building is { id, kind, at, turn, done (0 to 1), store }. A villager is { id, at,
 ## was, yaw, gone, job, then, phase, wait, load, path }. A job is { do, node or id }.
 var towns: Array[Dictionary] = []
@@ -55,6 +55,8 @@ var age := 0
 var _taken := {}
 var _nodes := {}
 var _world: WGWorld
+## The ground the nations of every home live on, by home. See WGWorld.ground().
+var _lands := {}
 var _left := 0.0
 var _grids := {}
 ## Which piece of connected ground every cell belongs to, by home. 0 is closed.
@@ -93,21 +95,45 @@ func use(world: WGWorld) -> void:
 	_roads.clear()
 	_routes.clear()
 	_blocked.clear()
+	_lands.clear()
+	world.forget_ground()
+	for home: String in ["land", "sea", "deep"]:
+		_lands[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
 	for r in world.resources:
-		if r.layer < 0 and rules.gives.has(r.id):
+		if r.layer == layer_at(r.pos) and rules.gives.has(r.id):
 			_nodes[r.pos] = {"id": r.id, "good": rules.gives[r.id], "amount": r.amount}
 	for s in world.shrines:
 		_blocked.append(Vector3(s.pos.x + 0.5, s.pos.y + 0.5, SHRINE_ROOM))
 		for spot in WGBogarite.workshop_spots(world, s):
 			_blocked.append(Vector3(spot.x, spot.y, WORKSHOP_ROOM))
 	for c in world.crystals:
-		if c.layer < 0:
+		if c.layer == layer_at(c.pos):
 			_blocked.append(Vector3(c.pos.x + 0.5, c.pos.y + 0.5, SHRINE_ROOM))
 	for e in world.entrances:
 		_blocked.append(Vector3(e.pos.x + 0.5, e.pos.y + 0.5, SHRINE_ROOM))
 	for t in towns:
 		for v: Dictionary in t.folk:
 			_begin(t, v)
+
+
+## The layer that counts at a place of the map: that of the nation starting closest to it. Starts are far
+## apart, so a nation in the caves and one under the sky never get in each other's way.
+func layer_at(cell: Vector2) -> int:
+	var least := INF
+	var out := -1
+	if _lands["deep"] == _world:
+		return out
+	for s in _world.starts:
+		var far := cell.distance_squared_to(s.pos)
+		if far < least:
+			least = far
+			out = WGWorld.layer_of(s.home)
+	return out
+
+
+## The layer a nation lives on.
+func layer_of(player: int) -> int:
+	return WGWorld.layer_of(towns[player].home)
 
 
 # --- Founding ------------------------------------------------------------------------------
@@ -233,12 +259,15 @@ func workers(player: int, id: int) -> int:
 
 
 ## Whose land a place is, or -1. Every finished building claims a circle. Where the circles of two nations
-## meet, the land goes to the one that is deeper inside its own.
-func owner_at(cell: Vector2) -> int:
+## meet, the land goes to the one that is deeper inside its own. With a home, only nations on the same layer
+## count: nobody trespasses by walking over somebody's roof.
+func owner_at(cell: Vector2, home := "") -> int:
 	var best := -1
 	var least := 1.0
 	var m := _world.cell_meters()
 	for t in towns:
+		if home != "" and WGWorld.layer_of(home) != WGWorld.layer_of(t.home):
+			continue
 		for b: Dictionary in t.buildings:
 			if b.done < 1.0:
 				continue
@@ -267,7 +296,7 @@ func border(player: int, apart := 48.0) -> PackedVector2Array:
 
 
 func _on_edge(player: int, from: Dictionary, spot: Vector2) -> bool:
-	if owner_at(spot) != player:
+	if owner_at(spot, towns[player].home) != player:
 		return false
 	var m := _world.cell_meters()
 	for b: Dictionary in towns[player].buildings:
@@ -295,7 +324,7 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 	var v := villager(player, id)
 	if v.is_empty():
 		return "Nobody there."
-	var carried: bool = target.has("from") and owner_at(target.from) == player and _stands(t.home, target.from)
+	var carried: bool = target.has("from") and owner_at(target.from, t.home) == player and _stands(t.home, target.from)
 	if carried:
 		v.at = target.from
 		v.was = v.at
@@ -385,7 +414,7 @@ func refusal(player: int, kind: String, cell: Vector2) -> String:
 	var why := _ground_refusal(t, kind, cell)
 	if why != "":
 		return why
-	if owner_at(cell) != player:
+	if owner_at(cell, t.home) != player:
 		return "That is outside the border."
 	return "There is no way to it." if route(player, hearth(player).at, cell).is_empty() else ""
 
@@ -767,7 +796,7 @@ func _choose_spot(t: Dictionary, kind: String) -> Vector2:
 			continue
 		var out := float(kinds[from.kind].border)
 		var cell: Vector2 = from.at + Vector2.from_angle(WGHash.unit(salt, 2, i) * TAU) * lerpf(40.0, out, sqrt(WGHash.unit(salt, 3, i))) / m
-		if owner_at(cell) != t.player or _ground_refusal(t, kind, cell) != "":
+		if owner_at(cell, t.home) != t.player or _ground_refusal(t, kind, cell) != "":
 			continue
 		var far := cell.distance_to(home) * m
 		var score := -far
@@ -780,7 +809,7 @@ func _choose_spot(t: Dictionary, kind: String) -> Vector2:
 				if cell.distance_to(Vector2(n)) * m < 170.0:
 					score += 90.0
 		else:
-			score += WGCity.likes(habit(t.player), _world, home, cell)
+			score += WGCity.likes(habit(t.player), _lands[t.home], home, cell)
 		if score > most and _way_long(t.player, home, cell) < cell.distance_to(home) * 1.6 + 60.0 / m:
 			most = score
 			best = cell
@@ -796,7 +825,8 @@ func _stands(home: String, cell: Vector2) -> bool:
 	var i := _world.index(c)
 	if home == "sea":
 		return _world.sea_passable[i] == 1
-	return _world.passable[i] == 1 and _world.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]
+	var land: WGWorld = _lands[home]
+	return land.passable[i] == 1 and land.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]
 
 
 ## A place around something for one of many who stand there, so they don't stand in each other.
@@ -988,8 +1018,9 @@ func _wide_grid(home: String) -> AStarGrid2D:
 	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	g.update()
 	var sea := home == "sea"
-	var walk := _world.sea_passable if sea else _world.passable
-	var water := _world.water
+	var land: WGWorld = _lands[home]
+	var walk := land.sea_passable if sea else land.passable
+	var water := land.water
 	var ford := WGWorld.Water.FORD
 	var none := WGWorld.Water.NONE
 	var piece := PackedInt32Array()

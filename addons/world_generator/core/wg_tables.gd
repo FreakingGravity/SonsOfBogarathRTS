@@ -225,6 +225,8 @@ func _check_creatures(resource_ids: Dictionary) -> void:
 		for m in b.get("moves", ["land"]):
 			if not m in WGCreatures.MOVES:
 				errors.append("%s: moves must be among %s" % [title, ", ".join(WGCreatures.MOVES)])
+		if not str(b.get("spawn", "land")) in WGCreatures.SPAWNS:
+			errors.append("%s: spawn must be one of %s" % [title, ", ".join(WGCreatures.SPAWNS.keys())])
 		_check_paint(b.get("paint", {}), title)
 		_check_traits(b.get("traits", {}), title)
 	for a in animals:
@@ -257,7 +259,7 @@ func _check_creatures(resource_ids: Dictionary) -> void:
 		var title := "Creature card \"%s\"" % c.id
 		if str(c.get("name", "")) == "":
 			errors.append(title + " needs a name")
-		if not str(c.get("slot", "")) in WGCreatures.SLOTS:
+		if not str(c.get("slot", "")) in WGCreatures.SLOTS and str(c.get("slot", "")) != WGCreatures.FREE:
 			errors.append("%s: slot must be one of %s" % [title, ", ".join(WGCreatures.SLOTS)])
 		if not c.get("effects") is Array or c.effects.is_empty():
 			errors.append(title + " needs a list of effects")
@@ -280,6 +282,8 @@ func _check_creatures(resource_ids: Dictionary) -> void:
 					_check_paint(e, title)
 				"trait":
 					_check_traits(e, title)
+				"slot":
+					_check_number(e, "add", title, 1.0)
 				"moves":
 					if not str(e.get("add", "")) in WGCreatures.MOVES:
 						errors.append("%s: moves must add one of %s" % [title, ", ".join(WGCreatures.MOVES)])

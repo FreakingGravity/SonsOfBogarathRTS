@@ -32,9 +32,27 @@ extends Resource
 @export_range(2, 12) var player_count: int = 6
 ## How many of those nations start under water. The rest start on land.
 @export_range(0, 12) var sea_player_count: int = 2
+## Where every nation starts, by player: "land", "sea" or "deep" for the caves. Counts instead of the two
+## numbers above. Empty leaves it to them, and nobody starts in the caves.
+@export var homes: Array = []
+## What the nations that run themselves are like, by player: an id from "tempers" in the army rules, or "".
+@export var tempers: Array = []
 ## Worlds scoring below this are rerolled, up to max_attempts.
 @export_range(0.0, 1.0) var fairness_target: float = 0.75
 @export_range(1, 10) var max_attempts: int = 4
+
+
+## How many nations there are.
+func nations() -> int:
+	return homes.size() if not homes.is_empty() else player_count
+
+
+## How many of them start somewhere.
+func living_in(home: String) -> int:
+	if not homes.is_empty():
+		return homes.count(home)
+	var sea := mini(sea_player_count, player_count)
+	return {"sea": sea, "land": player_count - sea}.get(home, 0)
 
 
 func to_dict() -> Dictionary:

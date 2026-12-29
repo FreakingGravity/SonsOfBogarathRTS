@@ -206,6 +206,8 @@ static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGBoga
 ## Where the refinery, the orb assembly and the orb storage of a nation stand, in cells: side by side
 ## around its shrine, on the most even ground of the same kind.
 static func workshop_spots(world: WGWorld, shrine: Dictionary) -> Array[Vector2]:
+	if shrine.has("layer"):
+		world = world.ground("deep")
 	var middle := Vector2(shrine.pos) + Vector2(0.5, 0.5)
 	var here := world.index(shrine.pos)
 	var out: Array[Vector2] = []

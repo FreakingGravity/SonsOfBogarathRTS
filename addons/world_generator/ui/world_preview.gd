@@ -222,7 +222,7 @@ func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
 	if made.attempts > 1:
 		_status.text += " after %d rerolls" % (made.attempts - 1)
 	if made.starts.is_empty():
-		_status.text += "\nNo room for %d nations. Use fewer, or change the amount of land." % made.config.player_count
+		_status.text += "\nNo room for %d nations. Use fewer, or change the amount of land." % made.config.nations()
 	elif made.fairness.total < made.config.fairness_target:
 		_status.text += "\nBelow the fairness target. This is the fairest map found."
 	shown.emit(true)
@@ -484,7 +484,7 @@ func _refresh_view() -> void:
 	_visitor_tools.visible = _creature_tools.visible
 	_town_tools.running = _in_3d.button_pressed and _show_town.button_pressed
 	_town_tools.visible = dev and _town_tools.running
-	_town_hud.show_hand(_town_tools.running and _layer() < 0 and not _space.driving)
+	_town_hud.show_hand(_town_tools.running and _layer() == _town_tools.layer() and not _space.driving)
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
@@ -632,8 +632,10 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 				WGDeckHud.draw_tag(canvas, p, play)
 	if layer < 0 and _dragon and not inked:
 		_draw_visitors(canvas, place)
-	if layer < 0 and not inked:
+	if layer <= 0 and not inked:
 		for s in world.starts:
+			if WGWorld.layer_of(s.home) != layer:
+				continue
 			var p: Vector2 = place.call(Vector2(s.pos) + middle)
 			if p == Vector2.INF or (_show_town.button_pressed and canvas != _map and _space.distance() < 2500.0):
 				continue

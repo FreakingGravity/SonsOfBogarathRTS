@@ -1253,6 +1253,8 @@ func creatures() -> void:
 	for id: String in c.cards:
 		var plain := {}
 		for base: String in c.bodies:
+			if c.is_free(id):
+				continue
 			var made := c.make(base, [id])
 			plain = c.make(base, [])
 			ok(made.name != plain.name and (made.shape != plain.shape or made.paint != plain.paint or made.parts != plain.parts
@@ -1285,13 +1287,13 @@ func creatures() -> void:
 		var reason := c.refusal(0, id)
 		refused += int(reason != "")
 		ok(c.play(0, id) == (reason == ""), "a card is played unless there is a reason against it")
-	ok(c.nations[0].cards.size() == 3 and refused == c.nations[0].drawn - 3 and c.plays_left(0) == 0, "three cards are played")
+	ok(c.filled(0) == c.room(0) and refused == c.nations[0].drawn - c.nations[0].cards.size() and c.plays_left(0) == 0, "all the room is filled")
 	var first: String = c.nations[0].cards[0]
 	ok(c.take_back(0, first) and c.nations[0].hand.has(first) and c.play(0, first), "a card can be taken back and played again")
 	ok(c.finish(0) and c.nations[0].hand.is_empty() and not c.choose_body(0, "winged") and not c.take_back(0, first), "a finished creature stays as it is")
 	for i in c.nations.size():
 		c.choose_for(i)
-		ok(c.nations[i].done and c.nations[i].cards.size() == c.plays_of(c.nations[i].body), "nation %d chooses by itself" % (i + 1))
+		ok(c.nations[i].done and c.filled(i) == c.room(i), "nation %d chooses by itself" % (i + 1))
 		if i > 0:
 			ok(c.creature(i).moves.has(w.starts[i].home), "its creature can live at home")
 	ok(c.choose_body(-1, "tar_toad") and c.practice.hand.size() == 7 and c.nations.size() == w.starts.size(), "practice starts from an animal")
@@ -1330,7 +1332,7 @@ func creatures() -> void:
 	for slot in WGCreatures.SLOTS:
 		in_book += c.book(slot).size()
 		ok(c.book(slot).size() >= 4, "the book has a page for %s" % slot)
-	ok(in_book == c.cards.size(), "every card is in the book")
+	ok(in_book == c.cards.keys().filter(func(id): return not c.is_free(id)).size(), "every card that changes something is in the book")
 	c.reset(-1)
 	c.take("stilts")
 	ok(c.practice.cards.is_empty(), "no cards without a body")

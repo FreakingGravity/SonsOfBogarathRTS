@@ -141,7 +141,7 @@ func _on_clear() -> void:
 func _on_visit() -> void:
 	for h in creatures.own_herds(world):
 		if h.player == _nation.selected:
-			look_at.emit(-1, h.cell, 130.0, INF)
+			look_at.emit(h.layer, h.cell, 130.0, INF)
 
 
 func _on_again() -> void:
