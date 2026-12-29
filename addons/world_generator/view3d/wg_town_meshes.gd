@@ -387,6 +387,28 @@ static func site() -> ArrayMesh:
 	return m.mesh()
 
 
+## Poles and planks around something that is being built, one unit wide and tall.
+static func scaffold() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	var posts: Array[Vector3] = []
+	for i in 6:
+		posts.append(_way(i, 6) * (0.92 + 0.05 * (i % 2)))
+		m.limb(posts[i], posts[i] * 0.94 + Vector3(0.02, 0.86 + 0.06 * (i * 5 % 3), 0), 0.028, WOOD if i % 2 else WOOD_DARK, 5)
+	for i in 6:
+		var a := posts[i]
+		var b := posts[(i + 1) % 6]
+		for high: float in [0.36, 0.72]:
+			if (i + int(high * 3.0)) % 4 < 3:
+				m.limb(a * 1.03 + Vector3(0, high, 0), b * 1.03 + Vector3(0, high + 0.03 * (i % 2), 0), 0.020, STRAW if i % 3 == 0 else WOOD, 4)
+	# A ladder that somebody will fall off.
+	for side: float in [-0.07, 0.07]:
+		m.limb(Vector3(1.18, 0, side + 0.3), Vector3(0.84, 0.80, side + 0.3), 0.018, WOOD_DARK, 4)
+	for i in 5:
+		var up := 0.12 + i * 0.15
+		m.limb(Vector3(1.18 - up * 0.42, up, 0.22), Vector3(1.18 - up * 0.42, up, 0.38), 0.014, WOOD, 4)
+	return m.mesh()
+
+
 ## Heaps of goods, about one unit wide.
 static func heap(good: String) -> ArrayMesh:
 	var m := WGPropMeshes.new()

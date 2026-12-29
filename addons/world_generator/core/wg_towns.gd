@@ -36,6 +36,8 @@ const OLD: PackedStringArray = ["arm", "health", "foe", "known", "leg"]
 const SHRINE_ROOM := 44.0
 const WORKSHOP_ROOM := 24.0
 const NODE_ROOM := 16.0
+## What counts as close to a town that is about to start, in metres.
+const NEARBY := 500.0
 
 var rules := {}
 var kinds := {}
@@ -75,6 +77,8 @@ var _routes := {}
 var _blocked: Array[Vector3] = []
 ## The template of every nation: { habit, plots }.
 var _templates := {}
+## How the land around every hearth bends the plan of its town. See WGCity.lay().
+var _lays := {}
 
 
 func _init(world: WGWorld = null, tables: WGTables = null) -> void:
@@ -113,6 +117,7 @@ func use(world: WGWorld) -> void:
 	for home: String in ["land", "sea", "deep"]:
 		_lands[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
 	_templates.clear()
+	_lays.clear()
 	for r in world.resources:
 		if r.layer == layer_at(r.pos) and rules.gives.has(r.id):
 			_nodes[r.pos] = {"id": r.id, "good": rules.gives[r.id], "amount": r.amount}
@@ -169,6 +174,69 @@ func _found(start: Dictionary) -> void:
 	_add_building(t, kind, at, 1.0)
 	for i in int(rules.folk):
 		_add_villager(t, i)
+
+
+## Whether a nation may still choose where its town starts. Nothing has happened yet, and its player has not set the
+## hearth down so far.
+func unsettled(player: int) -> bool:
+	var t := towns[player]
+	return clock == 0.0 and not t.auto and not t.has("rebel") and not t.get("settled", false) and t.buildings.size() == 1 and t.folk.all(func(v): return v.job.is_empty())
+
+
+## Why a town can't start at a place, or "". The hearth may be carried around the land the nation starts on.
+func settle_refusal(player: int, cell: Vector2) -> String:
+	var t := towns[player]
+	var m := _world.cell_meters()
+	var from := hearth(player)
+	if from.at.distance_to(cell) * m > float(rules.get("settle", 0.0)):
+		return "Too far for something this heavy."
+	var why := _ground_refusal(t, from.kind, cell, from)
+	if why != "":
+		return why
+	for o in towns:
+		if o.player != player and WGWorld.layer_of(o.home) == WGWorld.layer_of(t.home) and hearth(o.player).at.distance_to(cell) * m < float(kinds[from.kind].border) * 2.0 + 100.0:
+			return "Too close to nation %d." % (o.player + 1)
+	var here := around(player, cell)
+	var there := around(player, from.at)
+	for good: String in ["food", "wood"]:
+		if here[good] < mini(there[good], 2):
+			return "Not enough %s around here." % good
+	return "There is no way to it." if route(player, from.at, cell).is_empty() else ""
+
+
+## How many places to gather each of the goods lie within a short walk.
+func around(player: int, cell: Vector2) -> Dictionary:
+	var out := {"food": 0, "wood": 0, "stone": 0}
+	var reach := NEARBY / _world.cell_meters()
+	for n: Vector2i in _nodes:
+		if cell.distance_to(n) < reach and layer_at(n) == layer_of(player):
+			out[_nodes[n].good] += 1
+	return out
+
+
+## The town of a nation starts here. Everybody comes along. Returns why not, or "".
+func settle(player: int, cell: Vector2) -> String:
+	if not unsettled(player):
+		return "The fire is burning already."
+	var why := settle_refusal(player, cell)
+	if why != "":
+		return why
+	var t := towns[player]
+	t.settled = true
+	hearth(player).at = cell
+	_grids.clear()
+	_roads.clear()
+	_routes.clear()
+	_lays.erase(player)
+	for v: Dictionary in t.folk:
+		v.at = _beside(t, hearth(player), v.id)
+		v.was = v.at
+		v.path = PackedVector2Array()
+	for a: Dictionary in t.get("war", {}).get("armies", []):
+		a.at = cell
+		a.was = cell
+	happened.emit(player, "settled", hearth(player).id)
+	return ""
 
 
 func _add_building(t: Dictionary, kind: String, at: Vector2, done: float) -> Dictionary:
@@ -547,15 +615,32 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 	if _templates.get(player, {}).get("habit", "") != habit(player):
 		_templates[player] = {"habit": habit(player), "plots": WGCity.plots(habit(player), WGCity.salt_of(self, player))}
 	var home: Vector2 = hearth(player).at
-	for p: Dictionary in _templates[player].plots:
-		if out.size() >= most:
-			break
-		if p.role != role:
-			continue
-		var cell := _room_near(t, kind, home + p.at / _world.cell_meters(), 2)
-		if cell != Vector2.INF:
-			out.append({"at": cell, "turn": p.turn, "role": role})
+	var m := _world.cell_meters()
+	# Gentle ground first. Where the land leaves too few places, slopes will do, and then the plan as it was
+	# drawn, so nobody is worse off for living in the hills.
+	for turn in 3:
+		for p: Dictionary in _templates[player].plots:
+			if out.size() >= most:
+				break
+			if p.role != role:
+				continue
+			var to := WGCity.bend(lay(player) if turn < 2 else {}, p.at)
+			if to.x == INF:
+				continue
+			var cell := _room_near(t, kind, home + Vector2(to.x, to.y) / m, 2)
+			if cell == Vector2.INF or (turn == 0 and WGCity.grade(_world, t.home, cell) > WGCity.STEEP):
+				continue
+			if out.all(func(o): return o.at.distance_to(cell) * m > 43.0):
+				out.append({"at": cell, "turn": p.turn + to.z, "role": role})
+	if out.size() > 1:
+		out.sort_custom(func(a, b): return a.at.distance_squared_to(home) < b.at.distance_squared_to(home))
 	return out
+
+
+func lay(player: int) -> Dictionary:
+	if not _lays.has(player) or _lays[player].home != hearth(player).at:
+		_lays[player] = WGCity.lay(self, player)
+	return _lays[player]
 
 
 ## The place itself, or one a few steps beside it, that has room for a building. INF if there is none.
@@ -610,7 +695,8 @@ func lacks(player: int, kind: String) -> String:
 	return ""
 
 
-func _ground_refusal(t: Dictionary, kind: String, cell: Vector2) -> String:
+## A building that is about to move away is not in the way.
+func _ground_refusal(t: Dictionary, kind: String, cell: Vector2, moves := {}) -> String:
 	var m := _world.cell_meters()
 	var r := float(kinds[kind].radius)
 	for i in 9:
@@ -622,7 +708,7 @@ func _ground_refusal(t: Dictionary, kind: String, cell: Vector2) -> String:
 			return "Something stands there already."
 	for other in towns:
 		for b: Dictionary in other.buildings:
-			if cell.distance_to(b.at) * m < float(kinds[b.kind].radius) + r + 4.0:
+			if cell.distance_to(b.at) * m < float(kinds[b.kind].radius) + r + 4.0 and not is_same(b, moves):
 				return "Something stands there already."
 	var reach := ceili((NODE_ROOM + r) / m)
 	var here := Vector2i(cell.floor())

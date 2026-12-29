@@ -14,6 +14,9 @@ const WALL := 40.0
 const TILES := 64
 ## Water depth where there is none nearby.
 const DRY := -6.0
+## How far the ground slopes back to its old height around a leveled place, in cells, and how deep anybody digs, in metres.
+const PAD_EDGE := 1.7
+const PAD_DEEP := 9.0
 
 var layer: int
 var size: int
@@ -36,6 +39,8 @@ var _raw: PackedFloat32Array
 ## Height of the edge of the shadow over each cell.
 var _shade: PackedFloat32Array
 var _rock_top := -INF
+## Places where the drawn ground is dug level for buildings: x, y and radius in cells, and how thoroughly.
+var pads := PackedVector4Array()
 
 
 static func build(w: WGWorld, layer_index: int) -> WGRelief:
@@ -72,7 +77,98 @@ func copy() -> WGRelief:
 	r._raw = _raw.duplicate()
 	r._shade = _shade.duplicate()
 	r._rock_top = _rock_top
+	r.pads = pads.duplicate()
 	return r
+
+
+## The same relief with the ground leveled in other places.
+func leveled(w: WGWorld, places: PackedVector4Array) -> WGRelief:
+	var r := copy()
+	r.pads = places
+	var known := {}
+	for p in pads:
+		known[p] = 1
+	var changed: Array[Vector4] = []
+	for p in places:
+		if not known.erase(p):
+			changed.append(p)
+	for p: Vector4 in known:
+		changed.append(p)
+	# Places close together are worked out in one go.
+	var areas: Array[Rect2i] = []
+	for p in changed:
+		var reach := ceili(p.z + PAD_EDGE) + 1
+		var area := Rect2i(Vector2i(floori(p.x), floori(p.y)) - Vector2i.ONE * reach, Vector2i.ONE * (reach * 2 + 1))
+		var i := 0
+		while i < areas.size():
+			if areas[i].grow(6).intersects(area):
+				area = area.merge(areas[i])
+				areas.remove_at(i)
+				i = 0
+			else:
+				i += 1
+		areas.append(area)
+	for area in areas:
+		area = area.intersection(Rect2i(0, 0, size, size))
+		if area.has_area():
+			r._bake(w, area, false)
+	return r
+
+
+## Takes over the heights of another relief of the same land.
+func take(from: WGRelief) -> void:
+	shape = from.shape
+	light = from.light
+	bounds = from.bounds
+	wet = from.wet
+	_ground = from._ground
+	_depth = from._depth
+	_raw = from._raw
+	_shade = from._shade
+	pads = from.pads
+
+
+## Digs the ground level under buildings, softly at the edge. Shores, rivers and cliffs stay as they are.
+func _level(w: WGWorld) -> void:
+	var n := size
+	var sums := {}
+	for p in pads:
+		var middle := Vector2i(floori(p.x), floori(p.y))
+		if middle.x < 2 or middle.y < 2 or middle.x >= n - 2 or middle.y >= n - 2:
+			continue
+		var kind := w.water[middle.y * n + middle.x]
+		var reach := ceili(p.z + PAD_EDGE)
+		var spots := PackedInt32Array()
+		var shares := PackedFloat32Array()
+		var mean := 0.0
+		var many := 0.0
+		for y in range(maxi(middle.y - reach, 1), mini(middle.y + reach, n - 2) + 1):
+			for x in range(maxi(middle.x - reach, 1), mini(middle.x + reach, n - 2) + 1):
+				var i := y * n + x
+				var share := 1.0 - smoothstep(p.z, p.z + PAD_EDGE, Vector2(x + 0.5 - p.x, y + 0.5 - p.y).length())
+				if share <= 0.0 or w.cliff[i]:
+					continue
+				var alike := true
+				for j: int in [i, i - 1, i + 1, i - n, i + n]:
+					alike = alike and w.water[j] == kind
+				if not alike:
+					continue
+				spots.append(i)
+				shares.append(share)
+				mean += w.height[i] * share
+				many += share
+		if many <= 0.0:
+			continue
+		mean /= many
+		for k in spots.size():
+			var some: Vector3 = sums.get(spots[k], Vector3.ZERO)
+			some.x += shares[k] * mean
+			some.y += shares[k]
+			some.z = maxf(some.z, shares[k] * p.w)
+			sums[spots[k]] = some
+	for i: int in sums:
+		var some: Vector3 = sums[i]
+		_raw[i] += clampf(some.x / some.y - _raw[i], -PAD_DEEP, PAD_DEEP) * some.z
 
 
 ## What a cutscene needs to turn one relief into the next: { shape, from }. shape is the next shape
@@ -209,10 +305,11 @@ func _highest_floor(w: WGWorld, area: Rect2i) -> float:
 
 
 ## Works out every picture again for one area.
-func _bake(w: WGWorld, area: Rect2i) -> void:
+func _bake(w: WGWorld, area: Rect2i, colors := true) -> void:
 	var all := Rect2i(0, 0, size, size)
 	if layer < 0:
 		_raw = w.height.duplicate()
+		_level(w)
 	else:
 		if area == all:
 			_rock_top = _highest_floor(w, all) + WALL
@@ -235,7 +332,8 @@ func _bake(w: WGWorld, area: Rect2i) -> void:
 	if layer < 0:
 		_cut_rivers(w, near)
 	_bake_shape(near)
-	_bake_color(w, area)
+	if colors:
+		_bake_color(w, area)
 	_measure(near)
 
 

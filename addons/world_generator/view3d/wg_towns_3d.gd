@@ -23,6 +23,8 @@ const BANNER := 34.0
 signal built
 ## A city covers more ground than before. at is its middle in cells, meters how far it reaches.
 signal spread(at: Vector2, meters: float)
+## The ground was dug level or worn bare in a part of the map, in cells.
+signal ground_changed(area: Rect2)
 
 var terrain: WGTerrain3D
 var world: WGWorld:
@@ -64,6 +66,9 @@ var seen_spies: Array[Dictionary] = []
 ## The creatures that the nations made. Whoever has not finished one has goblins. Call dress_up() after a change.
 var creatures: WGCreatures
 
+## Leveled places and trodden paths.
+var ground := WGTownGround.new()
+
 var _look := ShaderMaterial.new()
 var _skin := ShaderMaterial.new()
 var _light := ShaderMaterial.new()
@@ -96,6 +101,7 @@ func _init() -> void:
 	for good in WGTowns.GOODS:
 		_add("heap_" + good, WGTownMeshes.heap(good), _look)
 	_add("site", WGTownMeshes.site(), _look)
+	_add("scaffold", WGTownMeshes.scaffold(), _look)
 	_add("stone", WGTownMeshes.border_stone(), _look)
 	_add("rag", WGTownMeshes.rag(), _look)
 	_add("pebble", WGTownMeshes.pebble(), _look)
@@ -107,6 +113,10 @@ func _init() -> void:
 	var sheet := QuadMesh.new()
 	sheet.size = Vector2(2, 2)
 	_add("glow", sheet, _light)
+	ground.leveled.connect(func() -> void:
+		_cities.values().map(func(c): c.drawn = 0)
+		dirty = true)
+	ground.trodden.connect(func(area: Rect2): ground_changed.emit(area))
 
 
 ## Dresses the nation of player. usual are the colors of all nations by themselves.
@@ -120,6 +130,7 @@ func fly(nation: WGNation, usual: Array[Color], player := 0) -> void:
 
 
 func _exit_tree() -> void:
+	ground.close()
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -143,6 +154,7 @@ func _add(key: String, mesh: Mesh, material: Material) -> void:
 
 func _set_towns(t: WGTowns) -> void:
 	towns = t
+	ground.clear()
 	_edges.clear()
 	_cities.clear()
 	ghost = {}
@@ -313,6 +325,7 @@ func refresh(sketch: bool) -> void:
 	if dirty or eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
 		_sorted_at = eye
 		_put_places(eye)
+		ground.follow(towns, _here(), world, terrain, _cities)
 	dirty = false
 	_put_villagers(eye)
 
@@ -348,6 +361,8 @@ func _put_places(eye: Vector3) -> void:
 		var color: Color = colors[t.player % colors.size()]
 		var home := _ground(t.buildings[0].at)
 		for b: Dictionary in t.buildings:
+			if ghost.get("moves", false) and ghost.player == t.player and b == t.buildings[0]:
+				continue
 			var at := _ground(b.at)
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
 			var r := float(towns.kinds[b.kind].radius)
@@ -355,12 +370,20 @@ func _put_places(eye: Vector3) -> void:
 			if b.get("ruin", false):
 				_put(rows.make_ruin, at, Vector3.ZERO, r / 12.0 * s, b.turn)
 				continue
-			var up := _raised(rows, b, at, r, s, t.player)
+			var up := _raised(rows, b, at, r, s, t.player) if b.done > 0.0 else Vector3.ZERO
 			if b.done < 1.0:
 				_put(rows.site, at, Vector3.ZERO, r * s, b.turn)
 				if b.done > 0.0:
-					# It grows out of the ground while they work on it.
-					_put(rows[house], at, up, s, b.turn, Color(0.9, 0.86, 0.8), 0.12 + 0.88 * b.done)
+					# It goes up from the ground, inside a scaffold and out of heaps that get smaller.
+					var high := _high(house)
+					_put(rows[house], at, up, s, b.turn)
+					rows[house][-1] = -maxf(high * b.done * s, 1.5)
+					_put(rows.scaffold, at, up, r * 0.95 * s, b.turn, Color.WHITE, high * 1.04 / (r * 0.95))
+				var cost := towns.cost_of(t.player, b.kind)
+				for i in 2:
+					if cost.get(WGTowns.GOODS[i + 1], 0) > 0:
+						var beside := Vector3(r * 1.12, 0.3, (i * 1.5 - 0.6) * 11.0).rotated(Vector3.UP, -b.turn)
+						_put(rows["heap_" + WGTowns.GOODS[i + 1]], at, beside * s, lerpf(6.2, 1.8, b.done) * s, 0.8 + i)
 				continue
 			_put(rows[house], at, up, s, b.turn)
 			if b.kind == "hut":
@@ -387,8 +410,10 @@ func _put_places(eye: Vector3) -> void:
 		_put_guide(rows, eye)
 	if ghost:
 		var tint := Color(1.05, 1.7, 0.85) if ghost.fits else Color(1.5, 0.5, 0.42)
-		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), 1.0, ghost.get("turn", 0.0), tint)
-		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius), ghost.get("turn", 0.0), tint)
+		# A hearth on its way is seen from further off than other things in the hand.
+		var large := clampf(eye.distance_to(_ground(ghost.cell)) / 420.0, 1.0, 2.4) if ghost.get("moves", false) else 1.0
+		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), large, ghost.get("turn", 0.0), tint)
+		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius) * large, ghost.get("turn", 0.0), tint)
 	for city in cities:
 		for key: String in city:
 			rows[key].append_array(city[key])
@@ -430,6 +455,12 @@ func _put_plot(out: PackedFloat32Array, p: Dictionary, r: float, wide: float, ti
 
 
 # --- Cities --------------------------------------------------------------------------------
+
+## How tall one of the meshes is.
+func _high(key: String) -> float:
+	var mesh: Mesh = _many[key].mesh
+	return mesh.get_aabb().end.y if mesh else 1.0
+
 
 func _house_key(kind: String, player: int) -> String:
 	if kind != "hut":
@@ -521,7 +552,7 @@ func _city_rows(t: Dictionary) -> Dictionary:
 			stand = hash([stand, b.at, b.done >= 1.0])
 	var key := hash([stand, most, wall, fields / 3, towns.habit(t.player)])
 	if not _cities.has(t.player):
-		_cities[t.player] = {"key": 0, "plan": {}, "shown": float(count), "rows": {}, "drawn": 0, "at": clock}
+		_cities[t.player] = {"key": 0, "plan": {}, "shown": float(count), "rows": {}, "drawn": 0, "at": clock, "far": 0.0}
 	var city: Dictionary = _cities[t.player]
 	if city.key != key:
 		var before: Dictionary = city.plan
@@ -560,7 +591,10 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 		# No two neighbours agree on a color.
 		var tone := 0.88 + 0.26 * WGHash.unit(t.player, 91, i)
 		var warm := lerpf(-0.09, 0.13, WGHash.unit(t.player, 92, i))
-		add.call(home + str(h.kind), _row(_ground(h.at), 0.0, h.size, h.turn, Color(tone * (1.0 + warm), tone, tone * (1.0 - warm)), 0.1 + 0.9 * up))
+		add.call(home + str(h.kind), _row(_ground(h.at), 0.0, h.size, h.turn, Color(tone * (1.0 + warm), tone, tone * (1.0 - warm))))
+		if up < 1.0:
+			out[home + str(h.kind)][-1] = -maxf(_high(home + str(h.kind)) * h.size * up, 1.0)
+			add.call("scaffold", _row(_ground(h.at), 0.0, 9.0 * h.size, h.turn, Color.WHITE, _high(home + str(h.kind)) / 9.0))
 	# Streets only as far as there are houses.
 	var far := 60.0
 	var middle: Vector2 = t.buildings[0].at
@@ -571,9 +605,13 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 			far = maxf(far, b.at.distance_to(middle) * m + 14.0)
 	if shown >= plan.houses.size() - WGCity.STEP * 0.5:
 		far = INF
+	_cities[t.player].far = minf(far, plan.reach + 30.0)
 	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#a9a493"), Color("#8f8b86")][clampi(_age, 0, 4)]
 	for s in plan.streets:
 		var key := "city_canal" if s.kind == "canal" else "city_street"
+		# The first ages only have trodden earth, see WGTownGround.
+		if s.kind != "canal" and _age < 2:
+			continue
 		for i in s.line.size() - 1:
 			if s.line[i].distance_to(middle) * m <= far:
 				add.call(key, _stretch(s.line[i], s.line[i + 1], s.wide, 1.0, 0.7, Color.WHITE if s.kind == "canal" else paving))
@@ -707,7 +745,7 @@ func _put_villagers(eye: Vector3) -> void:
 	_put_armies(rows, eye, turn)
 	_put_spies(rows, eye)
 	for t in _here():
-		var home := _ground(t.buildings[0].at)
+		var home := _ground(ghost.cell if ghost.get("moves", false) and ghost.player == t.player else t.buildings[0].at)
 		var away := eye.distance_to(home)
 		var fire := (0.62 + 0.12 * sin(clock * 9.0 + t.player) * sin(clock * 5.3)) * (0.5 if t.hungry else 1.0)
 		var s := clampf(away / NEAR, 1.0, MOST)
