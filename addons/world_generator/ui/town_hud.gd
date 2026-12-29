@@ -62,6 +62,8 @@ var armies: WGArmies
 var campaign: WGCampaign
 var _chart := Rect2()
 var _stock := Rect2()
+## The switch that lets the nation run itself.
+var _switch := Rect2()
 ## The card book at the side of the screen.
 var book := WGWarBook.new()
 ## Something from the book or an army in the hand: { unit }, { army, card }, { army }, { idea },
@@ -97,6 +99,7 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 		campaign.awarded.connect(_on_awarded)
 	if armies:
 		armies.happened.connect(_on_war)
+		armies.battle_over.connect(_on_far_battle)
 		armies.spies.told.connect(_on_spy)
 		armies.guild.told.connect(_on_guild)
 	_says.clear()
@@ -222,6 +225,19 @@ func _on_war(who: int, what: String, id: int) -> void:
 		"home": tell("%s is back home." % _army_name(id))
 
 
+## Tells how a battle went that was fought without the player, because their nation runs itself.
+func _on_far_battle(report: Dictionary) -> void:
+	var war: Dictionary = report.war
+	if not war.has("due"):
+		return
+	for i in 2:
+		if war.sides[i].player != player:
+			continue
+		var how := "Nobody won your battle with nation %d." if report.winner < 0 else ("You won a battle with nation %d." if report.winner == i else "You lost a battle with nation %d.")
+		var gone: int = report.lost[i].size()
+		announce(how % (war.sides[1 - i].player + 1) + (" %d gang%s wiped out." % [gone, " was" if gone == 1 else "s were"] if gone else ""))
+
+
 func _on_spy(who: int, what: String, them: int, item: String, at: Vector2) -> void:
 	if who != player:
 		return
@@ -326,8 +342,8 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if not _pressed:
 			_over = _find(_mouse)
-			# The land stays put under the book.
-			view.aiming = _over.has("book")
+			# The land stays put under the book and the switch.
+			view.aiming = _over.has("book") or _over.has("switch")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = event.position
@@ -345,13 +361,16 @@ func _on_input(event: InputEvent) -> void:
 		_let_go()
 
 
-## What the hand is over: { kind (on the shelf) }, { villager }, { id (building) } or { node }.
+## What the hand is over: { kind (on the shelf) }, { villager }, { id (building) }, { node } or
+## { switch }.
 func _find(at: Vector2) -> Dictionary:
 	for a in _alarms:
 		if at.distance_to(_alarm_spot(a)) < 20.0:
 			return {"alarm": a.at}
 	if _chart.has_point(at):
 		return {"chart": true}
+	if _switch.has_point(at):
+		return {"switch": true}
 	if _stock.has_point(at):
 		return {"stock": true}
 	for s in _shelf:
@@ -435,6 +454,8 @@ func _grab(at: Vector2) -> void:
 		view.look_at_cell(on.alarm, 430.0)
 	elif on.has("chart"):
 		chart_wanted.emit()
+	elif on.has("switch"):
+		run_itself(not towns.towns[player].auto)
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief"):
 		if armies and armies.guild.exists():
 			_click = {"at": at, "id": -1}
@@ -497,6 +518,13 @@ func _grab(at: Vector2) -> void:
 		view.aiming = true
 		view.overlay.grab_focus()
 		_carry()
+
+
+## Lets the nation decide for itself, like the others do, or takes it back.
+func run_itself(on: bool) -> void:
+	towns.towns[player].auto = on
+	tell("Your goblins decide for themselves now. You can still step in." if on else "Back to you. Everybody goes on with what they were doing.")
+	queue_redraw()
 
 
 ## Whether this is the finished Guild Hall of the player.
@@ -912,6 +940,7 @@ func _draw() -> void:
 	_draw_spies()
 	_draw_stock()
 	_draw_chart()
+	_draw_switch()
 	_draw_shelf()
 	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), _held)
 	_draw_note()
@@ -1071,6 +1100,24 @@ func _draw_chart() -> void:
 	var tip := foot + Vector2(lick, -20 - high)
 	draw_colored_polygon(PackedVector2Array([foot + Vector2(-6, -7 - high), tip, foot + Vector2(6, -7 - high), foot + Vector2(0, -3 - high)]), INK)
 	draw_colored_polygon(PackedVector2Array([foot + Vector2(-3.5, -7.5 - high), tip + Vector2(0, 4), foot + Vector2(3.5, -7.5 - high), foot + Vector2(0, -5 - high)]), Color("#ffb04a") if left > 0.15 else Color("#a45fe0"))
+
+
+## The plate under the chart that lets the nation run itself. It glows while it does.
+func _draw_switch() -> void:
+	var on: bool = towns.towns[player].auto
+	var box := Rect2(14, 198 if campaign else 138, 270, 40)
+	_switch = box
+	WGStone.plate(self, box, on or _over.has("switch"))
+	if on:
+		draw_rect(box.grow(2), AMBER, false, 3.0)
+	_line(box.position + Vector2(14, 27), "Runs itself", 20, AMBER if on else TEXT)
+	_line(box.position + Vector2(0, 27), "On" if on else "Off", 20, AMBER if on else WGStone.MUTED, box.size.x - 74.0, HORIZONTAL_ALIGNMENT_RIGHT)
+	var track := Rect2(box.end.x - 62, box.position.y + 10, 48, 20)
+	draw_rect(track.grow(2), INK)
+	draw_rect(track, AMBER.darkened(0.35) if on else WGStone.SLAB)
+	var knob := Rect2(track.position + Vector2(26 if on else 2, 2), Vector2(20, 16))
+	draw_rect(knob.grow(1), INK)
+	draw_rect(knob, AMBER if on else WGStone.MUTED)
 
 
 ## A ledge with a small model of everything that can be built, and its price on a tag.
@@ -1288,6 +1335,8 @@ func _draw_tag() -> void:
 	elif _over.get("book", {}).has("chief"):
 		var chief: Dictionary = armies.army(player, _over.book.army).chief
 		text = "Pick a commander" if chief.is_empty() else "%s leads them. Click for the Guild Hall" % chief.name
+	elif _over.has("switch"):
+		text = "Take your nation back" if towns.towns[player].auto else "Let your goblins gather, build and fight for themselves"
 	elif _over.has("chart"):
 		text = "The sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "The boat is waiting"
 	elif _over.has("spy"):
@@ -1394,7 +1443,7 @@ func describe_building(who: int, id: int) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")
 		if kind != "":

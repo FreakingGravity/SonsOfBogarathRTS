@@ -2,7 +2,7 @@
 	"chapters": [
 		{"id": "start", "group": "Playing", "title": "First steps", "text": [
 			"You lead a small tribe of goblins on an island full of other tribes. Gather, build, raise armies and win the island before the world ends. Whoever wins {campaign.needs} of the {campaign.islands} islands wins the campaign.",
-			"There are no buttons to play with. Your pointer is a hand. **Pick things up, carry them, and drop them where they should go.** Before you let go, a small sign beside the hand says what will happen, or why it can't.",
+			"There is hardly a button to play with. Your pointer is a hand. **Pick things up, carry them, and drop them where they should go.** Before you let go, a small sign beside the hand says what will happen, or why it can't.",
 			"## Your first ten minutes",
 			"1. Pick up a goblin with a question mark over it and drop it on a berry bush. Send others to trees and stone. Two on each is a good start.",
 			"2. Take a **{buildings.hut.name}** from the shelf at the bottom and set it down inside your border. The nearest free goblin comes to build it.",
@@ -25,6 +25,7 @@
 			"6. **The slot of your spy**.",
 			"7. **The book**. Its pages are Units, Ideas and Finds. Point at a card to read all of it.",
 			"8. **A question mark** over a goblin means it has nothing to do.",
+			"**Runs itself**, the plate under the chart, lets your goblins gather, build, train and go to war without you. It glows while it is on. You can still step in, and another click gives you everything back. Until then, battles are fought without you, and the news tells how they went. It stays on when you sail to the next island.",
 			"A red mark with a **!** shows where something of yours is in trouble. Click it to go there."
 		]},
 		{"id": "controls", "group": "Playing", "title": "Controls and saving", "text": [

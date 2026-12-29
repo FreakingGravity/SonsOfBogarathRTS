@@ -5,6 +5,10 @@
 - **Gather rates.** Under your food, wood and stone stands how much each of them grows or shrinks in a minute. Point at
   them to see what is brought home, what is eaten, what new goblins take, what waits at camps and how long the food
   lasts. Pointing at a goblin, a Storage Camp or a Mushroom Patch shows what it brings in a minute.
+- **Runs itself.** A switch under the sea chart lets your nation gather, build, train and go to war without you, by the same
+  rules as the others. It glows while it is on, and another click gives you everything back. You can still step in at any
+  time. Battles are then fought without you, and the news tells how they went. The switch is saved, and stays on when you
+  sail to the next island.
 - **Your people look like your creature.** Villagers, commanders, gangs and spies are made from the creature their nation
   built in the lobby: body, skin, cards and stretched parts. So are those of the other nations and of rebels, in
   town, on the march, in battle and on the unit cards. Baskets, sledges, clubs, shields, drums and hats fit any body, and
