@@ -646,7 +646,10 @@ func _declare(type: String, attacker: Array, defender: Array, at: Vector2, prize
 	if t.auto and defender[0].auto:
 		war.due = towns.clock + FAR_BATTLE
 		war.out = [null]
-		war.task = WorkerThreadPool.add_task(_fight_far.bind(war.out, setup_of(war), _land_of(war), _world, _tables))
+		# Kept, so that whoever watches it sees the same battle.
+		war.setup = setup_of(war)
+		war.land = _land_of(war)
+		war.task = WorkerThreadPool.add_task(_fight_far.bind(war.out, war.setup, war.land, _world, _tables))
 	else:
 		battle_due.emit(war)
 
@@ -654,9 +657,24 @@ func _declare(type: String, attacker: Array, defender: Array, at: Vector2, prize
 ## The battle of a war, ready to be shown and played. It has its field.
 func begin(war: Dictionary) -> WGBattle:
 	_turn.lock()
-	var b := _make(setup_of(war), _land_of(war), _world, _tables)
+	var b := _make(war.setup if war.has("setup") else setup_of(war), war.land if war.has("land") else _land_of(war), _world, _tables)
 	_turn.unlock()
 	return b
+
+
+## Battles of a nation that go on without the player right now, and can still be watched.
+func far_battles(player: int) -> Array[Dictionary]:
+	return wars.filter(func(w): return w.has("due") and w.sides.any(func(s): return s.player == player))
+
+
+## Somebody wants to see a battle that was going on without them. It is not settled by itself any more: that is up to
+## whoever shows it. Returns false if it is over already.
+func watch(war: Dictionary) -> bool:
+	if not war in wars or not war.has("due"):
+		return false
+	war.erase("due")
+	war.watched = true
+	return true
 
 
 ## What WGBattle needs to know of a war.
@@ -698,6 +716,9 @@ static func _fight_far(out: Array, setup: Dictionary, land: Dictionary, world: W
 ## Settles a war with the result() of its battle: who is lost, who runs home, and who gets what.
 func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 	wars.erase(war)
+	if war.get("task", -1) >= 0:
+		WorkerThreadPool.wait_for_task_completion(war.task)
+		war.task = -1
 	var report := {"war": war, "winner": result.winner, "loot": {}, "lost": [[], []], "best": {}, "fallen": [[], []], "fates": result.fates}
 	for i in 2:
 		var s: Dictionary = war.sides[i]

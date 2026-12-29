@@ -1203,6 +1203,10 @@ func _build_ui() -> void:
 			_space.overlay.grab_focus())
 	_guild_hud.look_at.connect(func(cell: Vector2): _space.look_at_cell(cell, 900.0))
 	_town_hud.guild_wanted.connect(func(id: int): _town_hud._let_go(); _guild_hud.open(_armies, _town_hud.player, _space.towns.colors, id))
+	_town_hud.watch_wanted.connect(func(war: Dictionary):
+		if _armies.watch(war):
+			_battles.append(war)
+			_next_battle.call_deferred())
 	_town_hud.chart_wanted.connect(func(): _voyage_hud.open(_town_hud.player))
 	_visitor_tools.setup(_space, _dragon_hud, _creature_tools)
 	_visitor_tools.look_at.connect(_look_at)

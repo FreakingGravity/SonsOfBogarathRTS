@@ -118,7 +118,8 @@ the main menu opens the world generator on its own. The town, armies, battles an
 toolbar. The World deck, driving and editing still need it.
 
 **Runs itself**, the switch under the chart, sets `auto` of the player's nation, so it decides for itself like the others. Its
-battles are then settled without the battle screen. The same switch is in the dev tools, for any nation.
+battles are then settled without the battle screen, after `WGArmies.FAR_BATTLE` seconds. Until then a plate offers to watch
+them: `WGArmies.watch()` hands the battle to the screen, which plays the same one with the chief in charge. The same switch is in the dev tools, for any nation.
 
 **Pixelated look** in Settings turns the large pixels off and draws everything smoothly in full resolution.
 

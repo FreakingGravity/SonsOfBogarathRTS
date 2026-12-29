@@ -28,6 +28,8 @@ var player := 0
 var view: WGView3D
 ## The player opens the chart of the campaign.
 signal chart_wanted
+## The player wants to see a battle that goes on without them.
+signal watch_wanted(war: Dictionary)
 ## The player wants to see the commanders and everybody else. id is a goblin to show, or -1.
 signal guild_wanted(id: int)
 
@@ -64,6 +66,8 @@ var _chart := Rect2()
 var _stock := Rect2()
 ## The switch that lets the nation run itself.
 var _switch := Rect2()
+## Battles that can be watched: { box, war }.
+var _watch: Array[Dictionary] = []
 ## The card book at the side of the screen.
 var book := WGWarBook.new()
 ## Something from the book or an army in the hand: { unit }, { army, card }, { army }, { idea },
@@ -342,8 +346,8 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if not _pressed:
 			_over = _find(_mouse)
-			# The land stays put under the book and the switch.
-			view.aiming = _over.has("book") or _over.has("switch")
+			# The land stays put under the book, the switch and the battles to watch.
+			view.aiming = _over.has("book") or _over.has("switch") or _over.has("war")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = event.position
@@ -362,7 +366,7 @@ func _on_input(event: InputEvent) -> void:
 
 
 ## What the hand is over: { kind (on the shelf) }, { villager }, { id (building) }, { node } or
-## { switch }.
+## { switch } or { war } (to watch).
 func _find(at: Vector2) -> Dictionary:
 	for a in _alarms:
 		if at.distance_to(_alarm_spot(a)) < 20.0:
@@ -371,6 +375,9 @@ func _find(at: Vector2) -> Dictionary:
 		return {"chart": true}
 	if _switch.has_point(at):
 		return {"switch": true}
+	for w in _watch:
+		if w.box.has_point(at):
+			return {"war": w.war}
 	if _stock.has_point(at):
 		return {"stock": true}
 	for s in _shelf:
@@ -454,6 +461,9 @@ func _grab(at: Vector2) -> void:
 		view.look_at_cell(on.alarm, 430.0)
 	elif on.has("chart"):
 		chart_wanted.emit()
+	elif on.has("war"):
+		_over = {}
+		watch_wanted.emit(on.war)
 	elif on.has("switch"):
 		run_itself(not towns.towns[player].auto)
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief"):
@@ -944,6 +954,7 @@ func _draw() -> void:
 	_draw_shelf()
 	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), _held)
 	_draw_note()
+	_draw_watch()
 	if _mouse != Vector2.INF:
 		_draw_tag()
 		_draw_hand()
@@ -1304,6 +1315,44 @@ func _draw_note() -> void:
 	_line(box.position + Vector2(16, 23), text, 20, AMBER if _note_left > 0.0 else TEXT)
 
 
+## A plate for every battle that goes on without the player. A click opens it, and otherwise the news tells how it went.
+func _draw_watch() -> void:
+	_watch.clear()
+	if armies == null:
+		return
+	var y := -1.0
+	for war in armies.far_battles(player):
+		var text := _war_text(war)
+		var wide := _wide(text, 19) + 132.0
+		var across := size.x - WGWarBook.WIDE - 24.0
+		var beside := across - 296.0 > wide
+		if y < 0.0:
+			y = 56.0 if beside else _switch.end.y + 10.0
+		var box := Rect2(Vector2(maxf((across - wide) * 0.5, 296.0) if beside else 14.0, y).floor(), Vector2(wide, 38))
+		var over: bool = _over.get("war", {}).get("id", -1) == war.id
+		WGStone.plate(self, box, over)
+		_line(box.position + Vector2(14, 25), text, 19)
+		var tab := Rect2(box.end.x - 98, box.position.y + 6, 90, 26)
+		draw_rect(tab, INK)
+		draw_rect(tab.grow(-2), AMBER if over else AMBER.darkened(0.25))
+		draw_string(WGStone.font(), tab.position + Vector2(0, 19), "Watch", HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, 18, INK)
+		# How long it can still be watched.
+		draw_rect(Rect2(box.position + Vector2(14, 31), Vector2((wide - 126.0) * clampf((war.due - towns.clock) / WGArmies.FAR_BATTLE, 0.0, 1.0), 2)), AMBER)
+		_watch.append({"box": box, "war": war})
+		y += 46.0
+
+
+## What a battle of the player is about, in one line.
+func _war_text(war: Dictionary) -> String:
+	var mine: bool = war.sides[0].player == player
+	var them: int = war.sides[1 if mine else 0].player + 1
+	match war.type:
+		"town": return "You storm the town of nation %d" % them if mine else "Nation %d storms your town!" % them
+		"ambush": return "You rob the sledges of nation %d" % them if mine else "Nation %d robs your sledges!" % them
+		"bogarite": return "You fight nation %d for a crystal" % them
+	return "You fight nation %d" % them
+
+
 func _place_text() -> String:
 	if _target.plot.is_empty():
 		return "Set it down. The marked places fit your town" if view.towns.guide.places else "Set it down"
@@ -1335,6 +1384,8 @@ func _draw_tag() -> void:
 	elif _over.get("book", {}).has("chief"):
 		var chief: Dictionary = armies.army(player, _over.book.army).chief
 		text = "Pick a commander" if chief.is_empty() else "%s leads them. Click for the Guild Hall" % chief.name
+	elif _over.has("war"):
+		text = "Go and watch. Your chief is in charge"
 	elif _over.has("switch"):
 		text = "Take your nation back" if towns.towns[player].auto else "Let your goblins gather, build and fight for themselves"
 	elif _over.has("chart"):
@@ -1443,7 +1494,7 @@ func describe_building(who: int, id: int) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")
 		if kind != "":

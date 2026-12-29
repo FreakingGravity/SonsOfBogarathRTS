@@ -7,7 +7,8 @@
   lasts. Pointing at a goblin, a Storage Camp or a Mushroom Patch shows what it brings in a minute.
 - **Runs itself.** A switch under the sea chart lets your nation gather, build, train and go to war without you, by the same
   rules as the others. It glows while it is on, and another click gives you everything back. You can still step in at any
-  time. Battles are then fought without you, and the news tells how they went. The switch is saved, and stays on when you
+  time. Battles are then fought without you, and the news tells how they went. While one goes on, a plate at the top lets
+  you go and watch it with your chief in charge, and take over with the hammock if you like. The switch is saved, and stays on when you
   sail to the next island.
 - **Your people look like your creature.** Villagers, commanders, gangs and spies are made from the creature their nation
   built in the lobby: body, skin, cards and stretched parts. So are those of the other nations and of rebels, in

@@ -4478,6 +4478,52 @@ func runs_itself() -> void:
 	a.pass_time(WGArmies.FAR_BATTLE + 1.0)
 	ok(a.wars.is_empty() and Array(hud._news).any(func(n): return "battle with nation %d" % (foe.player + 1) in n), "the news tells how it went")
 	print("  news: ", hud._news)
+	# One battle that is only told, and one that is watched.
+	for watch in [false, true]:
+		for c in mine.cards:
+			c.done = 1.0
+			c.left = 1.0
+		mine.at = foe.buildings[0].at + Vector2(3, 1)
+		mine.path = PackedVector2Array()
+		mine.runs = false
+		a._declare("town", [t.towns[0], mine], [foe, {}], foe.buildings[0].at, {})
+		var war: Dictionary = a.far_battles(0)[0]
+		if not watch:
+			WorkerThreadPool.wait_for_task_completion(war.task)
+			war.task = -1
+			var again := a.begin(war)
+			again.play_out()
+			ok(str(again.result()) == str(war.out[0]), "a battle told is the battle that would be watched")
+			a.settle(war, war.out[0])
+			continue
+		await process_frame
+		await process_frame
+		ok(hud._watch.size() == 1 and not hud._watch[0].box.intersects(hud._switch), "a battle that goes on can be watched")
+		var spot: Vector2 = hud._watch[0].box.get_center()
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+			e.position = spot
+			o.gui_input.emit(e)
+		var b: WGBattleHud = ui._battle_hud
+		while b.battle == null:
+			await process_frame
+		await process_frame
+		ok(b.visible and b.battle.stage == "fight" and b.battle.sides[0].auto, "it starts without the horn, with the chief in charge")
+		a.pass_time(WGArmies.FAR_BATTLE + 5.0)
+		ok(war in a.wars, "and is not settled behind the player's back")
+		while b.battle.stage == "fight":
+			b.battle.pass_time(1.0)
+		var seen := str(b.battle.result())
+		WorkerThreadPool.wait_for_task_completion(war.task)
+		war.task = -1
+		ok(seen == str(war.out[0]), "it ends the way it would have without anybody watching")
+		while b._report.is_empty():
+			await process_frame
+		ok(not war in a.wars and a.far_battles(0).is_empty() and mine.busy < 0, "and is settled once")
+		b.close()
+		ok(t.towns[0].auto, "the nation still runs itself")
 	click.call()
 	ok(not t.towns[0].auto, "another click takes the nation back")
 	var before: int = t.towns[0].buildings.size()

@@ -144,9 +144,10 @@ func _peoples() -> Array[WGPeople]:
 func _begin() -> void:
 	battle = _made[0]
 	battle.happened.connect(_on_happened)
-	# The player's side waits for the horn and gets no orders but theirs.
-	battle.sides[side].auto = false
-	battle.sides[side].ready = false
+	var watched: bool = war.get("watched", false)
+	# The player's side waits for the horn and gets no orders but theirs, unless they only came to watch.
+	battle.sides[side].auto = watched
+	battle.sides[side].ready = watched
 	scene.side = side
 	wear()
 	scene.open(battle, _peoples(), _made[2])
@@ -176,8 +177,10 @@ func _begin() -> void:
 		view.set_angles(yaw, 0.6 + i * 0.06)
 		if _in_sight(here) and _in_sight(there):
 			break
-	if battle.stage != "muster":
-		battle.stage = "muster"
+	battle.stage = "muster"
+	if watched:
+		battle.ready(side)
+		tell("The chief sees to everything. Click the hammock if you want to take over.")
 
 
 ## Whether nothing but air is between the eye and somebody standing here.
