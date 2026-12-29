@@ -16,7 +16,7 @@
 			"> The line at the top of the screen suggests what to do next, as long as your town needs telling."
 		]},
 		{"id": "screen", "group": "Playing", "title": "The screen", "text": [
-			{"picture": "town", "marks": [[0.224, 0.09], [0.224, 0.225], [0.63, 0.04], [0.163, 0.955], [0.775, 0.17], [0.775, 0.40], [0.775, 0.60], [0.49, 0.575]]},
+			{"picture": "town", "marks": [[0.224, 0.09], [0.224, 0.225], [0.52, 0.043], [0.1, 0.955], [0.79, 0.17], [0.79, 0.43], [0.79, 0.60], [0.676, 0.46]]},
 			"1. **Your town**: what it may call itself, the age, your food, wood and stone, and how many goblins, beds and idle hands you have. Click it to see everybody by name.",
 			"2. **The sea chart**. Click it to see how far every nation is. The candle on it burns down until the world ends.",
 			"3. **News and advice**.",
