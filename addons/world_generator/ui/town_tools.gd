@@ -16,6 +16,9 @@ var campaign: WGCampaign
 ## Returns true while the world stands still, such as under a card.
 var busy := func() -> bool: return false
 
+## Time passes while the game is played, also when this row is hidden.
+var running := false
+
 var _view: WGView3D
 var _hud: WGTownHud
 var _nation: OptionButton
@@ -86,7 +89,7 @@ func _choose() -> void:
 		return
 	_hud.player = _nation.selected
 	_auto.set_pressed_no_signal(towns.towns[_nation.selected].auto)
-	_hud.show_hand(visible)
+	_hud.show_hand(running)
 
 
 func go_home() -> void:
@@ -95,7 +98,7 @@ func go_home() -> void:
 
 
 func _process(delta: float) -> void:
-	var on: bool = towns != null and is_visible_in_tree() and not towns.towns.is_empty() and not _pause.button_pressed and not busy.call()
+	var on: bool = towns != null and running and get_parent().is_visible_in_tree() and not towns.towns.is_empty() and not _pause.button_pressed and not busy.call()
 	_view.towns.running = on
 	if not on:
 		return

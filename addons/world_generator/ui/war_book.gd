@@ -74,8 +74,6 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
-	hud.draw_rect(Rect2(_box.position + Vector2(-9, 10), Vector2(9, _box.size.y - 20)), WGDeckHud.INK)
-	hud.draw_rect(Rect2(_box.position + Vector2(-6, 13), Vector2(6, _box.size.y - 26)), WGTownHud.WOOD)
 	var y := _box.position.y + 4.0 * k
 	for i in mine.size():
 		_paint_army(hud, mine[i], NAMES[mini(i, NAMES.size() - 1)], Vector2(_box.position.x + 8.0 * k, y), k, over, held)
@@ -85,12 +83,11 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 		y += 62.0 * k
 	for i in PAGES.size():
 		var tab := Rect2(_box.position.x + (8.0 + i * 82.0) * k, y + 4.0 * k, 76.0 * k, 26.0 * k)
-		hud.draw_rect(tab.grow(2), WGDeckHud.INK)
-		hud.draw_rect(tab, WGDeckHud.PAPER if page == i else (WGTownHud.TILE.darkened(0.12) if over.get("page", -1) != i else WGTownHud.TILE))
-		hud._line(tab.position + Vector2(0, 19.0 * k), PAGES[i], int(19 * k), WGDeckHud.INK, tab.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		WGStone.plate(hud, tab, over.get("page", -1) == i, page == i)
+		hud._line(tab.position + Vector2(0, 19.0 * k), PAGES[i], int(19 * k), WGStone.AMBER if page == i else WGStone.TEXT, tab.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 		spots.append({"box": tab, "what": {"page": i}})
 	y += 34.0 * k
-	hud.draw_rect(Rect2(_box.position.x + 6.0 * k, y - 3.0 * k, _box.size.x - 12.0 * k, 2), WGDeckHud.INK)
+	hud.draw_rect(Rect2(_box.position.x + 6.0 * k, y - 3.0 * k, _box.size.x - 12.0 * k, 1), WGStone.RIM)
 	if page == 0:
 		for i in units.size():
 			_paint_unit(hud, units[i], Rect2(_box.position.x + (8.0 + (i % 4) * 62.0) * k, y + (2.0 + (i / 4) * 88.0) * k, 58.0 * k, 64.0 * k), k, over)
@@ -107,14 +104,14 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 	var row := Rect2(at, Vector2((WIDE - 16.0) * k, 78.0 * k))
 	var here: bool = over.get("army", -1) == a.id and not over.has("card")
 	if here and (held.has("unit") or held.has("card")):
-		hud.draw_rect(row.grow(2.0 * k), Color("#e6cf8a"))
+		hud.draw_rect(row.grow(2.0 * k), Color(WGStone.AMBER, 0.28))
 	spots.append({"box": row, "what": {"army": a.id}})
 	# The flag to pick the army up by.
 	var lift := 3.0 * k if here and held.is_empty() else 0.0
 	if held.get("army", -1) != a.id or held.has("card"):
 		_flag(hud, at + Vector2(6.0 * k, 20.0 * k - lift), k, color)
 	hud._line(at + Vector2(32.0 * k, 16.0 * k), title, int(18 * k))
-	hud._line(at + Vector2(0, 16.0 * k), state(armies, player, a), int(16 * k), WGDeckHud.RULE, row.size.x - 4.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
+	hud._line(at + Vector2(0, 16.0 * k), state(armies, player, a), int(16 * k), WGStone.MUTED, row.size.x - 4.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
 	var most := armies.slots(player)
 	var each := minf(48.0, (WIDE - 18.0) / most)
 	var x := 0.0
@@ -156,8 +153,8 @@ static func spy_state(s: Dictionary) -> String:
 func _paint_spy(hud: WGTownHud, row: Rect2, k: float, over: Dictionary, held: Dictionary) -> void:
 	var s := armies.spies.spy(player)
 	if over.has("spy") and held.has("novice"):
-		hud.draw_rect(row.grow(2.0 * k), Color("#e6cf8a"))
-	hud.draw_rect(Rect2(row.position, Vector2(row.size.x, maxf(1.5 * k, 1.0))), Color(WGDeckHud.INK, 0.35))
+		hud.draw_rect(row.grow(2.0 * k), Color(WGStone.AMBER, 0.28))
+	hud.draw_rect(Rect2(row.position, Vector2(row.size.x, 1.0)), WGStone.RIM)
 	var box := Rect2(row.position + Vector2(0, 5.0) * k, Vector2(48.0, 50.0) * k)
 	if s.is_empty() or held.has("spy"):
 		_empty(hud, box, k)
@@ -169,7 +166,7 @@ func _paint_spy(hud: WGTownHud, row: Rect2, k: float, over: Dictionary, held: Di
 			_star(hud, box.position + Vector2(box.size.x - 8, 7), 8.0)
 	hud._line(row.position + Vector2(58.0, 22.0) * k, "Spy", int(18 * k))
 	var seen: bool = not s.get("seen", {}).is_empty()
-	hud._line(row.position + Vector2(58.0, 42.0) * k, "Noticed by nation %d!" % (s.seen.keys()[0] + 1) if seen else spy_state(s), int(16 * k), Color("#b03018") if seen else WGDeckHud.RULE)
+	hud._line(row.position + Vector2(58.0, 42.0) * k, "Noticed by nation %d!" % (s.seen.keys()[0] + 1) if seen else spy_state(s), int(16 * k), WGStone.BAD if seen else WGStone.MUTED)
 	spots.append({"box": row, "what": {"spy": true}})
 
 
@@ -217,7 +214,7 @@ func _paint_finds(hud: WGTownHud, box: Rect2, k: float, over: Dictionary, held: 
 	var mine: Array = campaign.items_of(player) if campaign else []
 	if mine.is_empty():
 		for i in 3:
-			hud._line(box.position + Vector2(6.0, 24.0 + i * 20.0) * k, ["Nothing yet. Rare things come to gangs", "that do insanely well, and to anybody", "with insane luck."][i], int(17 * k), WGDeckHud.RULE)
+			hud._line(box.position + Vector2(6.0, 24.0 + i * 20.0) * k, ["Nothing yet. Rare things come to gangs", "that do insanely well, and to anybody", "with insane luck."][i], int(17 * k), WGStone.MUTED, box.size.x - 8.0 * k)
 		return
 	for i in mine.size():
 		var one: Dictionary = mine[i]
@@ -233,14 +230,13 @@ func _paint_finds(hud: WGTownHud, box: Rect2, k: float, over: Dictionary, held: 
 			var c := armies._card(a, one.card)
 			if c:
 				who = armies.kinds[c.kind].name
-		hud._line(Vector2(at.position.x, at.end.y + 15.0 * k), who, int(15 * k), WGDeckHud.INK if who != "Nobody" else Color("#b03018"), at.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		hud._line(Vector2(at.position.x, at.end.y + 15.0 * k), who, int(15 * k), WGStone.TEXT if who != "Nobody" else WGStone.BAD, at.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 		spots.append({"box": Rect2(at.position, at.size + Vector2(0, 18.0 * k)), "what": {"item": one.id}})
 
 
 func _empty(hud: WGTownHud, box: Rect2, k: float) -> void:
-	hud.draw_rect(box, WGDeckHud.PAPER_SHADE)
-	hud.draw_rect(box, Color(WGDeckHud.INK, 0.45), false, maxf(1.5 * k, 1.0))
-	hud._line(box.position + Vector2(0, box.size.y * 0.62), "+", int(22 * k), Color(WGDeckHud.INK, 0.35), box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	WGStone.hole(hud, box)
+	hud._line(box.position + Vector2(0, box.size.y * 0.5 + 8.0 * k), "+", int(24 * k), Color(WGStone.MUTED, 0.6), box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 static func _flag(canvas: CanvasItem, foot: Vector2, k: float, color: Color) -> void:
@@ -287,7 +283,7 @@ func _paint_unit(hud: WGTownHud, kind: Dictionary, box: Rect2, k: float, over: D
 	for good: String in goods:
 		var enough: bool = armies.towns.towns[player].goods[good] >= float(kind.cost[good])
 		hud._draw_model(good, Rect2(x - 2.0 * k, box.end.y + 1.0, 17.0 * k, 17.0 * k), Color(1.0, 0.96, 0.9))
-		hud._line(Vector2(x + 13.0 * k, box.end.y + 15.0 * k), str(int(kind.cost[good])), int(15 * k), WGDeckHud.INK if enough else Color("#b03018"))
+		hud._line(Vector2(x + 13.0 * k, box.end.y + 15.0 * k), str(int(kind.cost[good])), int(15 * k), WGStone.TEXT if enough else WGStone.BAD)
 		x += box.size.x / goods.size()
 
 
@@ -296,13 +292,12 @@ func _paint_idea(hud: WGTownHud, i: Dictionary, box: Rect2, k: float, over: Dict
 	var knows := armies.knows(player, i.id)
 	var thinks: bool = war.study == i.id
 	var why := "" if knows or thinks else armies.study_refusal(player, i.id)
-	hud.draw_rect(box.grow(2), WGDeckHud.INK)
-	hud.draw_rect(box, Color("#a9c24e").lerp(WGDeckHud.PAPER, 0.45) if knows else (WGTownHud.TILE if over.get("idea", "") != i.id else Color("#ecd9a8")))
+	WGStone.plate(hud, box, over.get("idea", "") == i.id, why != "" or knows)
 	if thinks:
-		hud.draw_rect(Rect2(box.position, Vector2(box.size.x * war.ideas[i.id], box.size.y)), Color("#d99a2b", 0.6))
-	hud._line(box.position + Vector2(6.0, 20.0) * k, i.name, int(18 * k), WGDeckHud.INK if why == "" or knows else Color(WGDeckHud.INK, 0.62))
+		hud.draw_rect(Rect2(box.position, Vector2(box.size.x * war.ideas[i.id], box.size.y)), Color("#8a4fb4", 0.6))
+	hud._line(box.position + Vector2(6.0, 20.0) * k, i.name, int(18 * k), WGStone.GOOD if knows else (WGStone.TEXT if why == "" else WGStone.OFF))
 	if knows or thinks:
-		hud._line(box.position + Vector2(0, 20.0 * k), "Known" if knows else "Thinking...", int(16 * k), WGDeckHud.RULE, box.size.x - 6.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
+		hud._line(box.position + Vector2(0, 20.0 * k), "Known" if knows else "Thinking...", int(16 * k), WGStone.GOOD if knows else WGStone.TEXT, box.size.x - 6.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
 	else:
 		var x := box.end.x - 4.0 * k
 		for n in range(2, -1, -1):
@@ -311,7 +306,7 @@ func _paint_idea(hud: WGTownHud, i: Dictionary, box: Rect2, k: float, over: Dict
 				continue
 			var text := str(int(i.cost[good]))
 			x -= hud._wide(text, int(15 * k)) + 1.0
-			hud._line(Vector2(x, box.position.y + 20.0 * k), text, int(15 * k), WGDeckHud.INK if armies.towns.towns[player].goods[good] >= float(i.cost[good]) else Color("#b03018"))
+			hud._line(Vector2(x, box.position.y + 20.0 * k), text, int(15 * k), WGStone.TEXT if armies.towns.towns[player].goods[good] >= float(i.cost[good]) else WGStone.BAD)
 			x -= 16.0 * k
 			hud._draw_model(good, Rect2(x, box.position.y + 6.0 * k, 16.0 * k, 16.0 * k), Color(1.0, 0.96, 0.9))
 			x -= 3.0 * k
@@ -319,13 +314,12 @@ func _paint_idea(hud: WGTownHud, i: Dictionary, box: Rect2, k: float, over: Dict
 
 
 func _paint_report(hud: WGTownHud, lines: PackedStringArray) -> void:
-	var p := TextParagraph.new()
-	p.width = 300.0
-	p.add_string("\n".join(lines), WGDeckHud.text_font(), 18)
-	var box := Rect2(Vector2(_box.position.x - 346.0, clampf(hud._mouse.y - 60.0, 12.0, hud.size.y - p.get_size().y - 60.0)).floor(), Vector2(320.0, p.get_size().y + 46.0))
+	var text := "\n".join(lines)
+	var high := WGStone.lines_high(text, 18, 300.0)
+	var box := Rect2(Vector2(_box.position.x - 354.0, clampf(hud._mouse.y - 60.0, 12.0, hud.size.y - high - 68.0)).floor(), Vector2(328.0, high + 52.0))
 	hud._sheet(box)
-	hud.draw_string(WGDeckHud.title_font(), box.position + Vector2(10, 25), "Nation %d, from behind a bush" % (armies.spies.spy(player).job.player + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 19, WGDeckHud.INK)
-	p.draw(hud.get_canvas_item(), box.position + Vector2(10, 34), WGDeckHud.RULE)
+	WGStone.heading(hud, box.position + Vector2(14, 28), "Nation %d, from behind a bush" % (armies.spies.spy(player).job.player + 1), 20)
+	WGStone.lines(hud, box.position + Vector2(14, 38), text, 18, 300.0)
 
 
 ## The whole card of what the hand is over, beside the book.

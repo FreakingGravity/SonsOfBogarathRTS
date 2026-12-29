@@ -11,6 +11,9 @@ const PAPER := WGDeckHud.PAPER
 const INK := WGDeckHud.INK
 const RULE := WGDeckHud.RULE
 const RED := Color("#b03018")
+const TEXT := WGStone.TEXT
+const AMBER := WGStone.AMBER
+const BAD := WGStone.BAD
 const SAY_SECONDS := 2.6
 const CARD := Vector2(130, 190)
 
@@ -414,22 +417,28 @@ func _drop_all() -> void:
 
 # --- Drawing -------------------------------------------------------------------------------
 
-func _line(at: Vector2, text: String, letters: int, color := INK, wide := -1.0, across := HORIZONTAL_ALIGNMENT_LEFT, font: Font = null) -> void:
-	_top.draw_string(font if font else WGDeckHud.text_font(), at, text, across, wide, letters, color)
+func _line(at: Vector2, text: String, letters: int, color := TEXT, wide := -1.0, across := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	WGStone.line(_top, at, text, letters, color, wide, across)
 
 
-func _wide(text: String, letters: int, font: Font = null) -> float:
-	return (font if font else WGDeckHud.text_font()).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x
+## Letters on the paper of a speech bubble.
+func _ink(at: Vector2, text: String, letters: int) -> void:
+	_top.draw_string(WGDeckHud.text_font(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, INK)
 
 
-func _sheet(box: Rect2, color := PAPER) -> void:
-	_top.draw_rect(box.grow(3), INK)
-	_top.draw_rect(box, color)
-	_top.draw_rect(Rect2(box.position.x, box.end.y - 3, box.size.x, 3), color.darkened(0.12))
+func _wide(text: String, letters: int) -> float:
+	return WGStone.width(text, letters)
+
+
+func _sheet(box: Rect2) -> void:
+	if box.size.y > 50.0:
+		WGStone.slab(_top, box.grow(4))
+	else:
+		WGStone.strip(_top, box)
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#241a20"))
+	WGStone.wall(self, Rect2(Vector2.ZERO, size), 0.7)
 
 
 func _paint() -> void:
@@ -468,14 +477,14 @@ func _title() -> String:
 
 func _paint_curtain() -> void:
 	var middle := size.y * 0.5
-	_line(Vector2(0, middle - 30), _title(), 52, PAPER, size.x, HORIZONTAL_ALIGNMENT_CENTER, WGDeckHud.title_font())
+	WGStone.heading(_top, Vector2(0, middle - 30), _title(), 64, AMBER, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var them: Dictionary = war.sides[1 - side]
 	var text := "You against nation %d" % (them.player + 1)
 	if side == 1:
 		text = "Nation %d attacks you" % (them.player + 1)
-	_line(Vector2(0, middle + 14), text, 26, WGDeckHud.PAPER_SHADE, size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	_line(Vector2(0, middle + 14), text, 28, TEXT, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 3:
-		_top.draw_circle(Vector2(size.x * 0.5 + (i - 1) * 26.0, middle + 60.0), 5.0 + 3.0 * maxf(sin(_time * 5.0 - i), 0.0), Color("#d99a2b"))
+		_top.draw_circle(Vector2(size.x * 0.5 + (i - 1) * 26.0, middle + 60.0), 5.0 + 3.0 * maxf(sin(_time * 5.0 - i), 0.0), Color("#a45fe0"))
 
 
 ## Rings and pennants on the field.
@@ -604,10 +613,10 @@ func _paint_goal() -> void:
 	var holds: bool = rule.has("hold")
 	var box := Rect2(floorf((size.x - wide) * 0.5), 12, wide, 74.0 if holds else 58.0)
 	_sheet(box)
-	_line(box.position + Vector2(14, 26), _title(), 22, INK, -1, HORIZONTAL_ALIGNMENT_LEFT, WGDeckHud.title_font())
+	WGStone.heading(_top, box.position + Vector2(14, 26), _title(), 25)
 	var left := maxi(ceili(float(rule.seconds) - battle.clock), 0)
-	_line(box.position + Vector2(0, 26), "%d:%02d" % [left / 60, left % 60], 24, RED if left < 30 else INK, wide - 14.0, HORIZONTAL_ALIGNMENT_RIGHT)
-	_line(box.position + Vector2(14, 47), goal, 18, RULE, wide - 28.0)
+	_line(box.position + Vector2(0, 26), "%d:%02d" % [left / 60, left % 60], 24, BAD if left < 30 else TEXT, wide - 14.0, HORIZONTAL_ALIGNMENT_RIGHT)
+	_line(box.position + Vector2(14, 47), goal, 18, WGStone.MUTED, wide - 28.0)
 	if holds:
 		var here := battle.at_heart()
 		for i in 2:
@@ -615,11 +624,10 @@ func _paint_goal() -> void:
 				continue
 			var half := (wide - 34.0) * (0.5 if battle.type != "town" else 1.0)
 			var bar := Rect2(box.position + Vector2(14 + (half + 6.0) * i, 55), Vector2(half, 11))
-			_top.draw_rect(bar.grow(2), INK)
-			_top.draw_rect(bar, WGDeckHud.PAPER_SHADE)
+			WGStone.hole(_top, bar.grow(1))
 			_top.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(battle.sides[i].points / float(rule.hold), 0.0, 1.0), bar.size.y)), colors[i])
 			if here[i] > 0:
-				_line(bar.position + Vector2(4, 10), str(here[i]), 13, INK)
+				_line(bar.position + Vector2(4, 10), str(here[i]), 14, Color.WHITE)
 
 
 ## The player's gangs as cards along the left side.
@@ -632,17 +640,18 @@ func _paint_list() -> void:
 		var box := Rect2(17, y + 3, 104, high)
 		var kind: Dictionary = battle.kinds[g.kind]
 		var over: bool = _over.get("gang", -1) == g.id or _held.get("gang", -1) == g.id
-		_top.draw_rect(box.grow(3), PAPER if over else INK)
+		_top.draw_rect(box.grow(4), INK)
+		_top.draw_rect(box.grow(2.5), AMBER if over else WGStone.RIM)
 		var gone: bool = g.out != ""
 		if kind.has("animal") or art._ready_to_show:
 			art.draw(_top, kind, box, Color(0.38, 0.36, 0.35) if gone else Color.WHITE)
 		else:
-			_top.draw_rect(box, PAPER)
+			WGStone.hole(_top, box)
 		var strip := Rect2(box.position + Vector2(0, high - 21), Vector2(box.size.x, 21))
 		_top.draw_rect(strip, Color(INK, 0.86))
-		_line(strip.position + Vector2(5, 11), kind.name, 14, PAPER, box.size.x - 8.0)
+		_line(strip.position + Vector2(5, 11), kind.name, 14, TEXT, box.size.x - 8.0)
 		if gone:
-			_line(box.position + Vector2(0, high * 0.45), {"dead": "Lost", "ran": "Ran off", "across": "Across"}.get(g.out, ""), 19, Color("#e6cf8a"), box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+			_line(box.position + Vector2(0, high * 0.45), {"dead": "Lost", "ran": "Ran off", "across": "Across"}.get(g.out, ""), 19, AMBER, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 		else:
 			_top.draw_rect(Rect2(strip.position + Vector2(5, 14), Vector2((box.size.x - 10.0) * battle.strength(g), 3)), Color("#a9c24e"))
 			if float(kind.steady) < 50.0:
@@ -650,13 +659,13 @@ func _paint_list() -> void:
 			_spots.append({"box": box, "what": {"gang": g.id, "list": true}})
 			var told: String = g.order.get("do", "") if not g.order.is_empty() else ("..." if not g.heard.is_empty() else "")
 			if told != "":
-				_line(box.position + Vector2(5, 15), {"go": "Going", "steer": "Steered", "hit": "Attacking", "guard": "Guarding", "back": "Falling back"}.get(told, "Listening"), 15, PAPER)
+				_line(box.position + Vector2(5, 15), {"go": "Going", "steer": "Steered", "hit": "Attacking", "guard": "Guarding", "back": "Falling back"}.get(told, "Listening"), 15, TEXT)
 		y += step
 	if y < size.y - 230.0:
 		var talk: Dictionary = battle.sides[side].talk
 		var wide := maxf(_wide(talk.name, 17) + 20.0, 104.0)
 		_sheet(Rect2(17, y + 6, wide, 26))
-		_line(Vector2(27, y + 24), talk.name, 17, RULE)
+		_line(Vector2(27, y + 24), talk.name, 17, AMBER)
 
 
 ## Things to use: the horn before the battle, then the hourglass, the hammock and the white rag.
@@ -674,8 +683,10 @@ func _paint_props() -> void:
 func _prop(id: String, at: Vector2, r: float, title: String) -> void:
 	var over: bool = _over.get("prop", "") == id and not _pressed
 	_top.draw_circle(at, r + 4.0, INK)
-	_top.draw_circle(at, r, PAPER if over else WGTownHud.TILE)
-	_top.draw_arc(at, r - 4.0, 0, TAU, 40, WGTownHud.WOOD, 3.0)
+	_top.draw_circle(at, r + 2.0, AMBER if over else WGStone.RIM)
+	_top.draw_circle(at, r - 2.0, INK)
+	_top.draw_circle(at, r - 3.0, Color("#5a604e") if over else Color("#43483a"))
+	_top.draw_arc(at, r - 6.0, PI * 0.75, PI * 1.75 + PI * 0.25, 40, Color(WGStone.RIM.lightened(0.2), 0.5), 2.0)
 	_spots.append({"box": Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), "what": {"prop": id}})
 	match id:
 		"horn":
@@ -788,14 +799,14 @@ func _paint_saying(s: Dictionary) -> void:
 	if p == Vector2.INF:
 		return
 	p.y -= 18.0
-	var wide := _wide(s.text, 18) + 20.0
+	var wide := WGDeckHud.text_font().get_string_size(s.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 20.0
 	var box := Rect2(Vector2(clampf(p.x - wide * 0.4, 130.0, maxf(size.x - wide - 6.0, 130.0)), p.y - 42.0).floor(), Vector2(wide, 28))
 	_top.draw_rect(box.grow(3), INK)
 	var foot := Vector2(clampf(p.x, box.position.x + 16.0, box.end.x - 16.0), box.end.y)
 	_top.draw_colored_polygon(PackedVector2Array([foot + Vector2(-10, 0), foot + Vector2(10, 0), foot + Vector2(0, 14)]), INK)
 	_top.draw_rect(box, PAPER)
 	_top.draw_colored_polygon(PackedVector2Array([foot + Vector2(-6, -1), foot + Vector2(6, -1), foot + Vector2(0, 8)]), PAPER)
-	_line(box.position + Vector2(10, 20), s.text, 18)
+	_ink(box.position + Vector2(10, 20), s.text, 18)
 
 
 func _paint_note() -> void:
@@ -811,7 +822,7 @@ func _paint_note() -> void:
 	var wide := _wide(text, 19) + 30.0
 	var box := Rect2(Vector2((size.x - wide) * 0.5, 98.0).floor(), Vector2(wide, 30))
 	_sheet(box)
-	_line(box.position + Vector2(15, 21), text, 19, RULE if _note_left > 0.0 else INK)
+	_line(box.position + Vector2(15, 21), text, 19, AMBER if _note_left > 0.0 else TEXT)
 
 
 func _paint_tag() -> void:
@@ -840,7 +851,7 @@ func _paint_tag() -> void:
 	at.y = minf(at.y, size.y - 34.0)
 	var box := Rect2(at.floor(), Vector2(wide, 24))
 	_sheet(box)
-	_line(box.position + Vector2(8, 17), text, 17, RED if _why != "" else INK, wide - 12.0)
+	_line(box.position + Vector2(8, 17), text, 17, BAD if _why != "" else TEXT, wide - 12.0)
 
 
 ## What came of it.
@@ -869,9 +880,9 @@ func _paint_report() -> void:
 	var high := 130.0 + rows.size() * 28.0
 	var box := Rect2(((size - Vector2(wide, high)) * 0.5 + Vector2(0, (1.0 - fade) * -80.0)).floor(), Vector2(wide, high))
 	_sheet(box)
-	_line(box.position + Vector2(0, 52), "Nobody won" if _report.winner < 0 else ("You won" if won else "You lost"), 44, INK if won else RED, wide, HORIZONTAL_ALIGNMENT_CENTER, WGDeckHud.title_font())
+	WGStone.heading(_top, box.position + Vector2(0, 52), "Nobody won" if _report.winner < 0 else ("You won" if won else "You lost"), 50, AMBER if won else BAD, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	if _report.winner >= 0:
-		_line(box.position + Vector2(0, 80), "\"%s\"" % lines[0], 19, RULE, wide, HORIZONTAL_ALIGNMENT_CENTER)
+		_line(box.position + Vector2(0, 80), "\"%s\"" % lines[0], 19, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	for i in rows.size():
-		_line(box.position + Vector2(0, 112 + i * 28), rows[i], 21, INK, wide, HORIZONTAL_ALIGNMENT_CENTER)
-	_line(box.position + Vector2(0, high - 12), "Click to go back to the map", 17, Color(INK, 0.6), wide, HORIZONTAL_ALIGNMENT_CENTER)
+		_line(box.position + Vector2(0, 112 + i * 28), rows[i], 21, TEXT, wide, HORIZONTAL_ALIGNMENT_CENTER)
+	_line(box.position + Vector2(0, high - 12), "Click to go back to the map", 17, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)

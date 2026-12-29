@@ -12,6 +12,8 @@ const INK := WGDeckHud.INK
 const PAPER := WGDeckHud.PAPER
 const RULE := WGDeckHud.RULE
 const WOOD := WGTownHud.WOOD
+const TEXT := WGStone.TEXT
+const AMBER := WGStone.AMBER
 const SEA := Color("#a9c4bb")
 ## Everything is laid out on a sheet of this size and scaled to the window.
 const SHEET := Vector2(1280, 760)
@@ -162,16 +164,20 @@ func _on_rod(at: Vector2) -> bool:
 
 # --- Drawing -------------------------------------------------------------------------------
 
-func _line(at: Vector2, text: String, letters: int, color := INK, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT, title := false) -> void:
-	draw_string(WGDeckHud.title_font() if title else WGDeckHud.text_font(), at, text, side, wide, letters, color)
+func _line(at: Vector2, text: String, letters: int, color := TEXT, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT, title := false) -> void:
+	if title:
+		WGStone.heading(self, at, text, roundi(letters * 1.12), color, wide, side)
+	else:
+		WGStone.line(self, at, text, letters, color, wide, side)
 
 
-func _lines(at: Vector2, text: String, letters: int, wide: float, color := INK) -> float:
-	var p := TextParagraph.new()
-	p.width = wide
-	p.add_string(text, WGDeckHud.text_font(), letters)
-	p.draw(get_canvas_item(), at, color)
-	return p.get_size().y
+## Letters on the chart itself.
+func _ink(at: Vector2, text: String, letters: int, color := INK, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT, title := false) -> void:
+	draw_string(WGStone.title_font() if title else WGStone.font(), at, text, side, wide, letters if title else roundi(letters * WGStone.LETTERS), color)
+
+
+func _lines(at: Vector2, text: String, letters: int, wide: float, color := TEXT) -> float:
+	return WGStone.lines(self, at, text, letters, wide, color)
 
 
 func _color(who: int) -> Color:
@@ -185,7 +191,7 @@ func _name(who: int) -> String:
 func _draw() -> void:
 	if campaign == null:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.10, 0.07, 0.09, 0.72))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.04, 0.03, 0.72))
 	draw_set_transform(_corner(), 0.0, Vector2.ONE * _scale())
 	_draw_sheet()
 	_draw_heading()
@@ -203,20 +209,7 @@ func _draw() -> void:
 
 
 func _draw_sheet() -> void:
-	var box := Rect2(44, 26, SHEET.x - 88, SHEET.y - 52)
-	draw_rect(box.grow(4), INK)
-	draw_rect(box, PAPER)
-	for i in 5:
-		draw_rect(Rect2(box.position.x + 12 + i * 5, box.position.y, 2, box.size.y), Color(WGDeckHud.PAPER_SHADE, 1.0 - i * 0.2))
-		draw_rect(Rect2(box.end.x - 14 - i * 5, box.position.y, 2, box.size.y), Color(WGDeckHud.PAPER_SHADE, 1.0 - i * 0.2))
-	for x: float in [24.0, SHEET.x - 52.0]:
-		draw_rect(Rect2(x - 4, 10, 36, SHEET.y - 20), INK)
-		draw_rect(Rect2(x, 14, 28, SHEET.y - 28), WOOD)
-		draw_rect(Rect2(x + 4, 14, 5, SHEET.y - 28), WOOD.lightened(0.18))
-		draw_rect(Rect2(x + 20, 14, 2, SHEET.y - 28), WOOD.darkened(0.25))
-		for y: float in [2.0, SHEET.y - 22.0]:
-			draw_rect(Rect2(x - 2, y, 32, 20), INK)
-			draw_rect(Rect2(x + 2, y + 4, 24, 12), WOOD.darkened(0.12))
+	WGStone.slab(self, Rect2(30, 14, SHEET.x - 60, SHEET.y - 28))
 
 
 func _draw_heading() -> void:
@@ -236,11 +229,12 @@ func _draw_heading() -> void:
 		text = SAIL_LINES[int(_time / 4.0) % SAIL_LINES.size()]
 	elif mode == "landed":
 		text = age.text
-	_line(Vector2(66, 74), title, 34, INK, SHEET.x - 132, HORIZONTAL_ALIGNMENT_CENTER, true)
-	_line(Vector2(66, 104), text, 22, RULE, SHEET.x - 132, HORIZONTAL_ALIGNMENT_CENTER)
+	_line(Vector2(66, 74), title, 36, AMBER, SHEET.x - 132, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_line(Vector2(66, 104), text, 22, WGStone.MUTED, SHEET.x - 132, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_sea() -> void:
+	draw_rect(CHART.grow(5), WGStone.RIM)
 	draw_rect(CHART.grow(3), INK)
 	draw_rect(CHART, SEA)
 	for i in 90:
@@ -257,8 +251,8 @@ func _draw_sea() -> void:
 		draw_circle(goal(), 40.0, INK)
 		draw_circle(goal(), 37.0, PAPER)
 		draw_circle(goal(), 31.0, SEA.lightened(0.15))
-		_line(goal() + Vector2(-31, 12), "?", 38, INK, 62.0, HORIZONTAL_ALIGNMENT_CENTER, true)
-		_line(goal() + Vector2(-70, 56), "Another sea", 18, INK, 140.0, HORIZONTAL_ALIGNMENT_CENTER)
+		_ink(goal() + Vector2(-31, 12), "?", 38, INK, 62.0, HORIZONTAL_ALIGNMENT_CENTER, true)
+		_ink(goal() + Vector2(-70, 56), "Another sea", 18, INK, 140.0, HORIZONTAL_ALIGNMENT_CENTER)
 	elif _can_sail():
 		draw_arc(goal(), 34.0 + sin(_time * 4.0) * 4.0, 0, TAU, 32, INK, 5.0)
 		draw_arc(goal(), 34.0 + sin(_time * 4.0) * 4.0, 0, TAU, 32, Color("#ffd23f"), 2.5)
@@ -291,7 +285,7 @@ func _draw_island(i: int) -> void:
 		var line := _outline(i, 44.0)
 		for k in range(0, line.size(), 2):
 			draw_line(line[k], line[(k + 1) % line.size()], Color(INK, 0.6), 2.5)
-		_line(at + Vector2(-40, 12), "?", 36, Color(INK, 0.6), 80.0, HORIZONTAL_ALIGNMENT_CENTER, true)
+		_ink(at + Vector2(-40, 12), "?", 36, Color(INK, 0.6), 80.0, HORIZONTAL_ALIGNMENT_CENTER, true)
 		return
 	var past: Dictionary = campaign.past[i] if i < campaign.past.size() else {}
 	var e: Dictionary = campaign.ending(past.get("ending", ""))
@@ -315,10 +309,10 @@ func _draw_island(i: int) -> void:
 		draw_rect(Rect2(pole + Vector2(-1, -47), Vector2(33, 23)), INK)
 		draw_rect(Rect2(pole + Vector2(2, -44), Vector2(27, 17)), _color(past.winner))
 		if past.winner < 0:
-			_line(pole + Vector2(2, -29), "?", 18, INK, 27.0, HORIZONTAL_ALIGNMENT_CENTER, true)
-	_line(at + Vector2(-110, 62), past.age if past else str(campaign.age().name), 20, INK, 220.0, HORIZONTAL_ALIGNMENT_CENTER, true)
+			_ink(pole + Vector2(2, -29), "?", 18, INK, 27.0, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_ink(at + Vector2(-110, 62), past.age if past else str(campaign.age().name), 20, INK, 220.0, HORIZONTAL_ALIGNMENT_CENTER, true)
 	if past:
-		_line(at + Vector2(-110, 80), e.get("name", ""), 17, INK, 220.0, HORIZONTAL_ALIGNMENT_CENTER)
+		_ink(at + Vector2(-110, 80), e.get("name", ""), 17, INK, 220.0, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_boat(at: Vector2, color: Color) -> void:
@@ -359,10 +353,10 @@ func _draw_card() -> void:
 
 func _draw_nations() -> void:
 	var box := Rect2(304, 398, 552, 302)
-	draw_rect(box, Color(WGDeckHud.PAPER_SHADE, 0.45))
+	WGStone.hole(self, box)
 	var heads := {"Islands": 104.0, "Embers": 210.0, "City": 318.0, "Hill": 438.0}
 	for title: String in heads:
-		_line(box.position + Vector2(heads[title], 21), title, 19, RULE)
+		_line(box.position + Vector2(heads[title], 21), title, 19, WGStone.MUTED)
 	var n := campaign.stands.size()
 	var high := minf(34.0, (box.size.y - 86.0) / maxi(n, 1))
 	for i in n:
@@ -371,65 +365,61 @@ func _draw_nations() -> void:
 		var middle := y + high * 0.5
 		var letters := int(clampf(high * 0.72, 12, 20))
 		if i == player:
-			draw_rect(Rect2(box.position.x, y, box.size.x, high), Color("#e6cf8a", 0.7))
+			draw_rect(Rect2(box.position.x, y, box.size.x, high), Color(AMBER, 0.22))
 		draw_rect(Rect2(box.position.x + 8, middle - 7, 16, 14), INK)
 		draw_rect(Rect2(box.position.x + 10, middle - 5, 12, 10), _color(i))
 		_line(Vector2(box.position.x + 30, middle + letters * 0.32), _name(i), letters)
 		for k in int(campaign.rules.needs):
 			var at := Vector2(box.position.x + heads.Islands + 8 + k * 24, middle)
-			draw_colored_polygon(PackedVector2Array([at + Vector2(-6, 9), at + Vector2(-6, -9), at + Vector2(12, -3), at + Vector2(-3, 3), at + Vector2(-3, 9)]), INK if k < campaign.wins[i] else Color(INK, 0.22))
+			draw_colored_polygon(PackedVector2Array([at + Vector2(-6, 9), at + Vector2(-6, -9), at + Vector2(12, -3), at + Vector2(-3, 3), at + Vector2(-3, 9)]), INK if k < campaign.wins[i] else Color(WGStone.MUTED, 0.3))
 			if k < campaign.wins[i]:
 				draw_colored_polygon(PackedVector2Array([at + Vector2(-3, -5), at + Vector2(7, -2.5), at + Vector2(-3, 1)]), _color(i))
 		for k in int(campaign.rules.embers_to_win):
 			_draw_ember(Vector2(box.position.x + heads.Embers + 10 + k * 24, middle), k < s.taken)
 		if campaign.is_cold(i):
-			_line(Vector2(box.position.x + heads.Embers + 76, middle + 6), "cold", 16, Color("#4d7f96"))
+			_line(Vector2(box.position.x + heads.Embers + 76, middle + 6), "cold", 16, Color("#8fc4dc"))
 		var p := campaign.progress(i)
 		_draw_bar(Rect2(box.position.x + heads.City, middle - 7, 104, 14), p.city, Color("#dcae52"), "%d" % campaign.towns.people(i))
 		_draw_bar(Rect2(box.position.x + heads.Hill, middle - 7, 104, 14), p.crown, Color("#a45fe0"), "")
 	var r := campaign.rules
 	_lines(Vector2(box.position.x + 10, box.end.y - 55), "To win: carry home %d embers from the hearths of others, or be a city of %d for %d minutes with somebody else's ember in the fire, or sit on wild crystals for %d minutes. If the world ends first, whoever is clearly ahead wins." % [
-		int(r.embers_to_win), int(r.city_folk), roundi(r.city_seconds / 60.0), roundi(r.hold_seconds / 60.0)], 16, box.size.x - 20.0, RULE)
+		int(r.embers_to_win), int(r.city_folk), roundi(r.city_seconds / 60.0), roundi(r.hold_seconds / 60.0)], 16, box.size.x - 20.0, WGStone.MUTED)
 
 
 func _draw_ember(at: Vector2, lit: bool) -> void:
 	var flame := PackedVector2Array([Vector2(-7, 6), Vector2(-7, -1), Vector2(-3, -5), Vector2(0, -12), Vector2(5, -4), Vector2(7, 1), Vector2(6, 7), Vector2(0, 9)])
 	var move := Transform2D(0.0, at)
-	draw_colored_polygon(move * flame, INK if lit else Color(INK, 0.22))
+	draw_colored_polygon(move * flame, INK if lit else Color(WGStone.MUTED, 0.3))
 	if lit:
 		draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 0.66, 0.0, at + Vector2(0, 1)) * flame, Color("#e0662b"))
 		draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 0.32, 0.0, at + Vector2(0, 4)) * flame, Color("#ffd23f"))
 
 
 func _draw_bar(box: Rect2, share: float, color: Color, text: String) -> void:
-	draw_rect(box.grow(2), INK)
-	draw_rect(box, TILE_DARK)
+	WGStone.hole(self, box.grow(1))
 	draw_rect(Rect2(box.position, Vector2(box.size.x * share, box.size.y)), color)
-	_line(box.position + Vector2(4, 12), text, 16, INK)
-
-
-const TILE_DARK := Color("#c9b283")
+	_line(box.position + Vector2(0, 12), text, 16, Color.WHITE, box.size.x - 5.0, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## What earlier islands left on this one.
 func _draw_marks() -> void:
 	var box := Rect2(304, 398, 552, 302)
-	draw_rect(box, Color(WGDeckHud.PAPER_SHADE, 0.45))
-	_line(box.position + Vector2(12, 26), "This island remembers", 24, INK, -1, HORIZONTAL_ALIGNMENT_LEFT, true)
+	WGStone.hole(self, box)
+	_line(box.position + Vector2(12, 26), "This island remembers", 24, AMBER, -1, HORIZONTAL_ALIGNMENT_LEFT, true)
 	var y := box.position.y + 40.0
 	if campaign.marks().is_empty():
-		_line(Vector2(box.position.x + 12, y + 18), "Nothing. It is new here as well.", 19, RULE)
+		_line(Vector2(box.position.x + 12, y + 18), "Nothing. It is new here as well.", 19, WGStone.MUTED)
 	for e: Dictionary in campaign.marks():
 		draw_circle(Vector2(box.position.x + 22, y + 13), 8.0, INK)
 		draw_circle(Vector2(box.position.x + 22, y + 13), 5.5, Color(str(e.color)))
 		_line(Vector2(box.position.x + 38, y + 18), e.mark, 20)
-		y += 22.0 + _lines(Vector2(box.position.x + 38, y + 23), e.after, 17, box.size.x - 56.0, RULE) + 6.0
+		y += 22.0 + _lines(Vector2(box.position.x + 38, y + 23), e.after, 17, box.size.x - 56.0, WGStone.MUTED) + 6.0
 
 
 func _draw_items() -> void:
 	var box := Rect2(876, 398, 332, 302)
-	draw_rect(box, Color(WGDeckHud.PAPER_SHADE, 0.45))
-	_line(box.position + Vector2(10, 21), "Rare items", 19, RULE)
+	WGStone.hole(self, box)
+	_line(box.position + Vector2(10, 21), "Rare items", 19, WGStone.MUTED)
 	_items.clear()
 	if campaign.owned.is_empty():
 		_lines(box.position + Vector2(10, 32), "Nobody has found any. They come to gangs that do insanely well, and to anybody with insane luck. Whoever has one takes it along to the next island.", 18, box.size.x - 20.0)
@@ -459,8 +449,7 @@ func _draw_hint() -> void:
 		"landed": text = "Click to go ashore"
 	if text == "":
 		return
-	var wide := WGDeckHud.text_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 32.0
+	var wide := WGStone.width(text, 20) + 32.0
 	var box := Rect2((SHEET.x - wide) * 0.5, 713, wide, 28)
-	draw_rect(box.grow(3), INK)
-	draw_rect(box, Color("#e6cf8a"))
-	_line(box.position + Vector2(0, 20), text, 20, INK, wide, HORIZONTAL_ALIGNMENT_CENTER)
+	WGStone.strip(self, box)
+	_line(box.position + Vector2(0, 20), text, 20, AMBER, wide, HORIZONTAL_ALIGNMENT_CENTER)

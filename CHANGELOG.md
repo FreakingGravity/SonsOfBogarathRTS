@@ -14,6 +14,15 @@
   world gets its own names, always the same ones for the same seed. Towns, armies with their marching lines,
   bogarite, giants and the dragon move on it, and armies can be picked up and sent from there. Nothing in 3D is
   drawn underneath, so it is also lighter on the computer. **War map** in the top row turns it off.
+- **A main menu**, painted: the three brothers over six stone plates. New Game asks for the island and starts in your
+  town, Continue goes on with the saved campaign, and Settings has full screen, vertical sync, art pixels and the size
+  of the interface. Multiplayer is there but does nothing yet.
+- **The World tab's panel and toolbar are dev tools now.** F1 shows and hides them, in the main menu and in the
+  game. The **Dev stuff** plate opens the world generator as before. In the Godot editor nothing changes.
+- **A pause menu** on Esc, with saving. Campaigns are also saved every three minutes and when you leave. A new
+  campaign keeps the last save of the old one as `campaign_before.bgw`.
+- **Everything looks like the main menu**: town, card book, battles, sea chart, creatures, dragon and World deck are
+  worn stone with a mossy rim. Cards and speech bubbles are still paper.
 - **Armies as cards.** A book at the side of the town view holds your unit cards. Three armies with three slots
   each. Clubbers, Slingers, Shellbacks, Sneaks, Ragers, Drummers and Rusthides, which take two slots. Every one
   fights in its own way.

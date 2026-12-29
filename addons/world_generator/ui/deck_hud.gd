@@ -193,28 +193,30 @@ func _draw_scene() -> void:
 	var top := s.size.y * 0.07 * slide
 	var full := maxf(s.size.y * 0.15, 54.0)
 	var low := full * slide
-	draw_rect(Rect2(s.position, Vector2(s.size.x, top)), INK)
-	draw_rect(Rect2(s.position.x, s.end.y - low, s.size.x, low), INK)
+	WGStone.wall(self, Rect2(s.position, Vector2(s.size.x, top)), 0.75)
+	draw_rect(Rect2(s.position.x, s.position.y + top - 3.0, s.size.x, 3), WGStone.RIM)
+	WGStone.wall(self, Rect2(s.position.x, s.end.y - low, s.size.x, low), 0.75)
+	draw_rect(Rect2(s.position.x, s.end.y - low, s.size.x, 3), WGStone.RIM)
 	if _scene.is_empty() or slide < 1.0:
 		return
 	var shown := smoothstep(0.4, 1.0, _time)
 	var tall := full / 54.0
 	var color := Color(str(_scene.get("color", "#dcc79c"))).lightened(0.35)
-	var font := title_font()
-	var big := int(23.0 * tall)
+	var font := WGStone.title_font()
+	var big := int(26.0 * tall)
 	while big > 10 and font.get_string_size(_scene.name, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > s.size.x - 24.0:
 		big -= 1
-	draw_string(font, Vector2(s.position.x, s.end.y - low + 25.0 * tall), _scene.name, HORIZONTAL_ALIGNMENT_CENTER, s.size.x, big, Color(color, shown))
+	WGStone.heading(self, Vector2(s.position.x, s.end.y - low + 25.0 * tall), _scene.name, big, Color(color, shown), s.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var line := str(_scene.get("rule", ""))
-	var line_color := PAPER
+	var line_color := WGStone.TEXT
 	if _aiming and _refusal != "":
 		line = _refusal
 		line_color = Color("#ff8a6a")
-	draw_string(text_font(), Vector2(s.position.x, s.end.y - low + 44.0 * tall), line, HORIZONTAL_ALIGNMENT_CENTER, s.size.x, int(15.0 * tall), Color(line_color, 0.85 * shown))
+	WGStone.line(self, Vector2(s.position.x, s.end.y - low + 44.0 * tall), line, int(16.0 * tall), Color(line_color, 0.9 * shown), s.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if _chooser != "" and _aiming:
-		draw_string(text_font(), Vector2(s.position.x + 12.0, s.position.y + top * 0.5 + 5.0), _chooser, HORIZONTAL_ALIGNMENT_LEFT, s.size.x * 0.4, 14, Color(PAPER, 0.8 * shown))
+		WGStone.line(self, Vector2(s.position.x + 12.0, s.position.y + top * 0.5 + 5.0), _chooser, 16, Color(WGStone.TEXT, 0.8 * shown), s.size.x * 0.4)
 	var keys := "Click: place it    Enter: the world picks    Esc: the world picks all    Right mouse, WASD, wheel: look around" if _aiming else "Click: next    Esc: skip all"
-	draw_string(text_font(), Vector2(s.position.x, s.position.y + top * 0.5 + 5.0), keys, HORIZONTAL_ALIGNMENT_RIGHT, s.size.x - 12.0, 14, Color(PAPER, 0.55 * shown))
+	WGStone.line(self, Vector2(s.position.x, s.position.y + top * 0.5 + 5.0), keys, 16, Color(WGStone.TEXT, 0.6 * shown), s.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _draw() -> void:
@@ -231,8 +233,7 @@ func _draw() -> void:
 	var t := _time - DEAL_IN - SHUFFLE
 	if _caption != "":
 		var above := maxf(middle.y - (CARD.y * 0.5 + 9.0) * px, 24.0)
-		draw_string_outline(title_font(), Vector2(0, above), _caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, int(10 * px), 6, Color(INK, 1.0 - out))
-		draw_string(title_font(), Vector2(0, above), _caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, int(10 * px), Color(PAPER, 1.0 - out))
+		WGStone.heading(self, Vector2(0, above), _caption, int(12 * px), Color(WGStone.AMBER, 1.0 - out), size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if t < 0.0:
 		_draw_shuffle(middle, px)
 		return
@@ -364,20 +365,19 @@ func _small(text: String, side: HorizontalAlignment) -> void:
 
 
 static func draw_tag(canvas: Control, at: Vector2, play: Dictionary) -> void:
-	var font := text_font()
-	var wide := font.get_string_size(play.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var wide := WGStone.width(play.name, 16)
 	var box := Rect2((at + Vector2(-wide * 0.5 - 14, -34)).floor(), Vector2(wide + 26, 20).floor())
-	canvas.draw_line(at, Vector2(at.x, box.end.y), INK, 3.0)
-	canvas.draw_rect(box.grow(2), INK)
-	canvas.draw_rect(box, PAPER)
+	canvas.draw_line(at, Vector2(at.x, box.end.y), WGStone.DARK, 3.0)
+	WGStone.strip(canvas, box)
 	canvas.draw_rect(Rect2(box.position + Vector2(5, 5), Vector2(10, 10)), INK)
 	canvas.draw_rect(Rect2(box.position + Vector2(6, 6), Vector2(8, 8)), Color(str(play.color)))
-	canvas.draw_string(font, box.position + Vector2(20, 15), play.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, INK)
+	WGStone.line(canvas, box.position + Vector2(20, 15), play.name, 16)
 
 
 func _text_line(text: String, at: Vector2, width: float, font_size: float, color: Color) -> void:
-	draw_string_outline(text_font(), at, text, HORIZONTAL_ALIGNMENT_CENTER, width, int(font_size), 6, Color(INK, color.a))
-	draw_string(text_font(), at, text, HORIZONTAL_ALIGNMENT_CENTER, width, int(font_size), color)
+	var small := int(font_size * WGStone.LETTERS)
+	draw_string_outline(WGStone.font(), at, text, HORIZONTAL_ALIGNMENT_CENTER, width, small, 6, Color(INK, color.a))
+	draw_string(WGStone.font(), at, text, HORIZONTAL_ALIGNMENT_CENTER, width, small, color)
 
 
 # --- Files ---------------------------------------------------------------------------------

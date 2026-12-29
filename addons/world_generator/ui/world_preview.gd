@@ -5,7 +5,6 @@ extends Control
 const PLAYER_COLORS: Array[Color] = [Color("#e0483b"), Color("#3f7fe0"), Color("#f0c02f"),
 	Color("#9a55d8"), Color("#f08a2f"), Color("#32c7c0"), Color("#e873b5"), Color("#ffffff"),
 	Color("#8a5a2b"), Color("#9be04a"), Color("#2f3f8f"), Color("#7a7a7a")]
-const PANEL := Color("#2b2e2b")
 const SEA_RING := Color("#5fe0ff")
 const INK := Color("#151715")
 const TEXT := Color("#d8dcd0")
@@ -14,8 +13,17 @@ const HELP_FLY := "Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: 
 const HELP_EDIT := "Drag: brush    Right-drag: turn    Middle-drag: move    Wheel: zoom    [ ]: brush size    Ctrl+Z, Ctrl+Y"
 const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake, and steer to drift    Gas and brake together: burnout    Drag: look around    Esc: leave the car"
 
-var world: WGWorld
+## A new or opened world is on show. made is false when nothing came of it.
+signal shown(made: bool)
 
+var world: WGWorld
+## Whether to make a world right away. WGGameShell asks for one itself.
+var autostart := true
+## The panel, the toolbar and its rows. The game hides them until F1.
+var dev := true: set = _set_dev
+
+var _panel: Control
+var _toolbar: Control
 var _config := WGConfig.new()
 var _generator: WGGenerator
 var _thread: Thread
@@ -90,7 +98,7 @@ func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clip_contents = true
 	_build_ui()
-	if not Engine.is_editor_hint():
+	if autostart and not Engine.is_editor_hint():
 		generate()
 
 
@@ -102,12 +110,29 @@ func _exit_tree() -> void:
 			t.wait_to_finish()
 
 
-func generate() -> void:
+func _set_dev(on: bool) -> void:
+	dev = on
+	if _panel == null:
+		return
+	_panel.visible = on
+	_toolbar.visible = on
+	_hover.visible = on
+	if not on:
+		# Nothing may stay switched on that only the toolbar can switch off.
+		_edit.set_pressed_no_signal(false)
+		_show_resources.set_pressed_no_signal(false)
+		_in_3d.set_pressed_no_signal(true)
+	_refresh_view()
+
+
+## fresh forgets what was done on this seed before.
+func generate(fresh := false) -> void:
 	if _thread and _thread.is_started():
 		return
 	var tables := WGTables.load_default()
 	if not tables.errors.is_empty():
 		_status.text = "Fix the roll tables first:\n" + "\n".join(tables.errors)
+		shown.emit.call_deferred(false)
 		return
 	for key in _fields:
 		_config.set(key, _fields[key].value)
@@ -115,6 +140,8 @@ func generate() -> void:
 	_generator = WGGenerator.new(tables)
 	_generator.progress.connect(_on_progress, CONNECT_DEFERRED)
 	_keep_edits()
+	if fresh:
+		_kept.erase(_config.world_seed)
 	_set_busy(true)
 	_thread = Thread.new()
 	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}, {}, {}, {}, {}])))
@@ -180,6 +207,7 @@ func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
 	_set_busy(false)
 	if editor == null:
 		_status.text = "Stopped."
+		shown.emit(false)
 		return
 	var made := editor.world
 	show_world(editor, images)
@@ -197,6 +225,7 @@ func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
 		_status.text += "\nNo room for %d nations. Use fewer, or change the amount of land." % made.config.player_count
 	elif made.fairness.total < made.config.fairness_target:
 		_status.text += "\nBelow the fairness target. This is the fairest map found."
+	shown.emit(true)
 
 
 func show_world(editor: WGEditor, images: Dictionary) -> void:
@@ -449,12 +478,13 @@ func _refresh_view() -> void:
 	_tools_3d.visible = _in_3d.button_pressed
 	_legend.visible = not _in_3d.button_pressed
 	_edit_tools.show_layer(_layer(), _in_3d.button_pressed and _edit.button_pressed and not _space.driving)
-	_deck_tools.visible = _in_3d.button_pressed and _show_deck.button_pressed
+	_deck_tools.visible = dev and _in_3d.button_pressed and _show_deck.button_pressed
 	_bogarite_tools.visible = _deck_tools.visible
-	_creature_tools.visible = _in_3d.button_pressed and _show_creatures.button_pressed
+	_creature_tools.visible = dev and _in_3d.button_pressed and _show_creatures.button_pressed
 	_visitor_tools.visible = _creature_tools.visible
-	_town_tools.visible = _in_3d.button_pressed and _show_town.button_pressed
-	_town_hud.show_hand(_town_tools.visible and _layer() < 0 and not _space.driving)
+	_town_tools.running = _in_3d.button_pressed and _show_town.button_pressed
+	_town_tools.visible = dev and _town_tools.running
+	_town_hud.show_hand(_town_tools.running and _layer() < 0 and not _space.driving)
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
@@ -514,7 +544,7 @@ func _draw_markers_3d(canvas: Control) -> void:
 		return
 	var near := _space.distance() / world.config.world_meters
 	_draw_markers(canvas, clampf(2.0 / sqrt(maxf(near, 0.05)), 2.0, 6.0), _space.to_screen)
-	if _space.war_map.covers():
+	if not dev or _space.war_map.covers():
 		return
 	var text := "%s terrain triangles" % String.num_int64(_space.triangles()).insert(maxi(str(_space.triangles()).length() - 3, 1), ",")
 	canvas.draw_string(get_theme_default_font(), Vector2(10, canvas.size.y - 10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(TEXT, 0.6))
@@ -759,38 +789,53 @@ func _ask_file(mode: FileDialog.FileMode) -> void:
 
 func _on_file(path: String) -> void:
 	if _dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE:
-		while _edit_tools.busy():
-			_status.text = "Finishing your edits..."
-			await get_tree().process_frame
-		if _deck.draws > 0:
-			world.deck = _deck.to_dict()
-		if not _bogarite.untouched():
-			world.bogarite = _bogarite.to_dict()
-		if not _creatures.untouched():
-			world.creatures = _creatures.to_dict()
-		if not _giants.untouched():
-			world.giants = _giants.to_dict()
-		if not _dragon.untouched():
-			world.dragon = _dragon.to_dict()
-		if not _towns.untouched():
-			world.towns = _towns.to_dict()
-		if not _campaign.untouched():
-			world.campaign = _campaign.to_dict()
-		if not _editor.edits.is_empty() or not _editor.plays.is_empty():
-			world.base = _editor.base
-			world.edits = _editor.edits
-		var err := world.save(path)
-		world.base = null
-		world.edits = null
-		world.deck = {}
-		world.bogarite = {}
-		world.creatures = {}
-		world.giants = {}
-		world.dragon = {}
-		world.towns = {}
-		world.campaign = {}
-		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
-		return
+		await save_to(path)
+	else:
+		open_from(path)
+
+
+## Whether everything that goes on can be written down. A battle, a card or a new world has to end first.
+func can_save() -> bool:
+	return world != null and not (_thread and _thread.is_started()) and _battles.is_empty() and _shows.is_empty() \
+			and not (_battle_hud.visible or _hud.visible or _creature_hud.visible or _dragon_hud.visible or _showing)
+
+
+func save_to(path: String) -> Error:
+	while _edit_tools.busy():
+		_status.text = "Finishing your edits..."
+		await get_tree().process_frame
+	if _deck.draws > 0:
+		world.deck = _deck.to_dict()
+	if not _bogarite.untouched():
+		world.bogarite = _bogarite.to_dict()
+	if not _creatures.untouched():
+		world.creatures = _creatures.to_dict()
+	if not _giants.untouched():
+		world.giants = _giants.to_dict()
+	if not _dragon.untouched():
+		world.dragon = _dragon.to_dict()
+	if not _towns.untouched():
+		world.towns = _towns.to_dict()
+	if not _campaign.untouched():
+		world.campaign = _campaign.to_dict()
+	if not _editor.edits.is_empty() or not _editor.plays.is_empty():
+		world.base = _editor.base
+		world.edits = _editor.edits
+	var err := world.save(path)
+	world.base = null
+	world.edits = null
+	world.deck = {}
+	world.bogarite = {}
+	world.creatures = {}
+	world.giants = {}
+	world.dragon = {}
+	world.towns = {}
+	world.campaign = {}
+	_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
+	return err
+
+
+func open_from(path: String) -> void:
 	_keep_edits()
 	_status.text = "Opening..."
 	_set_busy(true)
@@ -823,11 +868,13 @@ func _on_opened(editor: WGEditor, images: Dictionary, path: String) -> void:
 	_set_busy(false)
 	if editor == null:
 		_status.text = "That file is not a saved world."
+		shown.emit(false)
 		return
 	var loaded := editor.world
 	show_world(editor, images)
 	_show_settings(loaded.config)
 	_status.text = "Opened %s" % path.get_file()
+	shown.emit(true)
 
 
 func _show_settings(config: WGConfig) -> void:
@@ -840,17 +887,23 @@ func _show_settings(config: WGConfig) -> void:
 
 func _build_ui() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
+	# In the editor the tab looks like the editor, at the editor's own size.
+	if not Engine.is_editor_hint():
+		theme = WGStone.theme()
+		var wall := TextureRect.new()
+		wall.texture = WGStone.texture("wall")
+		wall.stretch_mode = TextureRect.STRETCH_TILE
+		wall.set_anchors_preset(PRESET_FULL_RECT)
+		wall.mouse_filter = MOUSE_FILTER_IGNORE
+		add_child(wall)
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(PRESET_FULL_RECT)
 	row.add_theme_constant_override("separation", 0)
 	add_child(row)
 	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = PANEL
-	style.set_content_margin_all(12)
-	panel.add_theme_stylebox_override("panel", style)
 	panel.custom_minimum_size.x = 320
 	row.add_child(panel)
+	_panel = panel
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	panel.add_child(scroll)
@@ -924,6 +977,7 @@ func _build_ui() -> void:
 	var top := HFlowContainer.new()
 	top.add_theme_constant_override("h_separation", 12)
 	right.add_child(top)
+	_toolbar = top
 	_view = OptionButton.new()
 	_view.add_item("Surface")
 	_view.item_selected.connect(func(_i): _refresh_view())

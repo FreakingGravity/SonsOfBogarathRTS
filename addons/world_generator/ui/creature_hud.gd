@@ -123,7 +123,7 @@ func _init() -> void:
 	var air := WorldEnvironment.new()
 	air.environment = Environment.new()
 	air.environment.background_mode = Environment.BG_COLOR
-	air.environment.background_color = Color("#cbb98c")
+	air.environment.background_color = Color("#8d9176")
 	_viewport.add_child(air)
 
 
@@ -564,39 +564,25 @@ func _draw() -> void:
 		_text_line(_message, Vector2(0, size.y - _hand_height() - 24.0 - (TABS if _reads() else 0.0)), size.x, 22, Color("#ffd9a0"))
 
 
-## A dark stone wall with rough blocks.
+## The dark stone wall of the main menu.
 func _draw_room() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), STONE)
-	var block := Vector2(118, 46)
-	for y in ceili(size.y / block.y):
-		for x in range(-1, ceili(size.x / block.x)):
-			var at := Vector2(x + 0.5 * (y % 2), y) * block
-			var tone := STONE.lerp(STONE_LIGHT, 0.10 + 0.28 * WGHash.unit(31, x, y))
-			draw_rect(Rect2(at + Vector2(2, 2), block - Vector2(4, 4)), tone)
-			draw_rect(Rect2(at + Vector2(2, 2), Vector2(block.x - 4, 2)), tone.lightened(0.08))
+	WGStone.wall(self, Rect2(Vector2.ZERO, size), 0.85)
 
 
 func _title(text: String) -> void:
 	draw_set_transform(Vector2.ZERO)
-	draw_string_outline(title_font(), Vector2(0, 34), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 26, 8, INK)
-	draw_string(title_font(), Vector2(0, 34), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 26, PAPER)
+	WGStone.heading(self, Vector2(0, 31), text, 28, WGStone.AMBER, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-## A wooden sign that can be pressed.
+## A stone plate that can be pressed.
 func _sign(what: String, id: String, text: String, at: Vector2, from_right := false, big := false, lit := false) -> float:
 	draw_set_transform(Vector2.ZERO)
 	var letters := 24 if big else 17
-	var wide := text_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x + 28.0
+	var wide := WGStone.width(text, letters) + 28.0
 	var box := Rect2((at - Vector2(wide if from_right else 0.0, 0)).floor(), Vector2(ceilf(wide), letters + 14.0))
 	var over: bool = _over.get("what", "") == what and _over.id == id
-	var wood := Color("#c49a62") if lit else (Color("#a27044") if over else Color("#8a5c37"))
-	draw_rect(box.grow(3), INK)
-	draw_rect(box, wood)
-	for i in 3:
-		draw_rect(Rect2(box.position + Vector2(4, 5 + i * box.size.y * 0.32), Vector2(box.size.x * (0.9 - 0.2 * i), 1)), wood.darkened(0.2))
-	draw_rect(Rect2(box.position, Vector2(box.size.x, 2)), wood.lightened(0.18))
-	draw_string_outline(text_font(), box.position + Vector2(14, letters + 3), text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, 5, INK)
-	draw_string(text_font(), box.position + Vector2(14, letters + 3), text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, PAPER)
+	WGStone.plate(self, box, over, lit)
+	WGStone.line(self, box.position + Vector2(14, letters + 3), text, letters, WGStone.AMBER if lit else WGStone.TEXT)
 	_hits.append({"box": box, "what": what, "id": id})
 	return box.size.x + 10.0
 
@@ -649,7 +635,7 @@ func _draw_table() -> void:
 	if _viewport.size != fits:
 		_viewport.size = fits
 	draw_rect(box.grow(5), INK)
-	draw_rect(box.grow(3), Color("#7a8178"))
+	draw_rect(box.grow(3), WGStone.RIM)
 	draw_rect(box.grow(1), INK)
 	draw_texture_rect(_viewport.get_texture(), box, false)
 	if _multi.instance_count == 0 or _task >= 0 and _model_key == "":
@@ -729,11 +715,8 @@ func _draw_flying() -> void:
 func _draw_book() -> void:
 	var top := size.y - _hand_height() - 4.0
 	draw_rect(Rect2(14, top, size.x - 28, size.y - top), INK)
-	draw_rect(Rect2(17, top + 3, size.x - 34, size.y - top), Color("#6e472a"))
-	draw_rect(Rect2(26, top + 8, size.x - 52, size.y - top), Color("#dcc79c"))
-	draw_rect(Rect2(size.x * 0.5 - 1, top + 8, 2, size.y - top), Color("#b59a6a"))
-	for i in 3:
-		draw_rect(Rect2(26, top + 8 + i * 3, size.x - 52, 1), Color("#c9b283"))
+	draw_rect(Rect2(17, top + 3, size.x - 34, size.y - top), WGStone.RIM)
+	WGStone.wall(self, Rect2(20, top + 6, size.x - 40, size.y - top), 1.15)
 	var wide := 0.0
 	for slot in WGCreatures.SLOTS:
 		wide += text_font().get_string_size(WGCreatures.SLOT_NAMES[slot], HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 38.0
@@ -746,29 +729,28 @@ func _draw_book() -> void:
 			draw_circle(at - Vector2(16, -2), 4.0, GLOW.lightened(0.2))
 
 
-## Name and traits on a sheet of paper, right of the creature.
+## Name and traits on a slab, right of the creature.
 func _draw_sheet() -> void:
 	var box := _table()
 	var at := Rect2(box.end.x + 18.0, box.position.y, size.x - box.end.x - 34.0, box.size.y)
 	if at.size.x < 90.0 or _made.is_empty():
 		return
-	draw_rect(at.grow(2), INK)
-	draw_rect(at, PAPER)
+	WGStone.slab(self, at.grow(3))
 	var letters := clampi(int(at.size.x / 13.0), 13, 22)
 	var y := at.position.y + 8.0
-	y += _wrapped(_made.name, title_font(), letters + 3, Vector2(at.position.x + 10.0, y), at.size.x - 20.0, INK) + 6.0
-	y += _wrapped(WGCreatures.describe(_made), text_font(), letters, Vector2(at.position.x + 10.0, y), at.size.x - 20.0, RULE) + 8.0
+	y += _wrapped(_made.name, WGStone.title_font(), letters + 6, Vector2(at.position.x + 10.0, y), at.size.x - 20.0, WGStone.AMBER) + 6.0
+	y += WGStone.lines(self, Vector2(at.position.x + 10.0, y), WGCreatures.describe(_made), letters, at.size.x - 20.0, WGStone.MUTED) + 8.0
 	for t in [["Speed", "speed"], ["Strength", "strength"], ["Toughness", "toughness"], ["Sight", "sight"], ["Stealth", "stealth"]]:
 		if y + letters + 4.0 > at.end.y - letters * 2.6:
 			break
-		draw_string(text_font(), Vector2(at.position.x + 10.0, y + letters), t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, letters, INK)
+		WGStone.line(self, Vector2(at.position.x + 10.0, y + letters), t[0], letters, WGStone.TEXT, letters * 4.6)
 		var bar := Rect2(at.position.x + 10.0 + letters * 4.8, y + letters * 0.35, at.size.x - 22.0 - letters * 4.8, letters * 0.6)
-		draw_rect(bar, PAPER_SHADE)
+		WGStone.hole(self, bar.grow(1))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(_made.traits[t[1]] / 3.0, 0.03, 1.0), bar.size.y)), Color("#5fa33a").lerp(RULE, clampf(1.2 - _made.traits[t[1]], 0.0, 1.0)))
-		draw_rect(Rect2(bar.position + Vector2(bar.size.x / 3.0, -2), Vector2(1, bar.size.y + 4)), INK)
+		draw_rect(Rect2(bar.position + Vector2(bar.size.x / 3.0, -2), Vector2(1, bar.size.y + 4)), WGStone.TEXT)
 		y += letters + 5.0
-	draw_string(text_font(), Vector2(at.position.x + 10.0, at.end.y - letters * 1.6), "Size %.1f m" % _made.size, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, INK)
-	draw_string(text_font(), Vector2(at.position.x + 10.0, at.end.y - letters * 0.5), "Herds of %d to %d" % _made.herd, HORIZONTAL_ALIGNMENT_LEFT, at.size.x - 14.0, letters, INK)
+	WGStone.line(self, Vector2(at.position.x + 10.0, at.end.y - letters * 1.6), "Size %.1f m" % _made.size, letters)
+	WGStone.line(self, Vector2(at.position.x + 10.0, at.end.y - letters * 0.5), "Herds of %d to %d" % _made.herd, letters, WGStone.TEXT, at.size.x - 14.0)
 
 
 func _wrapped(text: String, font: Font, letters: int, at: Vector2, wide: float, color: Color) -> float:
@@ -792,8 +774,8 @@ func _draw_played() -> void:
 			_draw_card(_card_face(n.cards[i]), at, 0.0, px, "played", n.cards[i])
 		else:
 			var hole := Rect2(at - CARD * px * 0.5, CARD * px)
-			draw_rect(hole, STONE.darkened(0.35))
-			draw_rect(hole, STONE_LIGHT, false, 2.0)
+			WGStone.hole(self, hole)
+			draw_rect(hole, Color(WGStone.RIM, 0.8), false, 2.0)
 	if player < 0 or creatures.plays_left(player) == 0 or n.hand.all(func(id): return creatures.refusal(player, id) != ""):
 		_sign("go", "", "Set it loose!" if player < 0 else "Let it loose!", Vector2(box.end.x - 12.0, box.end.y - 50.0), true, true)
 	var x := 16.0

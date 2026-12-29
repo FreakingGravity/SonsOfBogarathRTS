@@ -99,7 +99,17 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 Edits, cards, creatures and towns come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
 
-Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
+## Play it
+
+Press F5. **New Game** makes an island and puts you in your town. **Continue** goes on with the saved campaign. Esc
+pauses, and F1 shows and hides the dev tools, which are the panel and the toolbar described above. **Dev stuff** in
+the main menu opens the world generator on its own. The town, armies, battles and campaign are played without the
+toolbar. Creatures, the World deck, driving and editing still need it.
+
+Campaigns are saved every three minutes and when you leave, but not during a battle or while a card is out. The save
+is `campaign.bgw` in the game's user data folder, and the one from before the last new game is `campaign_before.bgw`.
+
+To use the tool in another project, copy
 `addons/world_generator` there and enable it in Project Settings > Plugins.
 
 ## Add to the roll tables
