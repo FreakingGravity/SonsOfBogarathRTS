@@ -68,6 +68,8 @@
 		]},
 		{"id": "buildings", "group": "Playing", "title": "Buildings and borders", "text": [
 			"Drag a building from the shelf and set it down inside your border. The price is paid at once. The ground has to be good, with room around it and a way to it. It can't lie on something you could still gather.",
+			"While a building is in your hand, the plan of your kind of town lies on the ground. **Gold plots** suit what you hold, grey outlines are for other buildings, and the dashes are streets to come. Let go near a gold plot and the building moves onto it and faces its street. Homes and work have places along the streets, a Storage Camp belongs where there is much to gather, and a Border Totem beside a road out of town.",
+			"It is only advice. You can build anywhere on your land, and with **Shift** held down the building stays exactly under your hand.",
 			"Every finished building claims a circle of land, so each one pushes your border out. Where the land of two nations meets, it goes to the one that is deeper inside its own.",
 			"Buildings are never destroyed, and you can't take them down again, so think before you let go.",
 			{"list": "buildings"},

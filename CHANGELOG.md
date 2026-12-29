@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Templates for building.** Take a building from the shelf and the plan of your kind of town appears on the ground:
+  gold plots where it belongs, grey outlines for the other kinds, and dashes where the streets will run. The building
+  jumps to a plot when the hand is close, and turns to face its street. You can still build anywhere, and Shift
+  switches the jumping off. Each of the seven kinds of town has its own plan. Streets lead to the plots from the
+  first hut on, and the wall later goes around them. The other nations build by the same plans.
 - **A handbook** in the game: 21 chapters on how to play and on everything there is, from the first goblin to the end
   of the world, with pictures and all the cards. It opens from the main menu, the pause menu and with H, and the
   game stands still while you read. Its numbers come from the roll tables, so they stay right when those change.
