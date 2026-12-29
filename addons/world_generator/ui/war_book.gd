@@ -4,7 +4,7 @@ extends RefCounted
 ## The card book at the side of the screen: the armies with their card slots, the units to choose from, and the
 ## ideas for the Thinking Rock. WGTownHud owns the hand. This only draws and says what lies where.
 
-const PAGES: PackedStringArray = ["Units", "Ideas", "Finds"]
+const PAGES: PackedStringArray = ["Units", "Ideas", "Finds", "Makes"]
 const NAMES: PackedStringArray = ["First army", "Second army", "Third army", "Fourth army", "Fifth army", "Sixth army"]
 const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a", "spy": "#5d5872"}
 const WIDE := 262.0
@@ -16,9 +16,11 @@ var campaign: WGCampaign
 var player := 0
 var page := 0
 var art: WGUnitArt
+var make_art: WGMakeArt
 ## What was drawn where: { box, what }. what holds "page", "unit", "idea", "army", "item", "novice" (the card of a
 ## spy), "spy" (its slot), "army" and "card", or
-## "army" and "chief" (the line of its commander).
+## "army" and "chief" (the line of its commander). On the page of the makes "base", "piece" (cards) and "make" (the
+## row of a kind).
 var spots: Array[Dictionary] = []
 var _box := Rect2()
 
@@ -73,7 +75,7 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	if has_spies():
 		units.append(spy_kind())
 	var rows := ceili(units.size() / 4.0)
-	var high := mine.size() * ROW + (62.0 if has_spies() else 0.0) + 34.0 + maxf(rows * 88.0, armies.ideas.size() * 33.0) + 8.0
+	var high := mine.size() * ROW + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 306.0) + 8.0
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
@@ -85,15 +87,20 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 		_paint_spy(hud, Rect2(_box.position.x + 8.0 * k, y, (WIDE - 16.0) * k, 58.0 * k), k, over, held)
 		y += 62.0 * k
 	for i in PAGES.size():
-		var tab := Rect2(_box.position.x + (8.0 + i * 82.0) * k, y + 4.0 * k, 76.0 * k, 26.0 * k)
+		var tab := Rect2(_box.position.x + (8.0 + i * 62.0) * k, y + 4.0 * k, 58.0 * k, 26.0 * k)
 		WGStone.plate(hud, tab, over.get("page", -1) == i, page == i)
-		hud._line(tab.position + Vector2(0, 19.0 * k), PAGES[i], int(19 * k), WGStone.AMBER if page == i else WGStone.TEXT, tab.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		hud._line(tab.position + Vector2(0, 19.0 * k), PAGES[i], int(18 * k), WGStone.AMBER if page == i else WGStone.TEXT, tab.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		if i == 3 and page != 3 and not _makes().of(player).offers.is_empty():
+			# Something new to choose from.
+			_star(hud, Vector2(tab.end.x - 3.0 * k, tab.position.y + 3.0 * k), 7.0 * k)
 		spots.append({"box": tab, "what": {"page": i}})
 	y += 34.0 * k
 	hud.draw_rect(Rect2(_box.position.x + 6.0 * k, y - 3.0 * k, _box.size.x - 12.0 * k, 1), WGStone.RIM)
 	if page == 0:
 		for i in units.size():
 			_paint_unit(hud, units[i], Rect2(_box.position.x + (8.0 + (i % 4) * 62.0) * k, y + (2.0 + (i / 4) * 88.0) * k, 58.0 * k, 64.0 * k), k, over)
+	elif page == 3:
+		_paint_makes(hud, Vector2(_box.position.x + 8.0 * k, y + 2.0 * k), k, over, held)
 	elif page == 2:
 		_paint_finds(hud, Rect2(_box.position.x + 8.0 * k, y + 2.0 * k, (WIDE - 16.0) * k, _box.end.y - y - 6.0 * k), k, over, held)
 	else:
@@ -259,6 +266,125 @@ func _paint_finds(hud: WGTownHud, box: Rect2, k: float, over: Dictionary, held: 
 		spots.append({"box": Rect2(at.position, at.size + Vector2(0, 18.0 * k)), "what": {"item": one.id}})
 
 
+# --- Makes ---------------------------------------------------------------------------------
+
+func _makes() -> WGMakes:
+	return armies.towns.makes
+
+
+## A row for each kind: what the nation has, its slots, and the bases it could have instead. Below lie the pieces
+## that the world has brought, and those put away.
+func _paint_makes(hud: WGTownHud, at: Vector2, k: float, over: Dictionary, held: Dictionary) -> void:
+	var makes := _makes()
+	var mine := makes.of(player)
+	var on: Dictionary = makes.bases.get(held.get("base", ""), makes.parts.get(held.get("piece", ""), {}))
+	var full := (WIDE - 16.0) * k
+	for i in WGMakes.KINDS.size():
+		var kind := WGMakes.KINDS[i]
+		var row := Rect2(at + Vector2(0, i * 63.0 * k), Vector2(full, 60.0 * k))
+		if on.get("for", "") == kind:
+			hud.draw_rect(row.grow(1.0), Color(WGStone.AMBER, 0.32 if over.get("make", "") == kind else 0.13))
+		spots.append({"box": row, "what": {"make": kind}})
+		var b := makes.base(player, kind)
+		var x := row.position.x + 2.0 * k
+		if not b.is_empty():
+			var box := Rect2(x, row.position.y + 3.0 * k, 72.0 * k, 42.0 * k)
+			_make(hud, kind, box, b)
+			hud._line(Vector2(x, row.end.y - 2.0 * k), b.name, int(15 * k), WGStone.AMBER, 74.0 * k, HORIZONTAL_ALIGNMENT_CENTER)
+			x += 78.0 * k
+			for slot: String in b.slots:
+				var hole := Rect2(x, row.position.y + 3.0 * k, 38.0 * k, 42.0 * k)
+				var id: String = mine[kind].parts.get(slot, "")
+				if id == "":
+					_empty(hud, hole, k)
+				else:
+					_make(hud, id, hole, makes.parts[id])
+					spots.append({"box": hole, "what": {"piece": id, "make": kind}})
+				if on.get("slot", "") == slot and on.get("for", "") == kind:
+					hud.draw_rect(hole.grow(2.0), WGStone.AMBER, false, 2.0)
+				hud._line(Vector2(x, row.end.y - 2.0 * k), slot.capitalize(), int(15 * k), WGStone.MUTED, hole.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+				x += 43.0 * k
+		var rest := makes.pool(kind).filter(func(o): return o.id != b.get("id", ""))
+		var each := minf((row.end.x - x) / maxf(rest.size(), 1.0), 80.0 * k)
+		for o in rest:
+			var box := Rect2(x, row.position.y + 3.0 * k, each - 5.0 * k, 42.0 * k)
+			x += each
+			_loose(hud, o, box, k, over, held)
+	var y := at.y + 191.0 * k
+	hud.draw_rect(Rect2(at.x, y - 1.0, full, 1), WGStone.RIM)
+	# What the world taught them and has no place right now, in small.
+	var away: Array = mine.own.filter(func(id): return mine[makes.parts[id].for].parts.get(makes.parts[id].slot, "") != id)
+	if mine.offers.is_empty():
+		var words := ["Whenever the world changes, it brings", "pieces here. You may take one each time."]
+		for i in 2 if away.is_empty() else 0:
+			hud._line(Vector2(at.x + 4.0 * k, y + (22.0 + i * 18.0) * k), words[i], int(17 * k), WGStone.MUTED, full)
+	else:
+		# The newest first.
+		var o: Dictionary = mine.offers[-1]
+		var card: Dictionary = _cards_by(o.card)
+		var more: int = mine.offers.size() - 1
+		hud._line(Vector2(at.x + 2.0 * k, y + 15.0 * k), "%s: take one%s" % [card.get("name", "The world"), ", then %d more" % more if more else ""], int(16 * k), WGStone.TEXT, full)
+		for i in o.parts.size():
+			_loose(hud, makes.parts[o.parts[i]], Rect2(at.x + (2.0 + i * 82.0) * k, y + 20.0 * k, 77.0 * k, 44.0 * k), k, over, held)
+		y += 82.0 * k
+	for i in away.size():
+		var each := minf(41.0, 246.0 / away.size())
+		var p: Dictionary = makes.parts[away[i]]
+		var box := Rect2(at.x + (2.0 + i * each) * k, y + 4.0 * k, (each - 5.0) * k, 24.0 * k)
+		if held.get("piece", "") != p.id:
+			_make(hud, p.id, box, p, Color.WHITE if over.get("piece", "") == p.id else Color(0.82, 0.80, 0.76))
+			spots.append({"box": box, "what": {"piece": p.id}})
+
+
+func _cards_by(id: String) -> Dictionary:
+	return hud_cards.get(id, {})
+
+
+## The world cards by id, for their names.
+var hud_cards := {}
+
+
+## The picture of a base or a piece in its frame.
+func _make(canvas: CanvasItem, id: String, box: Rect2, b: Dictionary, tint := Color.WHITE) -> void:
+	canvas.draw_rect(box.grow(2), WGDeckHud.INK)
+	canvas.draw_rect(box, Color(str(b.get("color", "#8f978a"))).lerp(WGDeckHud.PAPER, 0.35))
+	if make_art:
+		make_art.draw(canvas, id, box.grow(-1.5), tint)
+
+
+## A card that can be picked up, with its price.
+func _loose(hud: WGTownHud, b: Dictionary, box: Rect2, k: float, over: Dictionary, held: Dictionary) -> void:
+	var key := "base" if b.has("slots") else "piece"
+	if held.get(key, "") == b.id:
+		_empty(hud, box, k)
+		return
+	var up: bool = over.get(key, "") == b.id and held.is_empty()
+	spots.append({"box": Rect2(box.position, box.size + Vector2(0, 16.0 * k)), "what": {key: b.id}.merged({"make": b.for} if b.has("slots") else {})})
+	var short := _makes()._short(player, b.cost) != ""
+	_make(hud, b.id, Rect2(box.position - Vector2(0, 3.0 * k if up else 0.0), box.size), b, Color(0.66, 0.63, 0.60) if short else Color.WHITE)
+	var goods: Array = Array(WGTowns.GOODS).filter(func(g): return b.cost.get(g, 0) > 0)
+	var small := 15.0 if box.size.x / maxf(goods.size(), 1.0) > 33.0 * k else 13.0
+	var x := box.position.x
+	for good: String in goods:
+		var enough: bool = armies.towns.towns[player].goods[good] >= float(b.cost[good])
+		hud._draw_model(good, Rect2(x - 2.0 * k, box.end.y + 1.0, small * k, small * k), Color(1.0, 0.96, 0.9))
+		hud._line(Vector2(x + (small - 3.0) * k, box.end.y + 13.0 * k), str(int(b.cost[good])), int(small * k), WGStone.TEXT if enough else WGStone.BAD)
+		x += box.size.x / goods.size()
+
+
+## The large card of a base or a piece.
+func make_face(id: String) -> Dictionary:
+	var makes := _makes()
+	var b: Dictionary = makes.bases.get(id, makes.parts.get(id, {}))
+	var mine := makes.of(player)
+	var corner := ""
+	if b.has("slots"):
+		corner = "In use" if mine[b.for].base == id else "2 slots"
+	else:
+		corner = "In use" if mine[b.for].parts.get(b.slot, "") == id else "Put away" if id in mine.own else "Goes on the %s" % b.slot
+	return {"name": b.name, "text": b.text, "rule": b.rule, "color": b.color, "label": b.for.capitalize() + ("" if b.has("slots") else " piece"), "corner": corner}
+
+
 func _empty(hud: WGTownHud, box: Rect2, k: float) -> void:
 	WGStone.hole(hud, box)
 	hud._line(box.position + Vector2(0, box.size.y * 0.5 + 8.0 * k), "+", int(24 * k), Color(WGStone.MUTED, 0.6), box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
@@ -378,6 +504,14 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 			if one.get("item", "") != "" and campaign:
 				c.text = "They carry %s." % campaign.items[one.item].name
 				c.rule = campaign.items[one.item].rule
+	elif over.has("base") or over.has("piece") or (over.has("make") and not _makes().base(player, over.make).is_empty()):
+		var id: String = over.get("piece", over.get("base", _makes().of(player)[over.get("make", "home")].base))
+		c = make_face(id)
+		var s := 1.75
+		var wide := WGPaper.CARD * s
+		WGPaper.card(hud, c, Rect2(Vector2(_box.position.x - wide.x - 26.0, clampf(hud._mouse.y - wide.y * 0.4, 12.0, hud.size.y - wide.y - 60.0)).floor(), wide),
+			func(box: Rect2): if make_art: make_art.draw(hud, id, box))
+		return
 	elif over.has("item"):
 		var i: Dictionary = campaign.items[over.item]
 		c = {"name": i.name, "text": i.text, "rule": i.rule + " " + campaign._record(i.id).story, "color": i.color, "label": "Rare item", "corner": "For a gang" if i.for == "gang" else "For the town"}

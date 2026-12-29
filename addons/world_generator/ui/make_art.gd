@@ -5,7 +5,7 @@ extends SubViewport
 ## from the same models as in the world. See WGMakes.
 
 const CELL := Vector2i(116, 72)
-const HOME := 0.034
+const HOME := 0.040
 
 var _order: Array[String] = []
 var _cell := CELL
@@ -15,6 +15,21 @@ var _key := ""
 ## Draws everything again if something about it changed.
 func paint(makes: WGMakes, player: int, habit: String, age: int) -> void:
 	var mine := makes.of(player)
+	_paint_all(makes.bases, makes.parts, mine, habit, age)
+
+
+## Draws all bases and pieces for a page about them, as goblins make them.
+func paint_book(tables: WGTables) -> void:
+	var by := func(list: Array) -> Dictionary:
+		var out := {}
+		for b in list:
+			out[b.id] = b
+		return out
+	var none := {"base": "", "parts": {}}
+	_paint_all(by.call(tables.make_bases), by.call(tables.make_parts), {"home": {"base": "bone_hut", "parts": {}}, "tool": none, "weapon": none}, "crowd", 0)
+
+
+func _paint_all(bases: Dictionary, parts: Dictionary, mine: Dictionary, habit: String, age: int) -> void:
 	var key := str([mine.home, mine.tool, mine.weapon, habit, age, WGView3D.pixelated])
 	if key == _key:
 		return
@@ -24,12 +39,12 @@ func paint(makes: WGMakes, player: int, habit: String, age: int) -> void:
 		remove_child(c)
 		c.queue_free()
 	_order.clear()
-	_order.assign(makes.bases.keys() + makes.parts.keys() + Array(WGMakes.KINDS))
+	_order.assign(bases.keys() + parts.keys() + Array(WGMakes.KINDS))
 	size = Vector2i(_cell.x * _order.size(), _cell.y)
 	_stage()
 	for i in _order.size():
 		var id := _order[i]
-		var b: Dictionary = makes.bases.get(id, makes.parts.get(id, {}))
+		var b: Dictionary = bases.get(id, parts.get(id, {}))
 		if b.is_empty():
 			if id == "home":
 				var house := WGMakeMeshes.home(mine.home.base)
@@ -65,7 +80,7 @@ func _spot(i: int) -> Vector3:
 func _put_home(i: int, house: ArrayMesh, parts: Array) -> void:
 	var up := "stilt_feet" in parts
 	var s := HOME * (0.80 if up else 0.90 if "smoke_pots" in parts else 1.0)
-	var at := Transform3D(Basis(Vector3.UP, 0.35).scaled(Vector3.ONE * s), _spot(i))
+	var at := Transform3D(Basis(Vector3.UP, 0.35).scaled(Vector3.ONE * s), _spot(i) + Vector3(0, 0, -0.55))
 	var lifted := at.translated(Vector3(0, WGMakeMeshes.LIFT * s if up else 0.0, 0))
 	_put(WGMakeMeshes.off_ground(house) if up else house, lifted)
 	for id: String in parts:
@@ -120,7 +135,7 @@ func _stage() -> void:
 	plain.albedo_color = Color("#b7bd86")
 	var sheet := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(90, 3)
+	plane.size = Vector2(90, 4)
 	sheet.mesh = plane
 	sheet.position = Vector3(0, -0.01, 0)
 	sheet.material_override = plain

@@ -4,6 +4,8 @@ extends HFlowContainer
 ## The world deck's bar in the World tab, for trying out draws and single cards.
 
 signal go_to(play: Dictionary)
+## A card has done its work on the map.
+signal landed(card: String)
 
 var deck: WGDeck
 ## Shows a layer in the 3D view and returns when it is there. The World tab sets it.
@@ -133,6 +135,31 @@ func play_for_world(id: String, caption: String) -> void:
 		await _show([deck.cards[id]], result.areas, false, caption)
 
 
+## Plays the card that the nations voted for, after time has passed for the cards at work. With a chooser the player
+## picks its place, and otherwise aim gets the play and says where, or INF for wherever the world puts it. This card may
+## hit a town, but no water reaches a hearth.
+func play_voted(id: String, caption: String, chooser: String, aim := Callable()) -> void:
+	if deck == null or not deck.cards.has(id):
+		return
+	var spared := deck.spare_starts
+	deck.spare_starts = false
+	var passed := deck.pass_time(_editor.world.config.world_meters, _editor.world.size)
+	var result := deck.play_card(id, _editor.world)
+	if result.play.is_empty():
+		_finish(passed)
+	else:
+		if chooser == "" and aim.is_valid():
+			var cell: Vector2 = aim.call(result.play)
+			if cell != Vector2.INF:
+				deck.move(result.play, _editor.world, cell)
+		if _space.is_visible_in_tree():
+			await _show_scenes([deck.cards[id]], [result.play], passed, false, chooser != "", caption, chooser)
+		else:
+			WGDeck._add_area(passed, result.play, _editor.world.config.world_meters, _editor.world.size)
+			await _show([deck.cards[id]], passed, false, caption)
+	deck.spare_starts = spared
+
+
 ## The same, but every card gets its own turn: a player picks its place, and a cutscene shows it. The
 ## first step settles the older cards, and each card then adds its own change to the one before.
 func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool, choose: bool, caption := "", chooser := "") -> void:
@@ -174,6 +201,8 @@ func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool,
 	_hud.close()
 	_editor.plays = deck.plays
 	_list()
+	for p in plays:
+		landed.emit(p.card)
 	_draw.disabled = false
 	_play.disabled = false
 	if _skip_all and not plays.is_empty():
@@ -248,6 +277,8 @@ func _show(cards: Array, areas: Dictionary, shuffle: bool, caption := "") -> voi
 	_play.disabled = true
 	await _hud.present(cards, shuffle, caption)
 	_edits.hold = false
+	for c in cards:
+		landed.emit(c.id)
 	_draw.disabled = false
 	_play.disabled = false
 

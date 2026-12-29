@@ -28,6 +28,8 @@ var chapters: Array = []
 static var _pictures := {}
 
 var _tables: WGTables
+## The pictures of bases and pieces, made when their page is opened.
+var _makes: WGMakeArt
 var _words := {}
 var _slab: PanelContainer
 var _names: ScrollContainer
@@ -207,7 +209,7 @@ func turn_to(id: String) -> void:
 ## Everything that can stand in { }, by the first part of its name.
 func _all_words() -> Dictionary:
 	var t := _tables
-	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon,
+	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon, "makes": t.makes,
 		"shell": {"save_every": WGGameShell.SAVE_EVERY}}
 	for pair: Array in [["buildings", t.town_buildings], ["gangs", t.gangs], ["ideas", t.ideas], ["talk", t.battle.get("talk", [])]]:
 		out[pair[0]] = {}
@@ -465,6 +467,18 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					small(on, "models", b.id, Rect2(4, 4, 76, 76)))
 				var rule := str(b.get("rule", "The heart of your town. You begin with it, and everything has to be brought here."))
 				_add_row(face, [_name(b.name), _prose(rule), _price(b.get("cost", {}), ", ".join(facts))])
+		"home", "tool", "weapon":
+			if _makes == null:
+				_makes = WGMakeArt.new()
+				add_child(_makes)
+				_makes.paint_book(t)
+			for b in t.make_bases + t.make_parts:
+				if b.for != id:
+					continue
+				var from: Array = b.get("from", []).map(func(c): return "\"%s\"" % _title_of(t.cards, c))
+				_add_row(_canvas(Vector2(124, 78), func(on: Control):
+					on.draw_rect(Rect2(0, 0, 124, 78), WGStone.DARK)
+					_makes.draw(on, b.id, Rect2(3, 3, 118, 72))), [_name(b.name), _prose(b.rule), _price(b.cost, "a base" if from.is_empty() else "%s, comes with %s" % [b.slot, " or ".join(from)])])
 		"ranks":
 			for r: Dictionary in t.town.get("ranks", []):
 				_add_row(_plate(r.name), [_prose("From the start" if r.folk == 0 else "From %s goblins on" % number(r.folk))])

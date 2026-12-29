@@ -103,6 +103,31 @@
 			{"list": "buildings"},
 			"> A Storage Camp far from home has a long supply line, and enemy armies can ambush the sledges on it."
 		]},
+		{"id": "makes", "group": "Playing", "title": "Homes, tools and weapons", "text": [
+			"These work like the creatures. Every nation has one **base** for its homes, one for its tools and one for its weapons, and changes it with **pieces**. They are on the **Makes** page of the book.",
+			"- Drag a base onto its row to use it. A tool helps everybody who gathers, and a weapon helps every gang.",
+			"- Every base has places for two pieces. Drag a piece onto the row, and it goes to its place.",
+			"- You can change a base at any time. Pieces without a place on the new one are put away and cost nothing to put back.",
+			"## Where pieces come from",
+			"The world teaches them. When a world card lands, it brings three pieces that answer it, and every nation may take **one** of them. The first thing that hits you shapes what you become.",
+			"## The vote",
+			"Every {makes.vote_seconds|min} minutes all nations vote on how the world changes next. Drop your pebble on one of three cards. Below each card lie the pieces it would bring. The most pebbles win, the world decides a tie, and whoever put the most pebbles on the winner picks the place. That can be a town.",
+			"Two rare items give one more pebble each. While your nation runs itself, it votes for itself.",
+			"## What the world does to towns",
+			{"table": [
+				["Floods", "Whatever stands in the water becomes a ruin. Your hearth always stays dry. Once the water is gone, drop a goblin on a ruin to put it up again for {makes.ruin_share|pct} of its price."],
+				["Snow", "Gathering is {makes.woes.cold.gather|less} slower, patches {makes.woes.cold.farm|less}, and new goblins come {makes.woes.cold.grow|less} slower."],
+				["Blight", "Gathering is {makes.woes.blight.gather|less} slower, patches {makes.woes.blight.farm|less}, and new goblins come {makes.woes.blight.grow|less} slower."],
+				["Drought", "Gathering is {makes.woes.dry.gather|less} slower, patches {makes.woes.dry.farm|less}, and new goblins come {makes.woes.dry.grow|less} slower."]
+			]},
+			"Nobody loses goblins to the weather, and it passes. The right piece makes it harmless.",
+			"## Homes",
+			{"list": "home"},
+			"## Tools",
+			{"list": "tool"},
+			"## Weapons",
+			{"list": "weapon"}
+		]},
 		{"id": "city", "group": "Playing", "title": "From camp to city", "text": [
 			"What your town may call itself goes by its number of goblins, armies included.",
 			{"list": "ranks"},

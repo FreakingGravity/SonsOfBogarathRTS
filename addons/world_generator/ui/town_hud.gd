@@ -112,6 +112,8 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	_news.clear()
 	towns.happened.connect(_on_happened)
 	towns.clash.connect(_on_clash)
+	if towns.makes:
+		towns.makes.happened.connect(_on_make)
 	show_models()
 
 
@@ -146,8 +148,20 @@ func show_hand(on: bool) -> void:
 		book.art = WGUnitArt.new()
 		add_child(book.art)
 	_paint_units()
+	if on:
+		paint_makes()
 	view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	queue_redraw()
+
+
+## Draws the pictures of the bases and pieces, if they have changed.
+func paint_makes() -> void:
+	if armies == null or towns.makes == null or not towns.makes.exists() or player >= towns.towns.size():
+		return
+	if book.make_art == null:
+		book.make_art = WGMakeArt.new()
+		add_child(book.make_art)
+	book.make_art.paint(towns.makes, player, towns.habit(player), towns.age)
 
 
 ## Draws the pictures for the unit cards once the people are sculpted.
@@ -216,6 +230,22 @@ func _on_happened(who: int, what: String, id: int) -> void:
 					break
 		"rank":
 			tell("You may call it a %s now." % towns.rank(player).to_lower())
+
+
+func _on_make(who: int, what: String, id: Variant) -> void:
+	if who != player:
+		return
+	_checked = Vector2.INF
+	paint_makes()
+	match what:
+		"base":
+			if towns.makes.bases[id].for == "home":
+				show_models()
+		"offer": tell("%s taught you something. Look at Makes in the book." % book.hud_cards.get(id, {}).get("name", "The world"))
+		"ruin":
+			var b := towns.building(player, id)
+			_alarms.append({"at": b.at, "left": 12.0, "bad": true})
+			tell("The water took a %s. It can be rebuilt once the ground is dry." % describe_building(player, id).trim_prefix("Ruins of a ").get_slice(".", 0))
 
 
 func _on_war(who: int, what: String, id: int) -> void:
@@ -480,6 +510,13 @@ func _grab(at: Vector2) -> void:
 				tell(why)
 			else:
 				_held = on.book.duplicate()
+		elif on.book.has("piece") or on.book.has("base"):
+			var id: String = on.book.get("piece", on.book.get("base", ""))
+			var why := towns.makes.base_refusal(player, id) if on.book.has("base") else towns.makes.fit_refusal(player, id)
+			if why != "":
+				tell(why)
+			else:
+				_held = {"base": id} if on.book.has("base") else {"piece": id}
 		elif on.book.has("novice"):
 			var why := armies.lacks(player, armies.spies.rules.cost)
 			if armies._house(player, "train").is_empty():
@@ -577,6 +614,11 @@ func _carry_held(cell: Vector2) -> void:
 		if part.has("army"):
 			_target = part
 			_why = armies.recruit_refusal(player, part.army, _held.unit)
+	elif _held.has("base") or _held.has("piece"):
+		var id: String = _held.get("base", _held.get("piece", ""))
+		if part.get("make", "") == towns.makes.bases.get(id, towns.makes.parts.get(id, {})).for:
+			_target = part
+			_why = towns.makes.base_refusal(player, id) if _held.has("base") else towns.makes.fit_refusal(player, id)
 	elif _held.has("novice"):
 		if part.has("spy"):
 			_target = part
@@ -651,6 +693,10 @@ func _drop_held() -> void:
 		tell(why)
 	elif _held.has("unit"):
 		why = armies.recruit(player, _target.army, _held.unit)
+	elif _held.has("base"):
+		why = towns.makes.take_base(player, _held.base)
+	elif _held.has("piece"):
+		why = towns.makes.fit(player, _held.piece)
 	elif _held.has("novice"):
 		why = armies.spies.train(player)
 	elif _held.has("spy"):
@@ -670,6 +716,13 @@ func _drop_held() -> void:
 func _held_text() -> String:
 	if _held.has("unit"):
 		return "Train them for %s" % _army_name(_target.army).to_lower() if _target else "Drop it on a slot"
+	if _held.has("base"):
+		var b: Dictionary = towns.makes.bases[_held.base]
+		return ("Build %ss from now on" % b.name if b.for == "home" else "Give everybody a %s" % b.name) if _target else "Drop it on the %s" % b.for
+	if _held.has("piece"):
+		var p: Dictionary = towns.makes.parts[_held.piece]
+		var there: String = towns.makes.of(player)[p.for].parts.get(p.slot, "")
+		return ("Put it on" if there == "" else "Put it on instead of the %s" % towns.makes.parts[there].name) if _target else "Drop it on the %s" % p.for
 	if _held.has("novice"):
 		return "Train a spy" if _target else "Drop it on the slot of the spy"
 	if _held.has("spy"):
@@ -833,7 +886,7 @@ func _draw_models() -> void:
 	for kind: String in towns.kinds:
 		if not towns.kinds[kind].get("start", false):
 			_order.append(kind)
-			some.append([WGTownMeshes.building(kind, towns.age) if kind != "hut" else WGCityMeshes.hut(towns.habit(player), towns.age), 0.024 if kind == "totem" or kind == "hut" and towns.habit(player) == "roost" else 0.036])
+			some.append([WGTownMeshes.building(kind, towns.age) if kind != "hut" else _hut_model(), 0.024 if kind == "totem" or kind == "hut" and towns.habit(player) == "roost" else 0.036])
 	for good in WGTowns.GOODS:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])
@@ -894,6 +947,11 @@ func _draw_models() -> void:
 	_models.add_child(air)
 	WGView3D.smoothen(_models, 0.0 if WGView3D.pixelated else 1.5)
 	_cut_out(_models)
+
+
+func _hut_model() -> ArrayMesh:
+	var own := WGMakeMeshes.home(towns.makes.base(player, "home").get("id", ""))
+	return own if own else WGCityMeshes.hut(towns.habit(player), towns.age)
 
 
 ## Takes the background out of the drawn models, from the edges inward, so they can stand on stone.
@@ -1151,7 +1209,7 @@ func _draw_shelf() -> void:
 		WGStone.plate(self, box, over, short != "" and not over)
 		if not out:
 			_draw_model(kind, box, Color.WHITE if short == "" else Color(0.55, 0.55, 0.53))
-		_draw_price(Vector2(box.get_center().x, plank.position.y + 6.0), towns.kinds[kind].cost)
+		_draw_price(Vector2(box.get_center().x, plank.position.y + 6.0), towns.cost_of(player, kind))
 		if over:
 			_draw_card(kind, box, short)
 
@@ -1175,14 +1233,15 @@ func _draw_price(middle: Vector2, cost: Dictionary) -> void:
 func _draw_card(kind: String, under: Rect2, short: String) -> void:
 	var k: Dictionary = towns.kinds[kind]
 	var wide := 250.0
-	var texts := [str(k.get("text", "")), str(k.get("rule", "")), short]
+	var home := towns.makes.base(player, "home") if kind == "hut" and towns.makes else {}
+	var texts := [str(home.get("text", k.get("text", ""))), str(home.get("rule", k.get("rule", ""))), short]
 	var high := 34.0
 	for text: String in texts:
 		if text != "":
 			high += WGStone.lines_high(text, 17, wide - 20.0) + 5.0
 	var box := Rect2(clampf(under.get_center().x - wide * 0.5, 8.0, size.x - wide - 8.0), under.position.y - high - 14.0, wide, high)
 	_sheet(box)
-	WGStone.heading(self, box.position + Vector2(10, 23), k.name, 21)
+	WGStone.heading(self, box.position + Vector2(10, 23), k.name if home.is_empty() else home.name, 21)
 	var y := box.position.y + 30.0
 	for i in 3:
 		if texts[i] != "":
@@ -1280,12 +1339,22 @@ func advice() -> String:
 	if t.hungry:
 		return "Nothing left to eat. Drop a few goblins on berry bushes."
 	if t.buildings.size() == 1 and t.goods.wood >= 40.0:
-		return "Take a Bone Hut from the shelf and set it down inside the border stones."
+		return "Take a hut from the shelf and set it down inside the border stones."
 	for b: Dictionary in t.buildings:
+		if b.get("ruin", false):
+			var wet := towns.makes.drowned(t, b) and not towns.makes.does(player, "floats")
+			if not wet:
+				return "The water left ruins behind. Drop a goblin on one to put it up again."
+			continue
 		if b.done < 1.0 and towns.workers(player, b.id) == 0:
 			return "Something is only half built. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
 			return "Drop a goblin on the Storage Camp to haul its goods to the hearth."
+	if towns.makes.exists() and armies:
+		if towns.makes.of(player).offers.any(func(o): return towns.clock - float(o.get("at", 0.0)) < 90.0):
+			return "The world changed. Turn the book to Makes and take one new piece."
+		if towns.makes.base(player, "tool").is_empty() and t.buildings.size() > 1:
+			return "Turn the book to Makes and choose a tool for everybody."
 	if armies and armies.guild.exists() and armies.guild.hall(player).is_empty() and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("muster", false)):
 		return "The others are raising armies. Set down a Guild Hall."
 	if armies and not armies.guild.hall(player).is_empty() and armies.armies(player).all(func(a): return a.chief.is_empty()):
@@ -1469,8 +1538,15 @@ func describe_building(who: int, id: int) -> String:
 	if b.is_empty():
 		return ""
 	var k: Dictionary = towns.kinds[b.kind]
-	var text: String = k.name
-	if b.done < 1.0:
+	var text: String = k.name if b.kind != "hut" or towns.makes.base(who, "home").is_empty() else str(towns.makes.base(who, "home").name)
+	if b.get("ruin", false):
+		if who == player:
+			var why := towns.makes.ruin_refusal(player, b)
+			var price := towns.makes.ruin_price(player, b)
+			text = "Ruins of a %s. %s" % [text, why if why != "" else "Drop a goblin here to rebuild it for %s" % " and ".join(price.keys().map(func(g): return "%d %s" % [price[g], g]))]
+		else:
+			text = "Ruins of a " + text
+	elif b.done < 1.0:
 		text += ", %d%% built" % int(b.done * 100.0)
 	elif k.get("line", false):
 		var parts: PackedStringArray = []
@@ -1499,6 +1575,9 @@ func _draw_hand() -> void:
 		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")
 		if kind != "":
 			book.small(self, armies.kinds[kind], Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
+	elif _held.has("base") or _held.has("piece"):
+		var id: String = _held.get("base", _held.get("piece", ""))
+		book._make(self, id, Rect2(_mouse + Vector2(-46, -34), Vector2(92, 58)), towns.makes.bases.get(id, towns.makes.parts.get(id, {})))
 	elif _held.has("novice") or _held.has("spy"):
 		book.small(self, book.spy_kind(), Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
 	elif _held.has("item"):

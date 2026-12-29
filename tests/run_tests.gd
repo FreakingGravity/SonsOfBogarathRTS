@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself", "makes"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself", "makes", "makes_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2950,7 +2950,7 @@ static func _fate(side: int, card: Dictionary, kills := 0, out := "", left := 0.
 
 func campaign() -> void:
 	var tables := WGTables.load_default()
-	ok(tables.errors.is_empty() and tables.items.size() == 14 and tables.ages.size() == 5, "the campaign tables are fine")
+	ok(tables.errors.is_empty() and tables.items.size() == 16 and tables.ages.size() == 5, "the campaign tables are fine")
 	for i in tables.items + tables.ages.map(func(a): return {"id": "age_" + a.id}) + tables.endings.map(func(e): return {"id": e.picture}):
 		ok(WGDeckHud.picture(i.id) != null, "there is a picture for " + i.id)
 	var broken := WGTables.load_default()
@@ -4192,7 +4192,7 @@ func handbook() -> void:
 				ok(WGHandbook.picture(block.picture + ".webp") != null, "the picture %s is there" % block.picture)
 			if block is Dictionary and block.has("cards"):
 				ok(not book._faces(block.cards).is_empty(), "there are cards of the kind %s" % block.cards)
-	for list: Array in [t.town_buildings, t.gangs, t.ideas, t.habits, t.giants]:
+	for list: Array in [t.town_buildings, t.gangs, t.ideas, t.habits, t.giants, t.make_bases, t.make_parts]:
 		for one: Dictionary in list:
 			ok(one.name in all, "%s is in the handbook" % one.name)
 	var cards := {"battle_cards": t.battle_cards, "items": t.items, "ages": t.ages, "endings": t.endings, "bodies": t.bodies, "creature_cards": t.creature_cards, "world_cards": t.cards}
@@ -4716,6 +4716,112 @@ func makes() -> void:
 	broken.errors.clear()
 	broken._check_makes()
 	ok(broken.errors.size() == 3, "mistakes in the tables are found %s" % [broken.errors])
+
+
+## The Makes page of the book, the voting table, and a card that hits a town.
+func makes_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var hud: WGTownHud = ui._town_hud
+	var me := t.towns[0]
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	hud.book.page = 3
+	var o: Control = ui._space.overlay
+	var drag := func(key: String, id: String, kind: String) -> void:
+		for i in 3:
+			await process_frame
+		var at := func(k: String, what: String) -> Vector2: return hud.book.spots.filter(func(s): return s.what.get(k, "") == what)[0].box.get_center()
+		var steps := [[at.call(key, id), null], [at.call(key, id), true], [at.call("make", kind), null], [at.call("make", kind), false]]
+		for step in steps:
+			var e: InputEventMouse = InputEventMouseMotion.new() if step[1] == null else InputEventMouseButton.new()
+			e.position = step[0]
+			if step[1] != null:
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.pressed = step[1]
+			o.gui_input.emit(e)
+			await process_frame
+	await drag.call("base", "hand_axe", "tool")
+	ok(me.makes.tool.base == "hand_axe", "a base is dragged onto its row")
+	await drag.call("base", "heavy_club", "tool")
+	ok(me.makes.weapon.base == "", "and does nothing on another row")
+	await drag.call("base", "mud_den", "home")
+	ok(me.makes.home.base == "mud_den" and hud.describe_building(0, 0) == "", "homes can change too")
+	await drag.call("base", "bone_hut", "home")
+	for page in 4:
+		hud.book.page = page
+		await process_frame
+	ui._space.show_all(true)
+
+	# The vote. Two pebbles on a flood, and the computer nations drop theirs.
+	var deck: WGDeck = ui._deck
+	var number := 0
+	for n in range(1, 60):
+		if number == 0 and "weeping_cap" in t.makes.ballot(deck, n):
+			number = n
+	me.boons = {"votes": 5.0}
+	ui._hud.reading_seconds = 0.01
+	ui._deck_tools._scenes.button_pressed = false
+	ui._campaign.vote.emit(number)
+	for i in 5:
+		await process_frame
+	var table: WGVoteHud = ui._vote_hud
+	ok(table.visible and hud.busy.call() and table._left == 6, "the vote stops the game and gives a pebble for every vote")
+	ok(table._cards.all(func(c): return c.rule != deck.cards[c.id].rule or c.id in ["golden_rain"]), "the cards say what they do to towns")
+	ok(not table.vote("angry_goose"), "only the cards on the table count")
+	while table._stage == "choose":
+		ok(table.vote("weeping_cap"), "a pebble falls")
+	while table._stage != "read":
+		await process_frame
+	ok(table._result.card == "weeping_cap" and table._result.by == 0, "six pebbles beat the rest")
+	table._since = 100.0
+	while ui._deck_tools._placing.is_empty():
+		await process_frame
+	var home: Vector2 = t.hearth(0).at
+	var place := Vector2.INF
+	for i in 900:
+		var c: Vector2 = home + Vector2.from_angle(i * 2.4) * sqrt(i) * 4.0
+		if place == Vector2.INF and Rect2(0, 0, ui.world.size, ui.world.size).has_point(c) and deck.refusal(ui._deck_tools._placing, ui.world, c) == "":
+			place = c
+	ok(place != Vector2.INF and place.distance_to(home) * ui.world.cell_meters() < 2600.0, "the winner may put it on a town (%.0f m away)" % (place.distance_to(home) * ui.world.cell_meters()))
+	ui._deck_tools._placed.emit(place)
+	while ui._showing:
+		await process_frame
+	ok(deck.plays.any(func(p): return p.card == "weeping_cap" and p.has("spare")) and deck.spare_starts, "it lands there, and the next omen spares towns again")
+	ok(t._stands("land", home), "the hearth is dry")
+	ok(me.makes.offers.size() == 1 and t.towns.all(func(n): return n.makes.offers.size() == 1), "every nation is offered pieces for it")
+	hud.book.page = 3
+	await drag.call("piece", "stilt_feet", "home")
+	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")
+	# The nation runs itself: nobody asks the player.
+	me.auto = true
+	ui._campaign.vote.emit(number + 1)
+	for i in 300:
+		if not table.visible:
+			await process_frame
+	ok(table.visible and table._left == 0 and table._others.size() + table._cast.size() >= t.towns.size() - 1, "a nation that runs itself votes alone")
+	var waited := 0
+	while (ui._showing or not ui._shows.is_empty()) and waited < 6000:
+		if table.visible and table._stage == "read":
+			table._since = 100.0
+		waited += 1
+		await process_frame
+	ok(not ui._showing and ui._deck_tools._placing.is_empty(), "and the world goes on without a click")
+	ui.queue_free()
+	await process_frame
+	root.size = small
 
 
 func _unlike(some: Array) -> int:

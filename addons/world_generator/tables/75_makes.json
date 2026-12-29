@@ -7,6 +7,7 @@
 		"vote_seconds": 240,
 		"vote_clear": 45,
 		"vote_cards": ["weeping_cap", "pale_helm", "violet_cough", "long_thirst", "low_moon", "white_feathers", "golden_rain"],
+		"flood_text": "Whatever stands in the water falls apart.",
 		"woes": {
 			"cold": {"cards": ["pale_helm", "white_feathers"], "biomes": ["snowfield", "snowy_peaks", "tundra"], "gather": 0.65, "farm": 0.5, "grow": 0.6, "text": "Snow on your land. Everybody works slower."},
 			"blight": {"cards": ["violet_cough"], "biomes": ["blighted_land", "mushroom_court", "grinning_wood"], "gather": 0.7, "farm": 0.4, "grow": 0.8, "text": "The land is sick. Hardly anything can be eaten."},

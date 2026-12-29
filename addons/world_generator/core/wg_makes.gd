@@ -24,6 +24,8 @@ const DOES: PackedStringArray = ["floats", "rafts"]
 const GIVES := {"home": ["raise"], "tool": ["food", "wood", "stone", "gather", "march"], "weapon": ["health", "pace", "hit", "hurt", "every", "steady", "range", "throw", "throw_every", "stones"]}
 ## Ground that counts as beside water for a weapon, in metres.
 const WET := 150.0
+## This many cards can wait for an answer. After that the oldest is forgotten.
+const OFFERS := 2
 
 var rules := {}
 var bases := {}
@@ -222,7 +224,10 @@ func offer(card: String) -> void:
 		var some: Array = parts.keys().filter(func(id): return card in parts[id].from and not id in m.own)
 		if some.is_empty() or m.offers.any(func(o): return some.any(func(id): return id in o.parts)):
 			continue
-		m.offers.append({"card": card, "parts": some})
+		m.offers.append({"card": card, "parts": some, "at": _towns.get_ref().clock})
+		# Nobody waits forever for an answer.
+		if m.offers.size() > OFFERS:
+			m.offers.pop_front()
 		happened.emit(t.player, "offer", card)
 
 
@@ -392,6 +397,8 @@ func think(player: int) -> void:
 		if best != "":
 			fit(player, best)
 			return
+		if _make_room(player, o, rich):
+			return
 	for kind: String in ["tool", "weapon"]:
 		if m[kind].base != "" or (kind == "weapon" and not _t(player).buildings.any(func(b): return b.kind == "yard" and b.done >= 1.0)):
 			continue
@@ -402,6 +409,19 @@ func think(player: int) -> void:
 		if rich.call(one.cost):
 			take_base(player, one.id)
 			return
+
+
+## Where nothing that a card brought has a place, a nation can change the base for one of the pieces.
+func _make_room(player: int, o: Dictionary, rich: Callable) -> bool:
+	if o.parts.any(func(id): return parts[id].slot in base(player, parts[id].for).get("slots", [])):
+		return false
+	var m := of(player)
+	for id: String in o.parts:
+		var p: Dictionary = parts[id]
+		for b in pool(p.for):
+			if b.id != m[p.for].base and p.slot in b.slots and rich.call(b.cost) and rich.call(p.cost):
+				return take_base(player, b.id) == "" and fit(player, id) == ""
+	return false
 
 
 func _salt(player: int) -> int:

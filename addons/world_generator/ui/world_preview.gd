@@ -56,6 +56,7 @@ var _warnings: PackedStringArray = []
 var _pictures := {}
 var _deck: WGDeck
 var _deck_tools: WGDeckTools
+var _vote_hud: WGVoteHud
 var _hud: WGDeckHud
 var _show_deck: Button
 var _bogarite: WGBogarite
@@ -276,6 +277,10 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_space.landmarks.dragon = _dragon
 	_towns = WGTowns.from_dict(editor.base.towns, w, tables)
 	editor.base.towns = {}
+	if _towns.makes and _towns.makes.exists():
+		_towns.makes.look(w, editor.plays)
+		_deck.hearths = _towns.makes.hearths()
+	_town_hud.book.hud_cards = _deck.cards
 	if _sails and _runs_on and not _towns.towns.is_empty():
 		_towns.towns[0].auto = true
 	_towns.habit_ids = _creatures.habits(tables.habits)
@@ -292,6 +297,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	editor.base.campaign = {}
 	_campaign.open(_armies, w.config)
 	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
+	_campaign.vote.connect(func(number: int): _shows.append(["", number]); _next_show.call_deferred())
 	_campaign.ended.connect(_on_island_over)
 	_shows.clear()
 	_guild_hud.close()
@@ -345,13 +351,55 @@ func _next_show() -> void:
 		while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or not _battles.is_empty() or _edit_tools.busy():
 			await get_tree().process_frame
 		var show: Array = _shows.pop_front()
+		_deck.hearths = _towns.makes.hearths() if _towns.makes and _towns.makes.exists() else []
 		_town_hud._let_go()
-		await _deck_tools.play_for_world(show[0], show[1])
+		if show[0] == "":
+			if _campaign.over.is_empty():
+				await _vote(show[1])
+		else:
+			await _deck_tools.play_for_world(show[0], show[1])
 	_showing = false
 	if not _campaign.over.is_empty():
 		_voyage_hud.open(_town_hud.player)
 	elif _show_town.button_pressed:
 		_town_tools.go_home()
+
+
+## A world card with what it does to towns added to its rule.
+func _ballot_card(id: String) -> Dictionary:
+	var c: Dictionary = _deck.cards[id].duplicate()
+	var rules := _towns.makes.rules
+	if c.effects.any(func(e): return e.do == "water" and float(e.metres) > 0.0):
+		c.rule += " " + str(rules.get("flood_text", ""))
+	for woe: Dictionary in rules.woes.values():
+		if id in woe.cards:
+			c.rule += " " + str(woe.get("text", "")).get_slice(". ", 1)
+	return c
+
+
+## The nations vote on the next card of the world, and whoever put the most on it picks the place.
+func _vote(number: int) -> void:
+	var makes := _towns.makes
+	var me: int = _town_hud.player
+	var ids := makes.ballot(_deck, number)
+	if ids.size() < 2:
+		return
+	var auto: bool = _towns.towns[me].auto
+	var others: Array = []
+	for t in _towns.towns:
+		if not _towns.is_rebel(t.player) and (t.player != me or auto):
+			others.append({"player": t.player, "card": makes.choice(t.player, ids, number), "votes": makes.votes(t.player)})
+	var lessons := {}
+	for id in ids:
+		lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
+	_town_hud.paint_makes()
+	var result := await _vote_hud.ask(Array(ids).map(func(id): return _ballot_card(id)), lessons, makes.of(me).own, makes.votes(me), others,
+		func(cast: Array) -> Dictionary: return makes.count(ids, cast, number), me, _space.towns.colors, _town_hud.book.make_art, auto)
+	if result.is_empty():
+		return
+	var mine: bool = result.by == me and not auto
+	var by: int = result.by
+	await _deck_tools.play_voted(result.card, "The nations have voted", "You put the most on it. Pick the place." if mine else "", func(play: Dictionary) -> Vector2: return makes.aim(by, _deck, play) if by >= 0 else Vector2.INF)
 
 
 func _on_island_over(outcome: Dictionary) -> void:
@@ -451,6 +499,8 @@ func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> v
 	_creature_tools.world = w
 	_giants.use(w)
 	_towns.use(w)
+	if _towns.makes:
+		_towns.makes.look(w, _editor.plays)
 	_armies.use(w)
 	_space.towns.world = w
 	_space.towns.dirty = true
@@ -1194,6 +1244,8 @@ func _build_ui() -> void:
 	_voyage_hud = WGVoyageHud.new()
 	add_child(_voyage_hud)
 	_voyage_hud.sail.connect(_on_sail)
+	_vote_hud = WGVoteHud.new()
+	add_child(_vote_hud)
 	_guild_hud = WGGuildHud.new()
 	add_child(_guild_hud)
 	_guild_hud.changed.connect(func():
@@ -1217,6 +1269,7 @@ func _build_ui() -> void:
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)
 	_deck_tools.show_layer = _show_layer
+	_deck_tools.landed.connect(func(card: String): if _towns.makes: _towns.makes.offer(card))
 	_deck_tools.go_to.connect(_go_to)
 	_bogarite_tools.setup(_deck_tools, _edit_tools, _hud)
 	_bogarite_tools.look_at.connect(_look_at)
