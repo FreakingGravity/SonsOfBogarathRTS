@@ -524,9 +524,18 @@ static func goblin(fine: int) -> Array:
 	return _join(body, wear)
 
 
-## The rag around a villager's head, in white for the nation's color.
-static func headband() -> Array:
+## The rag around a villager's head, in white for the nation's color. A creature with more heads needs more rags.
+static func headband(people := WGPeople.new()) -> Array:
 	var m := WGPropMeshes.new()
+	for i in maxi(people._heads.size(), 1):
+		var from := m.points.size()
+		_rag_around_head(m)
+		people.fit(m, from, "head", i)
+	people.belt(m)
+	return people.arrays(m)
+
+
+static func _rag_around_head(m: WGPropMeshes) -> void:
 	var h := _head()
 	for i in 14:
 		var spot := func(k: int, up: float) -> Vector3:
@@ -539,11 +548,11 @@ static func headband() -> Array:
 	m.blob(knot, Vector3.ONE * 0.045, Color.WHITE, 0.2, 6, 4)
 	for side: float in [-1.0, 1.0]:
 		m.limb(knot, knot - h.face * 0.07 + h.side * side * 0.05 - Vector3(0, 0.13, 0), 0.028, Color("#e2e2e2"), 4)
-	return _join([], m)
 
 
-## What a villager carries on its back, by good. It bobs along with the body.
-static func bundle(good: String) -> Array:
+## What a villager carries on its back, by good. It bobs along with the body. On a sledge it
+## lies behind instead and keeps still.
+static func bundle(good: String, people := WGPeople.new(), hauled := false) -> Array:
 	var m := WGPropMeshes.new()
 	var at := Vector3(0, 0.47, 0.25)
 	match good:
@@ -563,11 +572,15 @@ static func bundle(good: String) -> Array:
 			for i in 7:
 				var way := _way(i, 6) * (0.12 if i < 6 else 0.0)
 				m.blob(at + way + Vector3(0, 0.17 + (0.05 if i == 6 else 0.0), 0.05), Vector3.ONE * 0.072, Color("#c8402f") if i % 3 else Color("#a45f98"), 0.1, 6, 4)
-	return _join([], m)
+	if hauled:
+		for i in m.points.size():
+			m.points[i] += Vector3(0, -0.17, 0.62)
+	people.fit(m, 0, "behind" if hauled else "back")
+	return _join([], m) if hauled else people.arrays(m)
 
 
 ## What makes a villager a fighter: a studded club over the shoulder and half a skull for a hat.
-static func club() -> Array:
+static func club(people := WGPeople.new()) -> Array:
 	var m := WGPropMeshes.new()
 	var grip := Vector3(0.27, 0.30, -0.16)
 	var top := Vector3(0.36, 0.98, 0.10)
@@ -577,6 +590,8 @@ static func club() -> Array:
 	for i in 7:
 		var way := _way(i, 7) * 0.10
 		m.cone(grip.lerp(top, 0.62 + 0.13 * (i % 3)) + way * 0.75, 0.030, 0.0, 0.075, BONE, 5)
+	people.fit(m, 0, "hand")
+	var from := m.points.size()
 	var h := _head()
 	m.blob(h.at + h.up * h.r * 0.80 - h.face * h.r * 0.10, Vector3(1.02, 0.62, 1.02) * h.r, BONE, 0.05, 9, 6)
 	for side: float in [-1.0, 1.0]:
@@ -585,17 +600,19 @@ static func club() -> Array:
 		m.limb(root, bend, 0.036, BONE.darkened(0.08), 6)
 		m.limb(bend, bend + h.side * side * 0.03 + Vector3(0, 0.12, 0), 0.024, BONE, 5)
 		m.blob(h.at + h.up * h.r * 0.98 + h.face * h.r * 0.80 + h.side * side * h.r * 0.36, Vector3.ONE * h.r * 0.20, HOLE, 0.0, 6, 4)
-	return _join([], m)
+	people.fit(m, from, "head")
+	return people.arrays(m)
 
 
 ## The sledge behind a hauler, in the villager's own measure.
-static func sledge() -> Array:
+static func sledge(people := WGPeople.new()) -> Array:
 	var m := WGPropMeshes.new()
 	for side: float in [-1.0, 1.0]:
 		m.limb(Vector3(side * 0.16, 0.34, 0.06), Vector3(side * 0.30, 0.09, 0.62), 0.030, WOOD_DARK, 5)
 		m.limb(Vector3(side * 0.30, 0.07, 0.55), Vector3(side * 0.32, 0.05, 1.62), 0.045, WOOD, 5)
 	for i in 5:
 		m.limb(Vector3(-0.36, 0.12, 0.66 + i * 0.21), Vector3(0.36, 0.12, 0.66 + i * 0.21), 0.050, WOOD if i % 2 else WOOD_DARK, 5)
+	people.fit(m, 0, "behind")
 	return _join([], m)
 
 

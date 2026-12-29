@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -1232,6 +1232,77 @@ func flood(mask: PackedByteArray, n: int, from: int) -> PackedByteArray:
 	return seen
 
 
+## Townspeople and units look like the creature of their nation, whatever it is.
+func people() -> void:
+	var tables := WGTables.load_default()
+	var c := WGCreatures.new(null, tables)
+	var list: Array[Dictionary] = [{}]
+	for id: String in c.bodies:
+		for home in ["land", "sea"]:
+			list.append(c.make(id, [], home))
+	# Every card on some body, and all of its slots filled.
+	var bodies: Array = c.bodies.keys()
+	for id: String in c.cards:
+		list.append(c.make(bodies[list.size() % bodies.size()], [id]))
+	for i in 16:
+		var some: Array = []
+		for k in WGCreatures.SLOTS.size():
+			var book := c.book(WGCreatures.SLOTS[k])
+			if not book.is_empty():
+				some.append(book[int(WGHash.unit(3, i, k) * book.size())])
+		list.append(c.make(bodies[i % bodies.size()], some, "land", {"head": 1.6, "legs": 0.6} if i % 2 else {"neck": 1.6, "tail": 1.6}))
+	var worst := 0
+	for spec in list:
+		var p := WGPeople.new(spec)
+		# The coarse body only, or this would take minutes.
+		p._made.far = p._sculpted(WGPeople.COARSE) if spec else WGTownMeshes.goblin(WGPeople.COARSE)
+		var what: String = spec.get("name", "Goblin")
+		_check_model(p._made.far, what)
+		var box := AABB(p._made.far[Mesh.ARRAY_VERTEX][0], Vector3.ZERO)
+		for v in p._made.far[Mesh.ARRAY_VERTEX]:
+			box = box.expand(v)
+		ok(box.size[box.size.max_axis_index()] < 4.0 and box.size.y > 0.2 and p.tall > 0.3, "%s is about as large as a villager (%s)" % [what, box.size])
+		worst = maxi(worst, p._made.far[Mesh.ARRAY_VERTEX].size() / 3)
+		var gear := {"band": WGTownMeshes.headband(p), "sledge": WGTownMeshes.sledge(p)}
+		for good in WGPeople.GOODS:
+			gear[good] = WGTownMeshes.bundle(good, p)
+		for kind in WGPeople.GEAR:
+			gear[kind] = WGBattleMeshes.gear(kind, p)
+		var close := box.grow(0.75)
+		for key: String in gear:
+			var points: PackedVector3Array = gear[key][Mesh.ARRAY_VERTEX]
+			var fits := points.size() > 50
+			for v in points:
+				fits = fits and v.is_finite() and (key in ["sledge", "sledges"] or close.has_point(v))
+			ok(fits, "%s fits %s" % [key, what])
+	print("largest model for the distance: %d triangles" % worst)
+	ok(worst < 12000, "crowds stay cheap")
+
+	# In a town.
+	var w := build({"world_seed": 5, "player_count": 4}, tables)
+	var made := WGCreatures.new(w, tables)
+	made.choose_for(0)
+	made.choose_for(1)
+	var show := WGTowns3D.new()
+	root.add_child(show)
+	show.world = w
+	show.creatures = made
+	show.towns = WGTowns.new(w, tables)
+	ok(show.people(0).spec.key == made.creature(0).key and show.people(1).spec.key == made.creature(1).key, "every nation looks like its creature")
+	ok(show.people(2).spec.is_empty() and show.people(2) == show.people(3), "whoever made none has goblins, and shares them")
+	while not range(4).all(func(i): return show.people(i).ready):
+		await process_frame
+	ok(show.people(0).near != null and show.people(0).meshes.has("gear_drums"), "all models get made")
+	var rebels := show.towns.add_rebels(1, show.towns.hearth(1).at + Vector2(9, 9), tables.commander.rebels)
+	ok(show.people(rebels.player) == show.people(1), "rebels look like those they left")
+	var before := show.people(0)
+	made.reset(0)
+	show.dress_up()
+	ok(show.people(0) != before and show.people(0).spec.is_empty(), "a creature that is taken back is gone from the town")
+	show.queue_free()
+	await process_frame
+
+
 ## Bodies, creature cards, wild herds and the screen where a nation makes its creature.
 func creatures() -> void:
 	var tables := WGTables.load_default()
@@ -1950,7 +2021,7 @@ func towns() -> void:
 	for kind in a.kinds:
 		var mesh := WGTownMeshes.building(kind)
 		ok(mesh.get_faces().size() / 3 in range(100, 6000) and mesh.get_aabb().size.y > 5.0, "%s has a model" % kind)
-	_check_model(WGTownMeshes.goblin(WGTowns3D.COARSE), "villager")
+	_check_model(WGTownMeshes.goblin(WGPeople.COARSE), "villager")
 
 
 var GOODS_OK := func(n: Dictionary) -> bool: return n.goods.values().all(func(g): return g >= 0.0)
@@ -4008,6 +4079,7 @@ func lobby() -> void:
 		for i in 30:
 			await process_frame
 		ok(tab._town_hud.visible and tab._towns.clock > 0.0, "the town lives down there")
+		ok(tab._space.towns.people(0).spec.get("name", "") == name, "and everybody in it looks like the creature")
 		if round == 0:
 			ok(await game.save_game(), "it can be saved")
 			game.to_menu()

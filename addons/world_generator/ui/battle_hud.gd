@@ -136,6 +136,11 @@ func _prepare(this: Dictionary, tables: WGTables) -> void:
 	_made = [b, WGRelief.build(b.field.world, -1), WGBattle3D.sculpt(b, tables)]
 
 
+## What both sides look like.
+func _peoples() -> Array[WGPeople]:
+	return [_towns_view.people(war.sides[0].player), _towns_view.people(war.sides[1].player)]
+
+
 func _begin() -> void:
 	battle = _made[0]
 	battle.happened.connect(_on_happened)
@@ -144,7 +149,7 @@ func _begin() -> void:
 	battle.sides[side].ready = false
 	scene.side = side
 	wear()
-	scene.open(battle, _towns_view._many.near.mesh, _towns_view._many.far.mesh, _made[2])
+	scene.open(battle, _peoples(), _made[2])
 	view.visible = true
 	view.terrain.relief = null
 	view.in_cave = battle.field.deep
@@ -157,8 +162,7 @@ func _begin() -> void:
 		view.landmarks.world = battle.field.world
 	view.landmarks.dirty = true
 	_made = []
-	if not art._ready_to_show and _towns_view._many.near.mesh:
-		art.paint(battle.kinds, _towns_view._many.near.mesh)
+	art.paint(battle.kinds, scene.peoples[side])
 	var here := battle.field.starts[side]
 	var there := battle.field.starts[1 - side]
 	if battle.type == "town" and side == 1:
@@ -193,7 +197,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	_note_left = maxf(_note_left - delta, 0.0)
 	if _task >= 0:
-		if WorkerThreadPool.is_task_completed(_task) and _time > 0.6 and _towns_view._many.near.mesh:
+		if WorkerThreadPool.is_task_completed(_task) and _time > 0.6 and _peoples().all(func(p): return p.ready):
 			WorkerThreadPool.wait_for_task_completion(_task)
 			_task = -1
 			_begin()

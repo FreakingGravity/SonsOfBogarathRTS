@@ -143,15 +143,15 @@ func show_hand(on: bool) -> void:
 	queue_redraw()
 
 
-## Draws the pictures for the unit cards once the goblins are sculpted.
+## Draws the pictures for the unit cards once the people are sculpted.
 func _paint_units() -> void:
-	if book.art == null or armies == null or book.art._ready_to_show:
+	if not view.towns.built.is_connected(_paint_units):
+		view.towns.built.connect(_paint_units)
+	if book.art == null or armies == null or player >= towns.towns.size():
 		return
-	var near: Mesh = view.towns._many.near.mesh
-	if near:
-		book.art.paint(armies.kinds, near)
-	elif not view.towns.built.is_connected(_paint_units):
-		view.towns.built.connect(_paint_units, CONNECT_ONE_SHOT)
+	var people := view.towns.people(player)
+	if people.ready:
+		book.art.paint(armies.kinds, people)
 
 
 func _process(delta: float) -> void:

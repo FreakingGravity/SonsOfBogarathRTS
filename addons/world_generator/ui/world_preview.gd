@@ -277,6 +277,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_towns.habit_ids = _creatures.habits(tables.habits)
 	_towns.sharp = _creatures.sharp()
 	_space.towns.world = w
+	_space.towns.creatures = _creatures
 	_space.towns.towns = _towns
 	_clear_ground()
 	_battles.clear()
@@ -498,6 +499,7 @@ func _refresh_view() -> void:
 	_visitor_tools.visible = _creature_tools.visible
 	_town_tools.running = _in_3d.button_pressed and _show_town.button_pressed
 	_town_tools.visible = dev and _town_tools.running
+	_space.herds.settled = _town_tools.running
 	_town_hud.show_hand(_town_tools.running and _layer() == _town_tools.layer() and not _space.driving)
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
@@ -1175,7 +1177,7 @@ func _build_ui() -> void:
 		_towns.sharp = _creatures.sharp()
 		if _towns.habit_ids != before:
 			_town_hud.show_models()
-		_space.towns.dirty = true
+		_space.towns.dress_up()
 		_space.wake())
 	_space.herds.built.connect(_space.wake)
 	_space.visitors.built.connect(func(): _space.visitors.dirty = true; _space.wake())

@@ -66,13 +66,7 @@ static func build(from: Dictionary, fine := 44) -> ArrayMesh:
 ## Where hands and cards can take hold of a creature: { head, neck, belly, back, legs, tail, wings }. What
 ## it doesn't have is missing. Quick, because nothing is sculpted.
 static func spots(from: Dictionary) -> Dictionary:
-	var m := WGCreatureMesh.new()
-	m.spec = from
-	m.shape = SHAPE.merged(from.shape, true)
-	m._trunk()
-	m._legs()
-	m._neck_and_heads()
-	m._tail_flesh()
+	var m := bones(from)
 	var s := m.shape
 	var middle: Vector3 = m._spine[m._spine.size() / 2]
 	var out := {"belly": middle - Vector3(0, s.waist * 0.95, 0), "back": middle + Vector3(0, s.waist, 0), "middle": middle}
@@ -92,6 +86,18 @@ static func spots(from: Dictionary) -> Dictionary:
 		var bone := m._along(0.25)
 		out.wings = bone + Vector3(s.span * 0.75, s.span * 0.2 + s.chest * 0.5, 0)
 	return out
+
+
+## A creature of which only the limbs are laid out. Quick, because nothing is sculpted.
+static func bones(from: Dictionary) -> WGCreatureMesh:
+	var m := WGCreatureMesh.new()
+	m.spec = from
+	m.shape = SHAPE.merged(from.shape, true)
+	m._trunk()
+	m._legs()
+	m._neck_and_heads()
+	m._tail_flesh()
+	return m
 
 
 ## The slow half of build(). Safe to run in a thread.

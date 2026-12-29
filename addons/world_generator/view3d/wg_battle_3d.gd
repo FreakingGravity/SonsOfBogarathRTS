@@ -1,12 +1,11 @@
 @tool
 class_name WGBattle3D
 extends Node3D
-## Draws a battle in a WGView3D whose land is the field of that battle: every goblin and beast, stones in the
+## Draws a battle in a WGView3D whose land is the field of that battle: every fighter and beast, stones in the
 ## air, those who fell, the trees and buildings around, and what cards do. Call refresh() every frame.
 
 const GOBLIN := 13.0
 const CLOSE := 330.0
-const GEAR: PackedStringArray = ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "chief", "mob", "sledges"]
 ## Colors of the puffs, by what a card does.
 const PUFFS := {"hide": "#b9b2a4", "slow": "#6f4a2c", "hurt": "#e7dcc0", "haste": "#e6a532", "nerve": "#d98a3a", "forget": "#a45fe0", "blind": "#d9b56a", "heal": "#b9d060", "refill": "#969d92"}
 
@@ -19,6 +18,8 @@ var flags: Array[Mesh] = [null, null]
 ## Whose eyes these are: hidden gangs of the other side are not drawn. -1 sees everything.
 var side := 0
 var clock := 0.0
+## What both sides look like.
+var peoples: Array[WGPeople] = []
 
 var _look := ShaderMaterial.new()
 var _skin := ShaderMaterial.new()
@@ -32,11 +33,6 @@ func _init() -> void:
 	_skin.shader = preload("res://addons/world_generator/view3d/creature.gdshader")
 	for kind in WGScenery.KINDS:
 		_add("plant_" + kind, WGPropMeshes.scenery(kind), _look)
-	_add("near", null, _skin)
-	_add("far", null, _skin)
-	_add("band", WGCreatureMesh.mesh_of(WGTownMeshes.headband()), _skin)
-	for kind in GEAR:
-		_add("gear_" + kind, WGCreatureMesh.mesh_of(WGBattleMeshes.gear(kind)), _skin)
 	_add("stone", WGTownMeshes.pebble(), _look)
 	_add("puff", WGBattleMeshes.puff(), _look)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
@@ -74,11 +70,15 @@ static func sculpt(from: WGBattle, tables: WGTables) -> Dictionary:
 	return out
 
 
-## Shows a battle. near and far are the sculpted goblins of WGTowns3D.
-func open(with: WGBattle, near: Mesh, far: Mesh, beasts: Dictionary) -> void:
+## Shows a battle. between are the people of both sides, see WGTowns3D.people().
+func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 	battle = with
-	_many.near.mesh = near
-	_many.far.mesh = far
+	peoples = between
+	for i in 2:
+		for key: String in peoples[i].meshes:
+			if not _many.has("%s@%d" % [key, i]):
+				_add("%s@%d" % [key, i], null, _skin)
+			_many["%s@%d" % [key, i]].mesh = peoples[i].meshes[key]
 	for id: String in beasts:
 		if not _beasts.has(id):
 			_add("beast_" + id, WGCreatureMesh.mesh_of(beasts[id].made), _skin)
@@ -155,7 +155,7 @@ func tall(g: Dictionary) -> float:
 	var k: Dictionary = battle.kinds[g.kind]
 	if k.has("animal"):
 		return _beasts.get(k.animal[battle.field.home], 3.6) * float(k.larger) * 0.8
-	return GOBLIN * (1.3 if g.kind == "chief" else 1.0) * 0.8
+	return GOBLIN * (1.3 if g.kind == "chief" else 1.0) * peoples[g.side].tall
 
 
 func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
@@ -194,15 +194,15 @@ func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
 		var n := sin(yaw) * size
 		var high := size * (0.86 + 0.05 * sin(clock * 9.0 + i) if g.mode == "gasp" else 1.0)
 		var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, high, 0.0, spot.y, -n, 0.0, c, spot.z, dim, dim, dim, 1.0,
-			fposmod(stride + chance, 64.0), pace, 0.06 if animal else 0.0, chance])
+			fposmod(stride + chance, 64.0), pace, 0.06 if animal else (0.8 if lunge > 0.0 else -1.0), chance])
 		if animal:
 			rows["beast_" + animal[battle.field.home]].append_array(row)
 			continue
-		rows["near" if far < CLOSE else "far"].append_array(row)
-		if GEAR.has(g.kind) and (g.kind != "sledges" or i % 2 == 0):
-			rows["gear_" + g.kind].append_array(row)
+		rows["%s@%d" % ["near" if far < CLOSE else "far", g.side]].append_array(row)
+		if WGPeople.GEAR.has(g.kind) and (g.kind != "sledges" or i % 2 == 0):
+			rows["gear_%s@%d" % [g.kind, g.side]].append_array(row)
 		if not g.kind in ["shields", "sneaks", "chief", "mob"] or i == 0 and g.kind != "chief":
-			_band(rows.band, row, colors[g.side])
+			_band(rows["band@%d" % g.side], row, colors[g.side])
 
 
 func _band(rows: PackedFloat32Array, row: PackedFloat32Array, color: Color) -> void:
@@ -221,12 +221,12 @@ func _put_fallen(rows: Dictionary, f: Dictionary, eye: Vector3) -> void:
 	var down := clampf((battle.clock + battle._left - f.time) / 0.4, 0.0, 1.0)
 	var turned := Basis(Vector3.UP, f.yaw) * Basis(Vector3.BACK if animal else Vector3.RIGHT, down * PI * 0.5) * Basis.from_scale(Vector3.ONE * size)
 	var row := PackedFloat32Array([turned.x.x, turned.y.x, turned.z.x, spot.x, turned.x.y, turned.y.y, turned.z.y, spot.y + size * (0.22 if animal else 0.16) * down,
-		turned.x.z, turned.y.z, turned.z.z, spot.z, 0.66, 0.66, 0.62, 1.0, 0.0, 0.0, 0.0, 0.5])
+		turned.x.z, turned.y.z, turned.z.z, spot.z, 0.66, 0.66, 0.62, 1.0, 0.0, 0.0, 0.0 if animal else -1.0, 0.5])
 	if animal:
 		rows["beast_" + animal[battle.field.home]].append_array(row)
 		return
-	rows["near" if eye.distance_to(spot) < CLOSE * 0.6 else "far"].append_array(row)
-	_band(rows.band, row, colors[f.side])
+	rows["%s@%d" % ["near" if eye.distance_to(spot) < CLOSE * 0.6 else "far", f.side]].append_array(row)
+	_band(rows["band@%d" % f.side], row, colors[f.side])
 
 
 func _put_effect(rows: PackedFloat32Array, e: Dictionary) -> void:

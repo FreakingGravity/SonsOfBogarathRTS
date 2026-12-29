@@ -15,14 +15,11 @@ const MOST := 1.9
 ## Within this distance villagers have the finer model. Beyond GONE they aren't drawn.
 const CLOSE := 520.0
 const GONE := 4200.0
-const FINE := 40
-const COARSE := 20
 const FIRE := Color("#ff9a3c")
-const GEAR: PackedStringArray = ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "chief", "spy"]
 ## Height of an army's banner up close, in metres.
 const BANNER := 34.0
 
-## The fine models are ready.
+## The people of one more kind can be drawn, see people().
 signal built
 ## A city covers more ground than before. at is its middle in cells, meters how far it reaches.
 signal spread(at: Vector2, meters: float)
@@ -64,14 +61,22 @@ var eyes := 0
 ## The spies on show, for picking: { player, at, tall }.
 var seen_spies: Array[Dictionary] = []
 
+## The creatures that the nations made. Whoever has not finished one has goblins. Call dress_up() after a change.
+var creatures: WGCreatures
+
 var _look := ShaderMaterial.new()
 var _skin := ShaderMaterial.new()
 var _light := ShaderMaterial.new()
 var _many := {}
+var _nodes := {}
 var _still := {}
 var _sorted_at := Vector3.INF
 var _task := -1
-var _made: Array = []
+## All kinds of people by the key of their creature, "" for goblins, and the kind of each nation. Nations with the
+## same creature share their models.
+var _peoples := {}
+var _kinds: Array[WGPeople] = []
+var _at_work: WGPeople
 ## Borders and supply lines by nation, and how many buildings stood when they were drawn up.
 var _edges := {}
 var _lines := {}
@@ -90,20 +95,13 @@ func _init() -> void:
 		_add("node_" + id, WGTownMeshes.source(id), _look)
 	for good in WGTowns.GOODS:
 		_add("heap_" + good, WGTownMeshes.heap(good), _look)
-		_add("load_" + good, WGCreatureMesh.mesh_of(WGTownMeshes.bundle(good)), _skin)
 	_add("site", WGTownMeshes.site(), _look)
 	_add("stone", WGTownMeshes.border_stone(), _look)
 	_add("rag", WGTownMeshes.rag(), _look)
 	_add("pebble", WGTownMeshes.pebble(), _look)
-	_add("band", WGCreatureMesh.mesh_of(WGTownMeshes.headband()), _skin)
-	_add("sledge", WGCreatureMesh.mesh_of(WGTownMeshes.sledge()), _skin)
-	for kind in GEAR:
-		_add("gear_" + kind, null, _skin)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	_add("flag", null, _look)
-	_add("far", null, _skin)
-	_add("near", null, _skin)
 	var sheet := QuadMesh.new()
 	sheet.size = Vector2(2, 2)
 	_add("glow", sheet, _light)
@@ -138,6 +136,7 @@ func _add(key: String, mesh: Mesh, material: Material) -> void:
 	node.custom_aabb = AABB(Vector3.ONE * -1e5, Vector3.ONE * 2e5)
 	add_child(node)
 	_many[key] = m
+	_nodes[key] = node
 
 
 func _set_towns(t: WGTowns) -> void:
@@ -151,16 +150,67 @@ func _set_towns(t: WGTowns) -> void:
 		for kind: String in t.kinds:
 			if not _many.has("house_" + kind):
 				_add("house_" + kind, WGTownMeshes.building(kind, _age), _look)
-		if _task < 0 and _many.far.mesh == null and t.exists():
-			_task = WorkerThreadPool.add_task(_sculpt)
+	dress_up()
 	dirty = true
 
 
-func _sculpt() -> void:
-	var made := [WGTownMeshes.goblin(COARSE), WGTownMeshes.goblin(FINE)]
-	for kind in GEAR:
-		made.append(WGBattleMeshes.gear(kind))
-	_made = made
+# --- People --------------------------------------------------------------------------------
+
+## Finds out what the people of every nation look like, and makes the models that are missing. Rebels look like
+## the nation they left.
+func dress_up() -> void:
+	_kinds.clear()
+	if towns == null or not towns.exists():
+		return
+	var used := {}
+	for t in towns.towns:
+		var from: int = t.player
+		while towns.towns[from].has("rebel"):
+			from = towns.towns[from].rebel
+		var made := {}
+		if creatures and from < creatures.nations.size() and creatures.nations[from].done:
+			made = creatures.creature(from)
+		var key: String = made.get("key", "")
+		if not _peoples.has(key):
+			_peoples[key] = WGPeople.new(made)
+		used[_peoples[key]] = key
+		_kinds.append(_peoples[key])
+	# Nobody looks like this any more.
+	for key: String in _peoples.keys():
+		if not used.has(_peoples[key]) and _peoples[key] != _at_work:
+			_peoples.erase(key)
+			for row: String in _many.keys():
+				if row.ends_with("@" + key):
+					_nodes[row].queue_free()
+					_nodes.erase(row)
+					_many.erase(row)
+	_sculpt_next()
+	dirty = true
+
+
+## What the people of a nation look like. Check ready before using its models.
+func people(player: int) -> WGPeople:
+	if _kinds.size() != towns.towns.size():
+		dress_up()
+	return _kinds[player]
+
+
+## One kind after the other in a thread, the player's own first.
+func _sculpt_next() -> void:
+	if _task >= 0:
+		return
+	var order := _kinds.duplicate()
+	if eyes < _kinds.size():
+		order.push_front(_kinds[eyes])
+	for p: WGPeople in order:
+		if not p.ready:
+			_at_work = p
+			_task = WorkerThreadPool.add_task(_sculpt.bind(p))
+			return
+
+
+func _sculpt(p: WGPeople) -> void:
+	p.sculpt()
 	_on_sculpted.call_deferred()
 
 
@@ -169,13 +219,29 @@ func _on_sculpted() -> void:
 		return
 	WorkerThreadPool.wait_for_task_completion(_task)
 	_task = -1
-	_many.far.mesh = WGCreatureMesh.mesh_of(_made[0])
-	_many.near.mesh = WGCreatureMesh.mesh_of(_made[1])
-	for i in GEAR.size():
-		_many["gear_" + GEAR[i]].mesh = WGCreatureMesh.mesh_of(_made[2 + i])
-	_made = []
+	_at_work.finish()
+	_at_work = null
 	dirty = true
+	_sculpt_next()
 	built.emit()
+
+
+## Adds a row for one of the models of some people. They only get a place in the scene once somebody needs it.
+func _wear(rows: Dictionary, p: WGPeople, what: String, row: PackedFloat32Array) -> void:
+	var key: String = what + "@" + p.spec.get("key", "")
+	if not rows.has(key):
+		rows[key] = PackedFloat32Array()
+		if not _many.has(key):
+			_add(key, p.meshes[what], _skin)
+	rows[key].append_array(row)
+
+
+static func _tinted(row: PackedFloat32Array, color: Color) -> PackedFloat32Array:
+	var out := row.duplicate()
+	out[12] = color.r
+	out[13] = color.g
+	out[14] = color.b
+	return out
 
 
 func materials() -> Array[ShaderMaterial]:
@@ -257,7 +323,7 @@ func _put_places(eye: Vector3) -> void:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
-		if not key in ["near", "far", "band", "sledge", "glow", "pole", "cloth", "flag"] and not key.begins_with("load_") and not key.begins_with("gear_"):
+		if not key in ["glow", "pole", "cloth", "flag"] and not "@" in key:
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		if towns.layer_at(cell) != terrain.relief.layer:
@@ -580,10 +646,9 @@ func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3)
 func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
-	for key in ["near", "far", "band", "sledge", "glow", "load_food", "load_wood", "load_stone", "pole", "cloth", "flag"]:
-		rows[key] = PackedFloat32Array()
-	for kind in GEAR:
-		rows["gear_" + kind] = PackedFloat32Array()
+	for key: String in _many:
+		if key in ["glow", "pole", "cloth", "flag"] or "@" in key:
+			rows[key] = PackedFloat32Array()
 	var turn := WGBattleMeshes.facing(terrain.camera)
 	_put_armies(rows, eye, turn)
 	_put_spies(rows, eye)
@@ -601,6 +666,9 @@ func _put_villagers(eye: Vector3) -> void:
 			_put(rows.pole, beside, Vector3.ZERO, BANNER * 1.7 * s, turn)
 			_put(rows.flag, beside, Vector3.ZERO, BANNER * 1.7 * s, turn + 0.12 * sin(clock * 1.7), Color.WHITE)
 			moving = moving or running
+		var kind := people(t.player)
+		if not kind.ready:
+			continue
 		for v: Dictionary in t.folk:
 			var lifted: bool = held.get("id", -1) == v.id and held.player == t.player
 			var cell: Vector2 = held.cell if lifted else towns.place_of(v)
@@ -618,7 +686,13 @@ func _put_villagers(eye: Vector3) -> void:
 			var pace := 0.75 if walks else (0.45 if works else 0.0)
 			var stride: float = v.gone / (size * 0.62) if walks else (clock * 1.3 if works else 0.0)
 			var yaw: float = v.yaw + (sin(clock * 0.7 + v.id) * 0.35 if not walks and not works else 0.0)
+			var hauls: bool = v.job.get("do", "") == "haul"
+			# Wings are folded, unless somebody is lifted by the scruff of its neck.
+			var wings := -1.0
+			if kind.swims and t.home == "sea" and not hauls:
+				spot.y += size * (0.28 + 0.06 * sin(clock * 1.1 + v.id))
 			if lifted:
+				wings = 1.0
 				spot.y += 9.0 + sin(clock * 5.0) * 0.8
 				pace = 1.0
 				stride = clock * 2.2
@@ -628,36 +702,29 @@ func _put_villagers(eye: Vector3) -> void:
 			var c := cos(yaw) * size
 			var n := sin(yaw) * size
 			var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, size, 0.0, spot.y, -n, 0.0, c, spot.z, 1.0, 1.0, 1.0, 1.0,
-				fposmod(stride, 64.0), pace, 0.0, WGHash.unit(v.id, 97)])
-			rows["near" if far < CLOSE else "far"].append_array(row)
-			seen.append({"player": t.player, "id": v.id, "at": spot, "tall": size * 0.8})
-			var band := row.duplicate()
-			band[12] = color.r
-			band[13] = color.g
-			band[14] = color.b
-			rows.band.append_array(band)
-			var hauls: bool = v.job.get("do", "") == "haul"
+				fposmod(stride, 64.0), pace, wings, WGHash.unit(v.id, 97)])
+			_wear(rows, kind, "near" if far < CLOSE else "far", row)
+			seen.append({"player": t.player, "id": v.id, "at": spot, "tall": size * kind.tall})
+			_wear(rows, kind, "band", _tinted(row, color))
 			if hauls:
-				rows.sledge.append_array(row)
+				_wear(rows, kind, "sledge", row)
 			var i := 0
 			for good: String in v.load:
 				if hauls:
-					# On the sledge behind it: backwards, down and without the bob of the back.
-					var back := Vector3(n, 0, c) * (0.62 + 0.26 * i)
+					# On the sledge, one behind the other and without the bob of the back.
 					var on := row.duplicate()
-					on[3] += back.x
-					on[7] -= size * 0.17
-					on[11] += back.z
+					on[3] += n * 0.26 * i
+					on[11] += c * 0.26 * i
 					on[17] = 0.0
-					rows["load_" + good].append_array(on)
+					_wear(rows, kind, "haul_" + good, on)
 				else:
-					rows["load_" + good].append_array(row)
+					_wear(rows, kind, "load_" + good, row)
 				i += 1
 	for key: String in rows:
 		_fill(key, rows[key])
 
 
-## Every army as its chief under a banner, with one goblin for each gang around it.
+## Every army as its chief under a banner, with one villager for each gang around it.
 func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 	seen_armies.clear()
 	if armies == null or not armies.exists():
@@ -671,7 +738,7 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 			var lifted: bool = held.get("army", -1) == a.id and held.player == t.player
 			var at := _ground(armies.place_of(a))
 			var far := eye.distance_to(at)
-			# Banners can be seen from much further away than the goblins under them.
+			# Banners can be seen from much further away than those who stand under them.
 			if far > GONE * 2.2:
 				continue
 			var walks: bool = not a.path.is_empty() and a.was != a.at
@@ -681,29 +748,28 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 			var own: bool = flags.has(t.player)
 			_put(rows.flag if own else rows.cloth, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, turn + 0.12 * sin(clock * 2.1 + a.id), Color.WHITE if own else color)
 			seen_armies.append({"player": t.player, "id": a.id, "at": at, "tall": tall})
-			if far > GONE:
+			var folk := people(t.player)
+			if far > GONE or not folk.ready:
 				continue
 			var grow := clampf(pow(far / 600.0, 0.9), 1.0, 1.8)
 			for i in some.size() + 1:
-				var kind: String = "chief" if i == 0 else (some[i - 1].kind if some[i - 1].kind in GEAR else "clubs")
+				var kind: String = "chief" if i == 0 else (some[i - 1].kind if some[i - 1].kind in WGPeople.GEAR else "clubs")
 				var off := Vector2(0, -9.0) if i == 0 else Vector2(((i - 1) % 3 - 1) * 14.0, 9.0 + 13.0 * ((i - 1) / 3))
 				off = off.rotated(-a.yaw) * grow
 				var spot := Vector3(at.x + off.x, 0, at.z + off.y)
 				spot.y = terrain.surface_height(Vector2(spot.x, spot.z), true)
 				var size := VILLAGER * grow * (1.12 if i == 0 else 1.0)
+				if folk.swims and t.home == "sea":
+					spot.y += size * (0.28 + 0.06 * sin(clock * 1.1 + i))
 				var yaw: float = a.yaw + (0.0 if walks else sin(clock * 0.6 + i * 2.0) * 0.4)
 				var c := cos(yaw) * size
 				var n := sin(yaw) * size
 				var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, size, 0.0, spot.y, -n, 0.0, c, spot.z, 1.0, 1.0, 1.0, 1.0,
-					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks else 0.0, 0.0, WGHash.unit(a.id, 98, i)])
-				rows["near" if far < CLOSE else "far"].append_array(row)
-				rows["gear_" + kind].append_array(row)
+					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks else 0.0, -1.0, WGHash.unit(a.id, 98, i)])
+				_wear(rows, folk, "near" if far < CLOSE else "far", row)
+				_wear(rows, folk, "gear_" + kind, row)
 				if i > 0 and kind != "shields" and kind != "sneaks":
-					var band := row.duplicate()
-					band[12] = color.r
-					band[13] = color.g
-					band[14] = color.b
-					rows.band.append_array(band)
+					_wear(rows, folk, "band", _tinted(row, color))
 
 
 ## The spies under their blankets, as far as anybody can see them.
@@ -713,7 +779,8 @@ func _put_spies(rows: Dictionary, eye: Vector3) -> void:
 		return
 	for t in _here():
 		var s := armies.spies.spy(t.player)
-		if s.get("done", 0.0) < 1.0 or not armies.spies.seen_by(eyes, t.player):
+		var kind := people(t.player)
+		if not kind.ready or s.get("done", 0.0) < 1.0 or not armies.spies.seen_by(eyes, t.player):
 			continue
 		var lifted: bool = held.get("spy", -1) == t.player
 		var at := _ground(armies.spies.place_of(s))
@@ -732,10 +799,10 @@ func _put_spies(rows: Dictionary, eye: Vector3) -> void:
 		var hidden: bool = s.seen.is_empty() and s.phase != "home"
 		var tone := Color(0.72, 0.78, 1.0) if hidden else Color.WHITE
 		var row := PackedFloat32Array([c, 0.0, n, at.x, 0.0, size, 0.0, at.y, -n, 0.0, c, at.z, tone.r, tone.g, tone.b, 1.0,
-			fposmod(s.gone / (size * 0.62), 64.0) if walks else 0.0, 0.5 if walks else 0.0, 0.0, WGHash.unit(t.player, 99)])
-		rows["near" if far < CLOSE else "far"].append_array(row)
-		rows.gear_spy.append_array(row)
-		seen_spies.append({"player": t.player, "at": at, "tall": size * 0.8})
+			fposmod(s.gone / (size * 0.62), 64.0) if walks else 0.0, 0.5 if walks else 0.0, -1.0, WGHash.unit(t.player, 99)])
+		_wear(rows, kind, "near" if far < CLOSE else "far", row)
+		_wear(rows, kind, "gear_spy", row)
+		seen_spies.append({"player": t.player, "at": at, "tall": size * kind.tall})
 
 
 func _ground(cell: Vector2) -> Vector3:

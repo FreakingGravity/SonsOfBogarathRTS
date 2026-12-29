@@ -29,6 +29,11 @@ var creatures: WGCreatures: set = _set_creatures
 var herds: Array[Dictionary] = []
 var clock := 0.0
 var dirty := true
+## True while the towns are played. The creatures of the nations live there then, and not in a herd beside them.
+var settled := false:
+	set(on):
+		dirty = dirty or on != settled
+		settled = on
 ## True while there are animals close enough to see them move.
 var moving := false
 var material := ShaderMaterial.new()
@@ -105,10 +110,14 @@ func herd_at(cell: Vector2, layer: int, meters: float) -> Dictionary:
 	var reach := meters / terrain.relief.world_meters * terrain.relief.size if terrain.relief else 0.0
 	for h in herds:
 		var far := cell.distance_to(h.cell)
-		if h.layer == layer and far < reach:
+		if h.layer == layer and far < reach and not _at_home(h):
 			reach = far
 			best = h
 	return best
+
+
+func _at_home(h: Dictionary) -> bool:
+	return settled and h.get("player", -1) >= 0
 
 
 func refresh(sketch: bool) -> void:
@@ -146,7 +155,7 @@ func _sort_out(eye: Vector3) -> void:
 	var half := terrain.relief.world_meters * 0.5
 	var scaled := terrain.relief.world_meters / terrain.relief.size
 	for h in herds:
-		if h.layer != layer:
+		if h.layer != layer or _at_home(h):
 			continue
 		var at: Vector2 = h.cell * scaled - Vector2(half, half)
 		if absf(at.x - eye.x) > GONE or absf(at.y - eye.z) > GONE:

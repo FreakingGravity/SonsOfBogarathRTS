@@ -8,7 +8,7 @@ const CELL := Vector2i(116, 72)
 var _order: Array[String] = []
 var _ready_to_show := false
 var _kinds := {}
-var _near: Mesh
+var _people: WGPeople
 ## The pictures are larger when nothing is drawn in pixels.
 var _cell := CELL
 
@@ -18,14 +18,18 @@ func _init() -> void:
 
 
 func refit() -> void:
-	if _near:
-		paint(_kinds, _near)
+	if _people:
+		var again := _people
+		_people = null
+		paint(_kinds, again)
 
 
-## near is the sculpted goblin of WGTowns3D.
-func paint(kinds: Dictionary, near: Mesh) -> void:
+## people are the player's own, see WGTowns3D.people(). Does nothing if they are in the pictures already.
+func paint(kinds: Dictionary, people: WGPeople) -> void:
+	if people == _people:
+		return
 	_kinds = kinds
-	_near = near
+	_people = people
 	_cell = CELL if WGView3D.pixelated else CELL * 2
 	for c in get_children():
 		c.queue_free()
@@ -46,8 +50,8 @@ func paint(kinds: Dictionary, near: Mesh) -> void:
 		for k in many:
 			var spot := Vector3((i - (_order.size() - 1) * 0.5) * wide + (k - (many - 1) * 0.5) * 0.52, 0, -0.42 * (k % 2) - 0.1)
 			var turn := PI + 0.35 + (k - 1) * 0.25
-			for mesh: Mesh in [near, WGCreatureMesh.mesh_of(WGBattleMeshes.gear(id))]:
-				if mesh == near or id != "sledges" or k == 0:
+			for mesh: Mesh in [people.near, people.meshes.get("gear_" + id, people.meshes.gear_clubs)]:
+				if mesh == people.near or id != "sledges" or k == 0:
 					_put(mesh, look, Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * 0.98), spot))
 	var plain := StandardMaterial3D.new()
 	plain.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
