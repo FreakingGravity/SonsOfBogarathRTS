@@ -10,6 +10,8 @@ const METERS := 2048.0
 const CELL := METERS / SIZE
 ## The fight stays this close to its middle.
 const ARENA := 430.0
+## Hills where the fight is are pressed down to this height, so nobody fights behind a wall of grass.
+const HILLS := 30.0
 ## Spacing of the trees on the map, and of the grass close up. See WGScenery.
 const GRASS := 12.8
 const TALL: PackedStringArray = ["conifer", "broadleaf", "jungle", "acacia", "dead_tree", "mushroom", "kelp", "coral", "spire"]
@@ -30,6 +32,8 @@ var buildings: Array[Dictionary] = []
 var tags: PackedStringArray = []
 
 var _corner := Vector2.ZERO
+## How far the hills were pressed down. 1 leaves them as they are on the map.
+var _press := 1.0
 var _woods := PackedByteArray()
 var _reach := PackedByteArray()
 var _grid := AStarGrid2D.new()
@@ -85,6 +89,8 @@ func _copy_land(from: WGWorld, cell: Vector2, mound: float) -> void:
 	var icy := not from.ice.is_empty()
 	if icy:
 		w.ice.resize(n * n)
+	if home == "land":
+		_press = _pressed(w.height, shore)
 	var bumps := FastNoiseLite.new()
 	bumps.seed = from.final_seed & 0x7FFFFFFF
 	bumps.frequency = 0.011
@@ -94,12 +100,12 @@ func _copy_land(from: WGWorld, cell: Vector2, mound: float) -> void:
 			var i := y * n + x
 			var j := row + x * k / n
 			var kind := from.water[j]
-			var h := w.height[i]
+			var h := w.height[i] * _press
 			if kind and shore[i] < 0.42:
 				kind = WGWorld.Water.NONE
-				h = maxf(h, from.water_level[j] + 0.4)
+				h = maxf(h, from.water_level[j] * _press + 0.4)
 			w.water[i] = kind
-			w.water_level[i] = from.water_level[j]
+			w.water_level[i] = from.water_level[j] * _press
 			w.cliff[i] = from.cliff[j]
 			w.passable[i] = from.passable[j]
 			w.sea_passable[i] = from.sea_passable[j]
@@ -116,6 +122,20 @@ func _copy_land(from: WGWorld, cell: Vector2, mound: float) -> void:
 					h = minf(h, maxf(w.water_level[i] - 6.0, w.height[i]))
 			w.height[i] = h
 	world = w
+
+
+## How much to press the hills down, from how high they rise where the fight is.
+func _pressed(high: PackedFloat32Array, shore: PackedFloat32Array) -> float:
+	var some: Array[float] = []
+	for y in range(0, SIZE, 3):
+		for x in range(0, SIZE, 3):
+			var at := (Vector2(x, y) + Vector2(0.5, 0.5)) * CELL - Vector2.ONE * METERS * 0.5
+			if at.distance_to(middle) < ARENA and shore[y * SIZE + x] < 0.42:
+				some.append(high[y * SIZE + x])
+	if some.size() < 20:
+		return 1.0
+	some.sort()
+	return clampf(HILLS / maxf(some[int(some.size() * 0.95)] - some[int(some.size() * 0.05)], 1.0), 0.15, 1.0)
 
 
 func _finer(grid: PackedFloat32Array, k: int) -> PackedFloat32Array:
@@ -391,7 +411,7 @@ func _name_place() -> void:
 		tags.append("woods")
 	if wet > 6:
 		tags.append("water")
-	if high - low > 28.0:
+	if (high - low) / _press > 28.0:
 		tags.append("high")
 	if home == "land":
 		if heat / count < 0.33:

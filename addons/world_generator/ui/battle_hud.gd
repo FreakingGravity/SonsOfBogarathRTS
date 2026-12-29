@@ -139,11 +139,27 @@ func _begin() -> void:
 	if battle.type == "town" and side == 1:
 		here = battle.heart
 	var way := there - here
-	var middle := here.lerp(there, 0.22)
-	view.look_at_cell(view.terrain.to_cell(Vector3(middle.x, 0, middle.y)), 330.0, true, atan2(-way.x, -way.y))
-	view.set_angles(atan2(-way.x, -way.y), 0.62)
+	var middle := here.lerp(there, 0.2)
+	var yaw := atan2(-way.x, -way.y)
+	view.look_at_cell(view.terrain.to_cell(Vector3(middle.x, 0, middle.y)), clampf(way.length() * 0.8, 340.0, 480.0), true, yaw)
+	# Look down steeper until no hill hides either side.
+	for i in 7:
+		view.set_angles(yaw, 0.6 + i * 0.06)
+		if _in_sight(here) and _in_sight(there):
+			break
 	if battle.stage != "muster":
 		battle.stage = "muster"
+
+
+## Whether nothing but air is between the eye and somebody standing here.
+func _in_sight(at: Vector2) -> bool:
+	var to := scene.ground(at) + Vector3(0, 10, 0)
+	var from := view.camera.position
+	for i in range(1, 40):
+		var p := from.lerp(to, i / 40.0)
+		if p.y < view.terrain.surface_height(Vector2(p.x, p.z), true):
+			return false
+	return true
 
 
 func _process(delta: float) -> void:
@@ -433,7 +449,8 @@ func _paint() -> void:
 	if battle.stage == "over":
 		_paint_report()
 	if _mouse != Vector2.INF:
-		_paint_tag()
+		if battle.stage != "over":
+			_paint_tag()
 		if _held.has("gang"):
 			_paint_token(_mouse + Vector2(0, -22), battle.groups[_held.gang], 1.35)
 		elif _held.has("card"):
@@ -442,7 +459,7 @@ func _paint() -> void:
 			_top.draw_rect(Rect2(_mouse + Vector2(-42, -58), Vector2(84, 52)), INK, false, 3.0)
 		elif _held.has("rag"):
 			_paint_rag(_mouse + Vector2(-4, 6), 1.0)
-		WGTownHud.paint_hand(_top, _mouse, _pressed, not _pressed and not _over.is_empty())
+		WGTownHud.paint_hand(_top, _mouse, _pressed, not _pressed and (battle.stage == "over" or not _over.is_empty()))
 
 
 func _title() -> String:
@@ -496,7 +513,7 @@ func _paint_marks() -> void:
 
 
 func _ring(at: Vector2, r: float, color: Color, thick: float, dashed := false) -> void:
-	var n := 48
+	var n := 120 if dashed else 48
 	var before := Vector2.INF
 	for i in n + 1:
 		var p := on_screen(scene.ground(at + Vector2.from_angle(TAU * i / n) * r) + Vector3(0, 1.5, 0))
