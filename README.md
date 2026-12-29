@@ -72,11 +72,15 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	cost nothing. The row on top is for testing: which nation you play, speed and
 	pause. Time only passes for towns while **Town** is on.
 13. **Armies** are cards in the book at the right side of the town view. Drag a unit card onto one of your three
-	armies to train it. That takes a Clubbing Ground, goods and one goblin. An army has three slots, and large units
+	armies to train it. That takes a Clubbing Ground, goods, one goblin and a commander. An army has three slots, and large units
 	take two. Drag the head of an army onto the map to send it: onto a hearth to storm the town, onto a Storage
 	Camp to ambush its sledges, onto a crystal to hold it, onto another army to fight it, or onto your own hearth to
 	come home. The second page of the book holds ideas. They take a **Thinking Rock** and give more slots, a
 	fourth army, and better ways to give orders.
+	**Commanders** come from your own goblins. Set down a **Guild Hall** and click it, or click any goblin, to see
+	everybody by name and skill, to rename them, and to pick who leads an army. Gangs grow loyal to their commander.
+	Before you put one off duty or retire them, you see how likely it is that they found a rival nation with the loyal
+	gangs, that part of the army leaves, or that nothing happens.
 	Under the armies is the slot of your **spy**. Drop its card there, then drag the spy onto somebody's town to
 	steal one rare item, or a sack of goods if they have nothing rare. Drop it anywhere else to watch from there, and
 	point at the slot to read what it sees. Nobody else can see it, but true sight, noses, webs, creaking floors,
@@ -248,7 +252,7 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 walking speed, what a villager eats, and the `plan` that nations follow when they run themselves.
 `town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
-be hauled on) and `train` (armies and spies train there) say what it does. `plot` says where it belongs on
+be hauled on) `train` (armies and spies train there) and `muster` (commanders are picked there) say what it does. `plot` says where it belongs on
 the template of a town: `home`, `work`, `store` (near places to gather) or `edge` (by a road out of town). A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
 hut. `town_lines` is what goblins say.
 
@@ -266,6 +270,14 @@ ways to behave. `battle_cards` are the deck of effects. `place` or `types` limit
 steal and from how far it is noticed, `army` the number of armies and slots and what
 winning brings, `ideas` what a Thinking Rock can find out, and `battle_plans` the armies that other nations like.
 Pictures are `cards/<id>.png`, 232 by 144 pixels.
+
+## Change commanders
+
+`tables/85_commanders.json` has the rules for commanders and the `names` of goblins. `bond_seconds` is how long a gang
+takes to grow fully loyal, `bond_win` and `bond_fight` what a battle adds, and `follow` the loyalty from which a gang
+cares. `rest` and `retire` hold the highest chance that the commander defects or the army shrinks, `shrink` the share
+of the loyal gangs that leaves then, and `bench` how many can be off duty. `skills` say what each point above three is
+worth, and `rebels` how small the nation of a defector starts and stays.
 
 ## Change campaigns
 
@@ -481,6 +493,11 @@ campaign.pass_time(delta)                        # Instead of armies.pass_time()
 
 `WGBattle` needs no screen. The same orders at the same time give the same battle on every computer. `result()` also
 says which gang did best.
+
+Commanders are in `armies.guild`: `guild.appoint(0, army_id, goblin_id)` picks one, `guild.outlook(0, army_id, "retire")`
+lists what can happen and how likely it is, and `guild.relieve(0, army_id, "retire")` does it (`"rest"` for off duty).
+`guild.rename(0, goblin_id, "Potato")` names a goblin. Rebels are added at the end of `towns.towns`, with `rebel` for
+the nation they left, and `guild.split` tells when that happens.
 
 Spies are in `armies.spies`: `spies.train(0)`, then `spies.order(0, {"steal": 2})` or `spies.order(0, {"cell": spot})`.
 `spies.seen_by(2, 0)` says whether nation 3 has noticed the spy of nation 1, and `spies.told` tells about everything

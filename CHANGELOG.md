@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Guild Hall and commanders.** An army now needs a commander, picked from your own goblins in a new building, the
+  Guild Hall. Commanders lead in battle as the chief, and four skills say how well: brawn, voice, nerve and charm.
+  Up to three can wait off duty, and a retired one goes back to work.
+- **Loyalty.** Gangs grow loyal to whoever commands them. Take that commander away, and they may found a small
+  rival nation together, part of the army may walk out, or nothing happens. The game shows all three with
+  their chances before you decide. Rebels can storm you and be stormed, but can't win an island.
+- **Every goblin has a name, skills and a record.** Click one to see them, and give it a name of your own. Named
+  goblins and commanders sail along to the next island. The other nations follow the same rules, and armies
+  in older saves get a commander for free.
 - **Templates for building.** Take a building from the shelf and the plan of your kind of town appears on the ground:
   gold plots where it belongs, grey outlines for the other kinds, and dashes where the streets will run. The building
   jumps to a plot when the hand is close, and turns to face its street. You can still build anywhere, and Shift

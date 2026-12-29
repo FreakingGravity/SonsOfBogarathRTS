@@ -16,7 +16,7 @@ const FILE := FOLDER + "handbook.json"
 ## The sheets of small pictures: size of one, and what is on it in this order.
 const SHEETS := {
 	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy"]],
-	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth"]]}
+	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
 const SENSES := {"eyes": "True sight", "nose": "Smells spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
@@ -207,7 +207,7 @@ func turn_to(id: String) -> void:
 ## Everything that can stand in { }, by the first part of its name.
 func _all_words() -> Dictionary:
 	var t := _tables
-	var out := {"town": t.town, "city": t.city, "army": t.army, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon,
+	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon,
 		"shell": {"save_every": WGGameShell.SAVE_EVERY}}
 	for pair: Array in [["buildings", t.town_buildings], ["gangs", t.gangs], ["ideas", t.ideas], ["talk", t.battle.get("talk", [])]]:
 		out[pair[0]] = {}

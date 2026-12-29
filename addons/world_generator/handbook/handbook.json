@@ -8,19 +8,20 @@
 			"2. Take a **{buildings.hut.name}** from the shelf at the bottom and set it down inside your border. The nearest free goblin comes to build it.",
 			"3. Keep a bed free and food in stock, and new goblins turn up by themselves. Give each of them something to do.",
 			"4. When the walk to the trees gets long, set down a **{buildings.camp.name}** beside them and drop one goblin on it, to haul the goods home.",
-			"5. Set down a **{buildings.yard.name}** early. The other nations begin to march after about {army.attack_after|min} minutes.",
-			"6. Drag unit cards from the book at the right onto your first army. Three gangs that suit each other are a good beginning.",
-			"7. Set down a **{buildings.rock.name}** and drop an idea on the land, to get more card slots and better orders.",
-			"8. Click the rolled up chart at the top left to see who is winning.",
+			"5. Set down a **{buildings.guild.name}** and click it. Pick a goblin to command your first army. No army goes anywhere without a commander.",
+			"6. Set down a **{buildings.yard.name}** early. The other nations begin to march after about {army.attack_after|min} minutes.",
+			"7. Drag unit cards from the book at the right onto your first army. Three gangs that suit each other are a good beginning.",
+			"8. Set down a **{buildings.rock.name}** and drop an idea on the land, to get more card slots and better orders.",
+			"9. Click the rolled up chart at the top left to see who is winning.",
 			"> The line at the top of the screen suggests what to do next, as long as your town needs telling."
 		]},
 		{"id": "screen", "group": "Playing", "title": "The screen", "text": [
 			{"picture": "town", "marks": [[0.224, 0.09], [0.224, 0.225], [0.63, 0.04], [0.163, 0.955], [0.775, 0.17], [0.775, 0.40], [0.775, 0.60], [0.49, 0.575]]},
-			"1. **Your town**: what it may call itself, the age, your food, wood and stone, and how many goblins, beds and idle hands you have.",
+			"1. **Your town**: what it may call itself, the age, your food, wood and stone, and how many goblins, beds and idle hands you have. Click it to see everybody by name.",
 			"2. **The sea chart**. Click it to see how far every nation is. The candle on it burns down until the world ends.",
 			"3. **News and advice**.",
 			"4. **The shelf** with everything you can build. The price hangs below, in red if you are short of something.",
-			"5. **Your armies**, each with its flag and its card slots.",
+			"5. **Your armies**, each with its flag, its commander and its card slots. The red bar shows how loyal the army is.",
 			"6. **The slot of your spy**.",
 			"7. **The book**. Its pages are Units, Ideas and Finds. Point at a card to read all of it.",
 			"8. **A question mark** over a goblin means it has nothing to do.",
@@ -29,7 +30,7 @@
 		{"id": "controls", "group": "Playing", "title": "Controls and saving", "text": [
 			{"table": [
 				["Left button", "Pick up, carry and drop. On open land, drag to move the view."],
-				["Right button", "Drag to turn and tilt the view."],
+				["Click a goblin", "Shows who it is. Your Guild Hall and the slab with your goods open the same list."], ["Right button", "Drag to turn and tilt the view."],
 				["Wheel", "Zoom. All the way out, the world turns into the war map."],
 				["Double-click", "Go closer to that spot."],
 				["W A S D, arrows", "Fly over the land. Hold Shift to go faster."],
@@ -64,6 +65,8 @@
 			"Everybody eats {town.eat} food a minute, and that includes the gangs in your armies and your spy. **When the food runs out**, your goblins walk and work at half speed, and no new ones come.",
 			"## More goblins",
 			"With a bed free and at least {town.birth_food} food, a new goblin turns up every {town.birth_seconds} seconds and eats those {town.birth_food}. A nation can have up to {town.most_folk}. Every gang and the spy take up a bed as well.",
+			"## Names and skills",
+			"**Click a goblin** to see its name, what it has done and how good it is at four things, from one dot to five. Write another name for it and press Enter. The names you gave are yellow in the list, and an empty line gives the old name back. The list can be sorted by skill, which is how you find good commanders.",
 			"Goblins of the town never fight. That is what armies are for."
 		]},
 		{"id": "buildings", "group": "Playing", "title": "Buildings and borders", "text": [
@@ -86,8 +89,8 @@
 		{"id": "armies", "group": "Fighting", "title": "Armies", "text": [
 			"Only armies fight. You begin with {army.armies} of them, with {army.slots} card slots each. Ideas give you more.",
 			"## Filling an army",
-			"- You need a finished **{buildings.yard.name}**.",
-			"- Drag a unit card from the Units page onto an army that is at home. It costs goods and one goblin of your town, who leads the new gang.",
+			"- You need a finished **{buildings.yard.name}**, and the army needs a **commander**. See the next chapter.",
+			"- Drag a unit card from the Units page onto an army that is at home. It costs goods and one goblin of your town, who leads the new gang. Goblins you gave a name go last.",
 			"- Gangs train one after the other, while the picture on the card fills up.",
 			"- Drag a card from one army to another to move it. Both have to be at home.",
 			"- Drop a card on the land to dissolve the gang. Its goblin goes back to work, but the price is gone.",
@@ -109,6 +112,30 @@
 			"## Losses",
 			"A gang that is wiped out is gone for good. One that ran away limps home hurt. Hurt gangs get well at home only, in at most {army.heal_seconds} seconds. The bar under a card shows how much of the gang is left, and yellow dots count its victories.",
 			"Nations on land and nations under water can't reach each other."
+		]},
+		{"id": "commanders", "group": "Fighting", "title": "Commanders and loyalty", "text": [
+			"Every army has a commander, and commanders are goblins of your own town. Without one, an army can't train gangs or march.",
+			"## Picking one",
+			"- Set down a **{buildings.guild.name}**. You can have one.",
+			"- Click it, click a goblin in the list, and press the button of the army it should lead.",
+			"- The commander stops working in the town, but still eats and needs a bed.",
+			"In a battle the commander is the **chief** on the field. One who falls there is only knocked out, and commands on afterwards.",
+			"## What the skills do",
+			"Three dots are ordinary. Every dot above that helps, and every dot below hurts.",
+			{"table": [["Brawn", "The chief can take {commander.skills.brawn.health|pct} more and hits {commander.skills.brawn.hurt|pct} harder."], ["Voice", "Orders carry {commander.skills.voice.reach|pct} further."], ["Nerve", "The gangs lose their courage {commander.skills.nerve.steady|pct} more slowly."], ["Charm", "The army grows loyal {commander.skills.charm.bond|pct} faster."]]},
+			"## Loyalty",
+			"Gangs grow loyal to their commander, not to you. It takes about {commander.bond_seconds|min} minutes until they would do anything for them. Every battle helps, and every victory helps more. Loyalty changes nothing in a battle. It only matters once you take the commander away.",
+			"## Taking one away",
+			"The army has to be at home. There are two ways:",
+			"- **Off duty:** they wait in the Guild Hall and can take over any army at any time. Up to {commander.bench} can wait there. They do no work.",
+			"- **Retire:** they go back to work in the town. Loyal gangs like that even less.",
+			"One of three things comes of it. **You see all three with their chances before you decide**, and you can still leave everything as it is.",
+			{"table": [["They leave", "The commander takes every loyal gang along and founds a small nation of its own nearby."], ["The army shrinks", "Some of the loyal gangs walk out for good. The commander stays."], ["Nothing", "They grumble, and everybody stays."]]},
+			"The more loyal the army is, the more likely is trouble. A gang only cares once its loyalty is at {commander.follow|pct}. Even devoted gangs leave with a commander in no more than {commander.rest.defect|pct} of the cases when you put them off duty, and {commander.retire.defect|pct} when you retire them.",
+			"Gangs that stay start from nothing with their next commander. A loyal gang that you move to another army still follows its old commander.",
+			"> Swap commanders early, while nobody cares, or keep the ones you have.",
+			"## Rebels",
+			"A nation of rebels starts with the gangs that left, {commander.rebels.folk} more goblins and a little of everything. It never grows beyond {commander.rebels.most_folk} goblins and can't win the island, but it can still storm your town, and it goes for you first. You can storm it like any other, though there is no ember of its own to take. A rare item that one of the gangs carried goes with it. There are never more than {commander.rebels.most} such nations on an island, and none of them sails on with you."
 		]},
 		{"id": "units", "group": "Fighting", "title": "Unit cards", "text": [
 			"One card is one gang. Each kind fights in its own way, so what you mix matters more than how much you have.",
@@ -156,7 +183,7 @@
 				["On itself", "Forget the order and do as you like."],
 				["Nowhere: keep holding it", "Steer it with your hand. Needs a Hive Mind."]
 			]},
-			"Orders come from your **chief** and only carry as far as the ring around it. How well you communicate decides the rest:",
+			"Orders come from your **chief**, who is the commander of the army, and only carry as far as the ring around it. How well you communicate decides the rest:",
 			{"list": "talk"},
 			"## Courage",
 			"The bar under the sign of a gang is its courage. Every goblin that falls costs some, and at nothing the gang runs. It can turn around again near its chief. Courage comes back slowly, and faster beside the chief or drummers.",
@@ -210,7 +237,7 @@
 		]},
 		{"id": "sailing", "group": "The campaign", "title": "Sailing on", "text": [
 			"When an island is over, drag the boat on the chart to the next one. A campaign has {campaign.islands} islands, and whoever wins {campaign.needs} first has won it. If nobody gets that far, the most islands count, and then rare items.",
-			"**What comes along:** your creature, your rare items, and gangs that carry one. Everything else stays behind, so every island begins with a new camp.",
+			"**What comes along:** your creature, your rare items, gangs that carry one, your commanders and every goblin you gave a name. The commanders wait off duty on the next island. Everything else stays behind, so every island begins with a new camp.",
 			"## Ages",
 			"Each island lies in the next age, for everybody.",
 			{"cards": "ages"},
@@ -234,6 +261,7 @@
 			"- After a battle they rest for a few minutes. That is a good time to visit.",
 			"- They begin to send spies after about {spy.after|min} minutes.",
 			"- Battles between two of them are fought without you.",
+			"They pick commanders from their goblins too. A small nation that turns up in the middle of the game is one of rebels, see the chapter Commanders and loyalty.",
 			"A line at the top of the screen tells you when an army comes onto your land."
 		]},
 		{"id": "map", "group": "The campaign", "title": "The war map", "text": [
