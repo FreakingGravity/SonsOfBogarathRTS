@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Creatures use their natural abilities**, in every nation. Winged people fly on long trips, 60% faster and straight over
+  water and cliffs, and walk on short ones. Webbed feet and fins swim, the Many-Legged climbs cliffs, the Digger and the
+  Miner's Big Hands tunnel through rock, and the Serpent crosses land. The Four-Legged carries more, the Two-Legged gathers
+  and builds faster, and the Swimmer is quicker on long trips.
+- **Traits count.** Speed, strength, toughness, stealth and healing change how people walk, carry, fight, hide and
+  recover. All numbers are in "nature" under "town" in `70_towns.json`, and in "skills" of the bodies.
 - **Commanders make armies.** A nation starts without armies. Every commander you pick makes one, in the Guild Hall or by
   dropping a goblin on the new line in the book, and takes none of its slots. There is room for three armies, and for
   one more with Spare Hat. An army with neither a commander nor gangs is gone. In older saves, empty armies

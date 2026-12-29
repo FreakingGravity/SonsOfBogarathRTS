@@ -1314,6 +1314,32 @@ func nature() -> void:
 			same = same and (open[i] == 1) == t._crosses(where, parts, Vector2(i % w.size, i / w.size))
 		ok(same, "the map for %s is right" % key)
 
+	# Down in the caves: through the rock with claws, over the water with wings.
+	var under := build({"world_seed": 5, "homes": PackedStringArray(["deep", "land", "land", "sea"]), "player_count": 4}, tables)
+	var cave := WGTowns.new(under, tables)
+	var den: Vector2 = cave.hearth(0).at
+	for one in [["digger", "dig"], ["gloomwing", "fly"], ["many_legged", ""]]:
+		cave.natures = []
+		var spots: Array[Vector2] = []
+		for i in 3000:
+			var spot := den + Vector2.from_angle(i * 2.4) * lerpf(150.0, 1400.0, i / 3000.0) / m
+			if cave._stands("deep", spot) and i % 5 == 0:
+				spots.append(spot)
+		var before: Array = spots.map(func(g): return cave.trip(0, den, g))
+		cave.natures = [kind.call(one[0], [], "deep")]
+		var quicker := 0
+		var used := 0
+		var through := true
+		for i in spots.size():
+			var way := cave.trip(0, den, spots[i])
+			quicker += int(way.long < before[i].long * 0.95)
+			used += int(way.how == one[1])
+			if one[1] == "fly" and way.how == "fly":
+				for k in range(1, way.path.size() - 2):
+					through = through and cave._straight("deep+air", way.path[k], way.path[k + 1])
+		print("%s in the caves: %d of %d ways shorter, %d by %s" % [one[0], quicker, spots.size(), used, one[1]])
+		ok(used > 0 and through, "a %s gets around the caves in its own way" % one[0])
+
 	# Flying: long trips only, up and down again, and faster.
 	set_nature.call(kind.call("winged"))
 	var near := goals[0]
