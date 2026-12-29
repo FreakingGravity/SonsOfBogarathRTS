@@ -10,11 +10,18 @@ signal driving_changed(on: bool)
 signal following_changed(key: String)
 
 const NEAREST := 45.0
+## Everything in this group has refit(), which is called when pixelated changes.
+const GROUP := &"bogarath_pixels"
+## Strokes across a smooth picture. More makes them finer.
+const FINE := 800.0
 ## Art pixels across the view in the Sons of Bogarath look.
 const ART_PIXELS := 370
 const FLY_KEYS := {KEY_W: Vector2(0, -1), KEY_UP: Vector2(0, -1), KEY_S: Vector2(0, 1), KEY_DOWN: Vector2(0, 1),
 	KEY_A: Vector2(-1, 0), KEY_LEFT: Vector2(-1, 0), KEY_D: Vector2(1, 0), KEY_RIGHT: Vector2(1, 0)}
 const CAR_KEYS := {KEY_1: WGCar.Mode.WHEELS, KEY_2: WGCar.Mode.WINGS, KEY_3: WGCar.Mode.FLOATIES, KEY_4: WGCar.Mode.SUBMARINE}
+
+## Draws the Sons of Bogarath look in large pixels, everywhere. Use show_pixels() to change it.
+static var pixelated := true
 
 var terrain: WGTerrain3D
 var camera: Camera3D
@@ -85,6 +92,8 @@ var _look_aside := 0.0
 var _look_up := 0.30
 var _chase_yaw := 0.0
 var _flattened := false
+## Something new stands in the picture, and does not know yet how wide strokes are.
+var _new_parts := false
 
 
 func _init() -> void:
@@ -163,6 +172,7 @@ func _init() -> void:
 	overlay.focus_exited.connect(func(): _keys.clear())
 	add_child(overlay)
 	resized.connect(_fit_pixels)
+	add_to_group(GROUP)
 	visibility_changed.connect(wake)
 
 
@@ -184,16 +194,62 @@ func _set_sketch(on: bool) -> void:
 	terrain.sketch = on
 	scenery.visible = on
 	_ink.visible = on
-	_viewport.msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_2X
-	_holder.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if on else CanvasItem.TEXTURE_FILTER_LINEAR
 	_color_air()
 	_fit_pixels()
 
 
 ## Whole screen pixels per art pixel, so every art pixel has the same size.
 func _fit_pixels() -> void:
-	_holder.stretch_shrink = maxi(1, roundi(size.x / art_pixels)) if sketch else 1
+	var large := sketch and pixelated
+	_holder.stretch_shrink = maxi(1, roundi(size.x / art_pixels)) if large else 1
+	_holder.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if large else CanvasItem.TEXTURE_FILTER_LINEAR
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED if large else Viewport.MSAA_4X if sketch else Viewport.MSAA_2X
+	smoothen(_viewport, stroke_width(size.x) if sketch else 0.0)
+	_sky_material.set_shader_parameter("smooth_ink", stroke_width(size.x) if sketch else 0.0)
 	wake()
+
+
+func refit() -> void:
+	_fit_pixels()
+
+
+func _enter_tree() -> void:
+	get_tree().node_added.connect(_on_part)
+
+
+func _exit_tree() -> void:
+	get_tree().node_added.disconnect(_on_part)
+
+
+func _on_part(node: Node) -> void:
+	if node is GeometryInstance3D and _viewport.is_ancestor_of(node):
+		_new_parts = true
+
+
+## Turns the large pixels on or off in everything that is drawn.
+static func show_pixels(tree: SceneTree, on: bool) -> void:
+	if pixelated != on:
+		pixelated = on
+		tree.call_group(GROUP, &"refit")
+
+
+## How small pictures are drawn on cards and shelves.
+static func canvas_filter() -> CanvasItem.TextureFilter:
+	return CanvasItem.TEXTURE_FILTER_NEAREST if pixelated else CanvasItem.TEXTURE_FILTER_LINEAR
+
+
+## Screen pixels per stroke in a picture this wide, or 0 for the pixel look.
+static func stroke_width(wide: float) -> float:
+	return 0.0 if pixelated else maxf(wide / FINE, 1.0)
+
+
+## Hands the stroke width to every material below a node.
+static func smoothen(node: Node, strokes: float) -> void:
+	var part := node as GeometryInstance3D
+	if part and part.material_override is ShaderMaterial:
+		part.material_override.set_shader_parameter("smooth_ink", strokes)
+	for c in node.get_children():
+		smoothen(c, strokes)
 
 
 func _color_air() -> void:
@@ -403,6 +459,10 @@ func _turn_page(delta: float) -> bool:
 
 
 func _finish_frame(moving: bool) -> void:
+	if _new_parts:
+		_new_parts = false
+		if sketch and not pixelated:
+			smoothen(_viewport, stroke_width(size.x))
 	var changed := terrain.refresh()
 	if changed:
 		for key in ["submerged", "murk", "sketch"]:

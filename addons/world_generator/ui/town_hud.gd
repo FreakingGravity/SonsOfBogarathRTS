@@ -44,6 +44,7 @@ var _says: Array[Dictionary] = []
 var _said := 0
 var _shelf: Array[Dictionary] = []
 var _models: SubViewport
+var _art := ART
 ## The models of the shelf without their background, once they are drawn.
 var _cut: ImageTexture
 var _order: Array[String] = []
@@ -67,7 +68,8 @@ var _checked := Vector2.INF
 func _init() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_to_group(WGView3D.GROUP)
+	texture_filter = WGView3D.canvas_filter()
 	clip_contents = true
 	visible = false
 
@@ -98,6 +100,13 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	towns.happened.connect(_on_happened)
 	towns.clash.connect(_on_clash)
 	show_models()
+
+
+func refit() -> void:
+	texture_filter = WGView3D.canvas_filter()
+	if towns:
+		show_models()
+	queue_redraw()
 
 
 ## Draws the shelf again, because the way this nation builds has changed.
@@ -741,6 +750,7 @@ func _let_go() -> void:
 ## Draws every building and heap once, side by side, into a small picture.
 func _draw_models() -> void:
 	_order.clear()
+	_art = ART if WGView3D.pixelated else ART * 2
 	if not towns.exists():
 		return
 	var some: Array[Array] = []
@@ -753,7 +763,7 @@ func _draw_models() -> void:
 		some.append([WGTownMeshes.heap(good), 0.56])
 	_models = SubViewport.new()
 	_models.own_world_3d = true
-	_models.size = Vector2i(ART * some.size(), ART)
+	_models.size = Vector2i(_art * some.size(), _art)
 	_models.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_models)
 	var look := ShaderMaterial.new()
@@ -806,6 +816,7 @@ func _draw_models() -> void:
 	air.environment.background_mode = Environment.BG_COLOR
 	air.environment.background_color = TILE
 	_models.add_child(air)
+	WGView3D.smoothen(_models, 0.0 if WGView3D.pixelated else 1.5)
 	_cut_out(_models)
 
 
@@ -827,13 +838,13 @@ func _cut_out(from: SubViewport) -> void:
 	var todo: Array[Vector2i] = []
 	for x in wide:
 		todo.append(Vector2i(x, 0))
-		todo.append(Vector2i(x, ART - 1))
-	for y in ART:
-		for x in range(0, wide, ART):
+		todo.append(Vector2i(x, _art - 1))
+	for y in _art:
+		for x in range(0, wide, _art):
 			todo.append(Vector2i(x, y))
 	while not todo.is_empty():
 		var p: Vector2i = todo.pop_back()
-		if p.x < 0 or p.y < 0 or p.x >= wide or p.y >= ART:
+		if p.x < 0 or p.y < 0 or p.x >= wide or p.y >= _art:
 			continue
 		var c := image.get_pixelv(p)
 		if c.a < 0.5 or absf(c.r - ground.r) + absf(c.g - ground.g) + absf(c.b - ground.b) > 0.05:
@@ -847,7 +858,7 @@ func _cut_out(from: SubViewport) -> void:
 func _draw_model(id: String, box: Rect2, tint := Color.WHITE) -> void:
 	var i := _order.find(id)
 	if i >= 0 and _models:
-		draw_texture_rect_region(_cut if _cut else _models.get_texture(), box, Rect2(i * ART, 0, ART, ART), tint)
+		draw_texture_rect_region(_cut if _cut else _models.get_texture(), box, Rect2(i * _art, 0, _art, _art), tint)
 
 
 # --- Drawing -------------------------------------------------------------------------------

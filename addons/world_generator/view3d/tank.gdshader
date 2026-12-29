@@ -62,7 +62,7 @@ void fragment() {
 		result = mix(result, tint + 0.55, step(length(spot), 0.26) * step(1.0 - boil * 0.45, pick));
 		result = mix(result, tint * 1.6 + 0.15, step(-0.05 / max(slim, 1.0), over));
 	} else {
-		result = mix(vec3(0.21, 0.17, 0.26), tint, 0.2) * (stroke(FRAGCOORD.xy, 0.0) > 0.7 ? 0.82 : 1.0);
+		result = mix(vec3(0.21, 0.17, 0.26), tint, 0.2) * (stroke(drawn_at(FRAGCOORD.xy), 0.0) > 0.7 ? 0.82 : 1.0);
 	}
 	// Flat glass at the sides gets a bright rim and an ink edge, like the balls.
 	vec2 flat_way = normalize(way.xz);

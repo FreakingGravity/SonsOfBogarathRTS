@@ -7,10 +7,26 @@ const CELL := Vector2i(116, 72)
 
 var _order: Array[String] = []
 var _ready_to_show := false
+var _kinds := {}
+var _near: Mesh
+## The pictures are larger when nothing is drawn in pixels.
+var _cell := CELL
+
+
+func _init() -> void:
+	add_to_group(WGView3D.GROUP)
+
+
+func refit() -> void:
+	if _near:
+		paint(_kinds, _near)
 
 
 ## near is the sculpted goblin of WGTowns3D.
 func paint(kinds: Dictionary, near: Mesh) -> void:
+	_kinds = kinds
+	_near = near
+	_cell = CELL if WGView3D.pixelated else CELL * 2
 	for c in get_children():
 		c.queue_free()
 	_order.clear()
@@ -19,7 +35,7 @@ func paint(kinds: Dictionary, near: Mesh) -> void:
 			_order.append(id)
 	_order.append("spy")
 	own_world_3d = true
-	size = Vector2i(CELL.x * _order.size(), CELL.y)
+	size = Vector2i(_cell.x * _order.size(), _cell.y)
 	var look := ShaderMaterial.new()
 	look.shader = preload("res://addons/world_generator/view3d/creature.gdshader")
 	look.set_shader_parameter("on_show", true)
@@ -65,6 +81,8 @@ func paint(kinds: Dictionary, near: Mesh) -> void:
 	air.environment.background_mode = Environment.BG_COLOR
 	air.environment.background_color = Color("#e9d3a0")
 	add_child(air)
+	msaa_3d = Viewport.MSAA_DISABLED if WGView3D.pixelated else Viewport.MSAA_4X
+	WGView3D.smoothen(self, 0.0 if WGView3D.pixelated else 1.5)
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	_ready_to_show = true
 
@@ -87,7 +105,7 @@ func _put(mesh: Mesh, look: Material, where: Transform3D) -> void:
 
 ## Draws the picture of a unit into a box, cut to fit.
 func draw(canvas: CanvasItem, kind: Dictionary, box: Rect2, tint := Color.WHITE) -> void:
-	var from := Rect2(Vector2.ZERO, CELL)
+	var from := Rect2(Vector2.ZERO, _cell)
 	var picture: Texture2D
 	if kind.has("animal"):
 		picture = WGDeckHud.picture("body_" + str(kind.animal.land))
@@ -96,7 +114,7 @@ func draw(canvas: CanvasItem, kind: Dictionary, box: Rect2, tint := Color.WHITE)
 		var i := _order.find(kind.id)
 		if i >= 0 and _ready_to_show:
 			picture = get_texture()
-			from.position.x = i * CELL.x
+			from.position.x = i * _cell.x
 	if picture == null:
 		canvas.draw_rect(box, Color("#e9d3a0"))
 		return
