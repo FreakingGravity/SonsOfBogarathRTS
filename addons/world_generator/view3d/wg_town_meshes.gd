@@ -26,7 +26,32 @@ const GOBLIN := {"length": 0.10, "chest": 0.17, "waist": 0.165, "hip": 0.15, "wi
 	"mood": 0.35, "tail": 0.0}
 
 
-static func building(kind: String) -> ArrayMesh:
+## What later ages use instead of hide, bone and straw. The Stone Age keeps what it has.
+static func building(kind: String, age := 0) -> ArrayMesh:
+	var made := _building(kind)
+	if age <= 0:
+		return made
+	var look: Dictionary = WGCityMeshes.LOOKS[clampi(age, 0, WGCityMeshes.LOOKS.size() - 1)]
+	var swap := {HIDE: look.wall, HIDE_DARK: look.roof, BONE: look.show, STRAW: look.roof}
+	var arrays := made.surface_get_arrays(0)
+	var paint: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	for i in paint.size():
+		if paint[i].a < 0.5:
+			continue
+		for from: Color in swap:
+			var c := paint[i]
+			# Lighter and darker shades of it as well.
+			var share := c.v / from.v
+			if absf(c.h - from.h) < 0.03 and absf(c.s - from.s) < 0.14 and share > 0.7 and share < 1.3:
+				paint[i] = Color(minf(swap[from].r * share, 1.0), minf(swap[from].g * share, 1.0), minf(swap[from].b * share, 1.0), c.a)
+				break
+	arrays[Mesh.ARRAY_COLOR] = paint
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return out
+
+
+static func _building(kind: String) -> ArrayMesh:
 	match kind:
 		"hearth": return _hearth()
 		"hut": return _hut()

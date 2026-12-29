@@ -170,6 +170,19 @@ func creature(player: int) -> Dictionary:
 	return make(n.body, n.cards, _homes[player] if player >= 0 else "land", n.get("pulled", {})) if n.body != "" else {}
 
 
+## How the towns of all nations grow, by the creatures they made. Nations that run themselves already know what
+## they will make. A player who has not made one yet has a town of plain goblins.
+func habits(list: Array) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for player in nations.size():
+		var n := nations[player]
+		var body: String = n.body
+		if body == "" and player > 0:
+			body = _own_choice(player)
+		out.append(WGCity.habit_of(body, n.cards, list, animals.get(body, {}).get("body", "")))
+	return out
+
+
 ## Pulls a part of a creature to a size against 1, such as "neck" to 1.4. It looks different, no more.
 func pull(player: int, what: String, size: float) -> void:
 	var n := nation(player)
@@ -245,15 +258,19 @@ func choose_for(player: int) -> void:
 	if nations[player].done:
 		return
 	if nations[player].body == "":
-		var ids := bodies.keys()
-		# A swimmer would be lost on land, and the other way round.
-		var home := _homes[player]
-		var fit := ids.filter(func(id): return bodies[id].get("moves", ["land"]).has(home))
-		ids = fit if not fit.is_empty() else ids
-		choose_body(player, ids[int(WGHash.unit(_seed, 5502, player) * ids.size())])
+		choose_body(player, _own_choice(player))
 	for id: String in nations[player].hand.duplicate():
 		play(player, id)
 	finish(player)
+
+
+func _own_choice(player: int) -> String:
+	var ids := bodies.keys()
+	# A swimmer would be lost on land, and the other way round.
+	var home := _homes[player]
+	var fit := ids.filter(func(id): return bodies[id].get("moves", ["land"]).has(home))
+	ids = fit if not fit.is_empty() else ids
+	return ids[int(WGHash.unit(_seed, 5502, player) * ids.size())] if not ids.is_empty() else ""
 
 
 # --- Making a creature ---------------------------------------------------------------------

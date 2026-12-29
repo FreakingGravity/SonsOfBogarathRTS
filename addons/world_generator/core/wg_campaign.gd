@@ -104,6 +104,7 @@ func open(with: WGArmies, config: WGConfig) -> void:
 		if items[id].for == "gang":
 			armies.perks[id] = items[id].gives
 	armies.age = age().get("battle", {})
+	towns.age = clampi(island - 1, 0, maxi(ages.size() - 1, 0))
 	_refresh()
 	towns.happened.connect(_on_town)
 	armies.battle_over.connect(_on_battle)

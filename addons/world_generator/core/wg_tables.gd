@@ -28,6 +28,9 @@ var bogarite := {}
 var town := {}
 var town_buildings: Array[Dictionary] = []
 var town_lines := {}
+## How towns grow into cities. See WGCity and 95_cities.json.
+var city := {}
+var habits: Array[Dictionary] = []
 ## Unit cards, battles and their deck. See WGBattle and 80_battles.json.
 var battle := {}
 var gangs: Array[Dictionary] = []
@@ -75,7 +78,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -85,7 +88,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["campaign", campaign]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["campaign", campaign]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -363,6 +366,28 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		errors.append("Exactly one town building must have \"start\" and \"drop\"")
 	if not town.get("plan") is Array or not town.plan.all(func(id): return known.has(id)):
 		errors.append("Town: plan must list known buildings")
+	if not city.is_empty():
+		_check_city()
+
+
+func _check_city() -> void:
+	for key in ["from", "most", "field_folk"]:
+		_check_number(city, key, "City", 1.0)
+	for key in ["houses", "wall_folk"]:
+		if not city.get(key) is Array or city[key].is_empty() or not city[key].all(func(n): return (n is float or n is int) and n >= 0):
+			errors.append("City: %s must be a list of numbers, one for each age" % key)
+	if not city.get("walls") is Array or city.walls.is_empty() or not city.walls.all(func(w): return w in WGCity.WALLS):
+		errors.append("City: walls must be a list of %s" % ", ".join(WGCity.WALLS))
+	for h in habits:
+		var title := "Habit \"%s\"" % h.id
+		if not h.id in WGCity.HABITS:
+			errors.append("%s: id must be one of %s" % [title, ", ".join(WGCity.HABITS)])
+		if str(h.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		for pair in [["bodies", bodies + animals], ["cards", creature_cards]]:
+			for id in h.get(pair[0], []):
+				if not pair[1].any(func(e): return e.id == id):
+					errors.append("%s: unknown %s \"%s\"" % [title, pair[0], id])
 
 
 func _check_fight(rules: Variant) -> void:

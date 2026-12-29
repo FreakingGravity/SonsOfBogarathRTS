@@ -10,6 +10,8 @@ const VILLAGER := 13.0
 const NODE := 27.0
 const STONE := 17.0
 ## Up to this distance buildings have their real size, and they never grow larger than this many times.
+## Huts are the houses of the city, only larger.
+const HUT := 1.5
 const NEAR := 1300.0
 const MOST := 1.9
 ## Within this distance villagers have the finer model. Beyond GONE they aren't drawn.
@@ -24,12 +26,15 @@ const BANNER := 34.0
 
 ## The fine models are ready.
 signal built
+## A city covers more ground than before. at is its middle in cells, meters how far it reaches.
+signal spread(at: Vector2, meters: float)
 
 var terrain: WGTerrain3D
 var world: WGWorld:
 	set(w):
 		world = w
 		_edges.clear()
+		_cities.clear()
 var towns: WGTowns: set = _set_towns
 ## One for each nation.
 var colors: Array[Color] = [Color.WHITE]
@@ -64,6 +69,10 @@ var _made: Array = []
 var _edges := {}
 var _lines := {}
 var _stood := -1
+## The age the buildings are dressed for, and what is drawn of every city: { key, plan, shown (houses, which
+## grows by itself), rows, drawn }.
+var _age := 0
+var _cities := {}
 
 
 func _init() -> void:
@@ -117,12 +126,13 @@ func _add(key: String, mesh: Mesh, material: Material) -> void:
 func _set_towns(t: WGTowns) -> void:
 	towns = t
 	_edges.clear()
+	_cities.clear()
 	ghost = {}
 	held = {}
 	if t:
 		for kind: String in t.kinds:
 			if not _many.has("house_" + kind):
-				_add("house_" + kind, WGTownMeshes.building(kind), _look)
+				_add("house_" + kind, WGTownMeshes.building(kind, _age), _look)
 		if _task < 0 and _many.far.mesh == null and t.exists():
 			_task = WorkerThreadPool.add_task(_sculpt)
 	dirty = true
@@ -167,6 +177,20 @@ func clearings() -> PackedVector2Array:
 		var spot := Vector2(cell) + Vector2(0.5, 0.5)
 		if towns.towns.any(func(t): return spot.distance_to(t.buildings[0].at) < reach):
 			out.append(spot)
+	# The cities. One point for everything that stands close together is enough.
+	var some := {}
+	var m := world.cell_meters()
+	for player: int in _cities:
+		var plan: Dictionary = _cities[player].plan
+		for h in plan.houses + plan.yards + plan.gates:
+			some[Vector2i((h.at * m / 22.0).floor())] = h.at
+		for w in plan.wall:
+			some[Vector2i((w[0] * m / 22.0).floor())] = w[0]
+		for f in plan.fields:
+			for x: float in [-0.35, 0.35]:
+				var at: Vector2 = f.at + Vector2.from_angle(f.turn).orthogonal() * x * f.wide / m
+				some[Vector2i((at * m / 22.0).floor())] = at
+	out.append_array(PackedVector2Array(some.values()))
 	return out
 
 
@@ -192,6 +216,15 @@ func refresh(sketch: bool) -> void:
 
 ## Everything that stands still.
 func _put_places(eye: Vector3) -> void:
+	if _age != towns.age:
+		_dress()
+	for t in towns.towns:
+		if not _many.has("hut_" + towns.habit(t.player)):
+			_add("hut_" + towns.habit(t.player), WGCityMeshes.house(towns.habit(t.player), _age, 1), _look)
+	var cities: Array[Dictionary] = []
+	for t in towns.towns:
+		if eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
+			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
 		if not key in ["near", "far", "band", "sledge", "club", "glow", "pole", "cloth"] and not key.begins_with("load_") and not key.begins_with("gear_"):
@@ -214,13 +247,15 @@ func _put_places(eye: Vector3) -> void:
 			var at := _ground(b.at)
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
 			var r := float(towns.kinds[b.kind].radius)
+			var house := _house_key(b.kind, t.player)
+			var hs := s * (HUT if b.kind == "hut" else 1.0)
 			if b.done < 1.0:
 				_put(rows.site, at, Vector3.ZERO, r * s, b.turn)
 				if b.done > 0.0:
 					# It grows out of the ground while they work on it.
-					_put(rows["house_" + b.kind], at, Vector3.ZERO, s, b.turn, Color(0.9, 0.86, 0.8), 0.12 + 0.88 * b.done)
+					_put(rows[house], at, Vector3.ZERO, hs, b.turn, Color(0.9, 0.86, 0.8), 0.12 + 0.88 * b.done)
 				continue
-			_put(rows["house_" + b.kind], at, Vector3.ZERO, s, b.turn)
+			_put(rows[house], at, Vector3.ZERO, hs, b.turn)
 			if b.kind == "totem" or b == t.buildings[0]:
 				var side := Vector3(-r * 0.86, 0, r * 0.3) * s
 				_put(rows.stone, at + side, Vector3.ZERO, 24.0 * s, 0.0)
@@ -239,10 +274,186 @@ func _put_places(eye: Vector3) -> void:
 				_put_path(rows.pebble, line.path, eye)
 	if ghost:
 		var tint := Color(1.05, 1.7, 0.85) if ghost.fits else Color(1.5, 0.5, 0.42)
-		_put(rows["house_" + ghost.kind], _ground(ghost.cell), Vector3(0, 3.0, 0), 1.0, 0.0, tint)
+		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), HUT if ghost.kind == "hut" else 1.0, 0.0, tint)
 		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius), 0.0, tint)
+	for city in cities:
+		for key: String in city:
+			rows[key].append_array(city[key])
 	for key: String in rows:
 		_fill(key, rows[key])
+
+
+# --- Cities --------------------------------------------------------------------------------
+
+func _house_key(kind: String, player: int) -> String:
+	return "hut_" + towns.habit(player) if kind == "hut" else "house_" + kind
+
+
+## Everything is built the way the age builds.
+func _dress() -> void:
+	_age = towns.age
+	_cities.clear()
+	for key: String in _many:
+		if key.begins_with("house_"):
+			_many[key].mesh = WGTownMeshes.building(key.trim_prefix("house_"), _age)
+		elif key.begins_with("hut_"):
+			_many[key].mesh = WGCityMeshes.house(key.trim_prefix("hut_"), _age, 1)
+		elif key.begins_with("city_"):
+			_many[key].mesh = _city_mesh(key)
+
+
+## Meshes of cities are only made once somebody lives in one. The key says what it is.
+func _city_mesh(key: String) -> ArrayMesh:
+	var words := key.split("_")
+	match words[1]:
+		"home": return WGCityMeshes.house(words[2], _age, int(words[3]))
+		"street": return WGCityMeshes.street()
+		"canal": return WGCityMeshes.canal()
+		"wall": return WGCityMeshes.wall(words[2], _age)
+		"corner": return WGCityMeshes.corner(words[2], _age)
+		"gate": return WGCityMeshes.gate(words[2], _age)
+		"field": return WGCityMeshes.field(int(words[2]))
+		"yard": return WGCityMeshes.yard(_age)
+		"bridge": return WGCityMeshes.bridge()
+	return WGCityMeshes.hedge()
+
+
+## The rows of everything in the city of a nation, by mesh. They only change when a house is added or
+## something else is built.
+func _city_rows(t: Dictionary) -> Dictionary:
+	var folk := towns.most_people(t.player)
+	var count := WGCity.houses(towns.city, folk, towns.age)
+	if count <= 0:
+		return {}
+	var wall := WGCity.wall_of(towns.city, folk, towns.age)
+	# Room is laid out for some more houses than there are, so the wall doesn't move all the time.
+	var most := mini(ceili(float(count) / WGCity.STEP) * WGCity.STEP, int(towns.city.most))
+	var fields := ceili(float(folk) / float(towns.city.field_folk)) + towns.age * 2
+	var stand := 0
+	for other in towns.towns:
+		for b: Dictionary in other.buildings:
+			stand = hash([stand, b.at, b.done >= 1.0])
+	var key := hash([stand, most, wall, fields / 3, towns.habit(t.player)])
+	if not _cities.has(t.player):
+		_cities[t.player] = {"key": 0, "plan": {}, "shown": float(count), "rows": {}, "drawn": 0, "at": clock}
+	var city: Dictionary = _cities[t.player]
+	if city.key != key:
+		var before: Dictionary = city.plan
+		city.key = key
+		city.plan = WGCity.plan(towns, t.player, most, wall, fields / 3 * 3)
+		if before.is_empty() or before.houses.size() != city.plan.houses.size() or before.reach != city.plan.reach or before.fields.size() != city.plan.fields.size():
+			spread.emit.call_deferred(t.buildings[0].at, city.plan.reach + 200.0)
+	# New houses go up one after the other.
+	if running:
+		city.shown = move_toward(city.shown, count, (clock - city.at) * 0.8)
+	city.at = clock
+	city.shown = minf(city.shown, count)
+	var drawn := hash([key, snappedf(city.shown, 0.1), terrain.height_scale])
+	if city.drawn != drawn:
+		city.drawn = drawn
+		city.rows = _draw_city(t, city.plan, city.shown)
+	return city.rows
+
+
+func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
+	var out := {}
+	var rows := func(key: String) -> PackedFloat32Array:
+		if not out.has(key):
+			out[key] = PackedFloat32Array()
+			if not _many.has(key):
+				_add(key, _city_mesh(key), _look)
+		return out[key]
+	var add := func(key: String, row: PackedFloat32Array) -> void:
+		rows.call(key)
+		out[key].append_array(row)
+	var m := world.cell_meters()
+	var home := "city_home_%s_" % plan.habit
+	for i in mini(ceili(shown), plan.houses.size()):
+		var h: Dictionary = plan.houses[i]
+		var up := clampf(shown - i, 0.0, 1.0)
+		var tone := 0.93 + 0.14 * WGHash.unit(t.player, 91, i)
+		add.call(home + str(h.kind), _row(_ground(h.at), 0.0, h.size, h.turn, Color(tone, tone, tone * lerpf(0.94, 1.04, WGHash.unit(t.player, 92, i))), 0.1 + 0.9 * up))
+	# Streets only as far as there are houses.
+	var far := 60.0
+	var middle: Vector2 = t.buildings[0].at
+	for i in mini(ceili(shown), plan.houses.size()):
+		far = maxf(far, plan.houses[i].at.distance_to(middle) * m + 14.0)
+	if shown >= plan.houses.size() - WGCity.STEP * 0.5:
+		far = INF
+	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#a9a493"), Color("#8f8b86")][clampi(_age, 0, 4)]
+	for s in plan.streets:
+		var key := "city_canal" if s.kind == "canal" else "city_street"
+		for i in s.line.size() - 1:
+			if s.line[i].distance_to(middle) * m <= far:
+				add.call(key, _stretch(s.line[i], s.line[i + 1], s.wide, 1.0, 0.7, Color.WHITE if s.kind == "canal" else paving))
+	if plan.habit == "roost":
+		for i in range(1, mini(floori(shown), plan.houses.size())):
+			var a: Dictionary = plan.houses[i]
+			for j in range(maxi(i - 9, 0), i):
+				var b: Dictionary = plan.houses[j]
+				var long: float = a.at.distance_to(b.at) * m
+				if long < 24.0 and (i + j) % 3 == 0:
+					add.call("city_bridge", _stretch(a.at, b.at, 1.0, 1.0, [11.0, 13.0, 16.0, 18.0, 21.0][clampi(_age, 0, 4)] * minf(a.size, b.size), Color.WHITE))
+	for y in plan.yards:
+		if y.at.distance_to(middle) * m <= far:
+			add.call("city_yard", _row(_ground(y.at), 0.0, 1.0, y.turn))
+	var wall := WGCity.wall_of(towns.city, towns.most_people(t.player), towns.age)
+	var last := Vector2.INF
+	for w in plan.wall:
+		add.call("city_wall_" + wall, _stretch(w[0], w[1], 1.0, 1.0, 0.0, Color.WHITE))
+		if w[2] and (last == Vector2.INF or last.distance_to(w[0]) * m > 21.0):
+			last = w[0]
+			add.call("city_corner_" + wall, _row(_ground(w[0]), 0.0, 1.0, (w[0] - middle).angle()))
+	for g in plan.gates:
+		add.call("city_gate_" + wall, _row(_ground(g.at), 0.0, 1.0, g.turn))
+	for f in plan.fields:
+		var kind: int = {"canal": 2, "burrow": 1}.get(plan.habit, 0) if f.kind < 2 else ([3, 0] if plan.habit == "herd" else [0, 3])[f.kind - 2]
+		var along: Vector2 = Vector2.from_angle(f.turn).orthogonal()
+		var deep := Vector2.from_angle(f.turn)
+		var across := int(f.wide / 10.0)
+		for y in 6:
+			for x in across:
+				var at: Vector2 = f.at + (along * (x - (across - 1) * 0.5) * 10.0 + deep * (y - 2.5) * 7.0) / m
+				var tone: float = 0.92 + 0.12 * ((f.kind + int(f.wide)) % 3)
+				add.call("city_field_%d" % kind, _tile(at, along, 10.0, 7.0, Color(tone, tone, tone)))
+		for i in across * 2 + 1:
+			for end: float in [-1.0, 1.0]:
+				var at: Vector2 = f.at + (along * (i * 5.0 - across * 5.0) + deep * end * 23.5) / m
+				if WGHash.unit(t.player, 95, i, int(at.x * 9.0)) < 0.8:
+					add.call("city_hedge", _row(_ground(at), 0.0, 3.2 + 1.8 * WGHash.unit(t.player, 96, i, int(at.y * 9.0)), i))
+	return out
+
+
+func _row(at: Vector3, lift: float, s: float, turn: float, tint := Color.WHITE, tall := 1.0) -> PackedFloat32Array:
+	return PackedFloat32Array([s, 0.0, 0.0, at.x, 0.0, s * tall, 0.0, lift, 0.0, 0.0, s, at.z, tint.r, tint.g, tint.b, 1.0, 1.0, 1.0, turn, 0.0])
+
+
+## Something one unit long that reaches from one place to another and follows the slope between them.
+func _stretch(from: Vector2, to: Vector2, wide: float, tall: float, lift: float, tint: Color) -> PackedFloat32Array:
+	var a := _drawn_ground(from)
+	var b := _drawn_ground(to)
+	var way := b - a
+	var middle := _drawn_ground((from + to) * 0.5)
+	var side := Vector2(way.z, -way.x).normalized() * wide
+	return PackedFloat32Array([side.x, 0.0, way.x, middle.x, 0.0, tall, way.y, lift + ((a.y + b.y) * 0.5 - middle.y) * 0.5, side.y, 0.0, way.z, middle.z,
+		tint.r, tint.g, tint.b, 1.0, 1.0, 1.0, 0.0, 0.0])
+
+
+## A piece of ground cover that lies on the slope. Along is the way its X axis points.
+func _tile(at: Vector2, along: Vector2, wide: float, deep: float, tint: Color) -> PackedFloat32Array:
+	var m := world.cell_meters()
+	var out := -along.orthogonal() if along.orthogonal().dot(Vector2.ONE) < 0.0 else along.orthogonal()
+	var middle := _drawn_ground(at)
+	var x := (_drawn_ground(at + along * wide * 0.5 / m).y - _drawn_ground(at - along * wide * 0.5 / m).y) / wide
+	var z := (_drawn_ground(at + out * deep * 0.5 / m).y - _drawn_ground(at - out * deep * 0.5 / m).y) / deep
+	return PackedFloat32Array([along.x, 0.0, out.x, middle.x, x, 1.0, z, 0.5, along.y, 0.0, out.y, middle.z, tint.r, tint.g, tint.b, 1.0, 1.0, 1.0, 0.0, 0.0])
+
+
+## The ground as it is drawn, which is smoother than the cells.
+func _drawn_ground(cell: Vector2) -> Vector3:
+	var at := terrain.to_world(cell, true)
+	at.y = terrain.relief.smooth_top_at(cell.x, cell.y, false) * terrain.height_scale
+	return at
 
 
 ## Borders and supply lines only change when a building is finished.

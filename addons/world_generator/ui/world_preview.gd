@@ -143,7 +143,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array, voyage: WGCamp
 	var editor: WGEditor
 	if made:
 		if voyage:
-			kept = [null, voyage.mark(made, WGTables.load_default()).to_dict(), {}, {}, {}, {}, {}, voyage.to_dict()]
+			kept = [null, voyage.mark(made, WGTables.load_default()).to_dict(), {}, kept[3], {}, {}, {}, voyage.to_dict()]
 		editor = WGEditor.new(made, kept[0])
 		editor.plays.assign(kept[1].get("plays", []))
 		made.deck = kept[1]
@@ -233,6 +233,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_towns = WGTowns.from_dict(editor.base.towns, w, tables)
 	editor.base.towns = {}
 	_space.towns.colors = PLAYER_COLORS
+	_towns.habit_ids = _creatures.habits(tables.habits)
 	_space.towns.world = w
 	_space.towns.towns = _towns
 	_clear_ground()
@@ -317,6 +318,7 @@ func _on_sail(fresh: bool) -> void:
 	var tables := WGTables.load_default()
 	var next: WGCampaign = null
 	var config: WGConfig
+	var crew := {}
 	if fresh:
 		config = WGConfig.from_dict(_campaign.first)
 		config.world_seed = randi() & 0x7FFFFFFF
@@ -327,6 +329,9 @@ func _on_sail(fresh: bool) -> void:
 		next.armies = _campaign.armies
 		next.towns = _campaign.towns
 		next.sail()
+		# The creatures of the nations come along, and with them the way they build. Those set loose stay behind.
+		crew = _creatures.to_dict()
+		crew.spawned = []
 		config = next.config()
 	_generator = WGGenerator.new(tables)
 	_generator.progress.connect(_on_progress, CONNECT_DEFERRED)
@@ -334,7 +339,7 @@ func _on_sail(fresh: bool) -> void:
 	_set_busy(true)
 	_sails = true
 	_thread = Thread.new()
-	_thread.start(_work.bind(config, _generator, [null, {}, {}, {}, {}, {}, {}, {}], next))
+	_thread.start(_work.bind(config, _generator, [null, {}, {}, crew, {}, {}, {}, {}], next))
 
 
 func _on_battle_closed() -> void:
@@ -358,6 +363,14 @@ func _on_town_grew(cell: Vector2) -> void:
 	var reach := 40.0 / world.cell_meters()
 	_space.scenery.clear_area(Rect2(cell - Vector2.ONE * reach, Vector2.ONE * reach * 2.0))
 	_space.towns.dirty = true
+	_space.wake()
+
+
+## A city reaches further out than before.
+func _on_city_grew(cell: Vector2, meters: float) -> void:
+	_clear_ground()
+	var reach := meters / world.cell_meters()
+	_space.scenery.clear_area(Rect2(cell - Vector2.ONE * reach, Vector2.ONE * reach * 2.0))
 	_space.wake()
 
 
@@ -1048,13 +1061,18 @@ func _build_ui() -> void:
 	_town_tools.look_at.connect(_look_at)
 	_town_tools.grew.connect(_on_town_grew)
 	_space.towns.built.connect(_space.wake)
+	_space.towns.spread.connect(_on_city_grew)
 	_hud = WGDeckHud.new()
 	add_child(_hud)
 	_creature_hud = WGCreatureHud.new()
 	add_child(_creature_hud)
 	_creature_tools.setup(_creature_hud, _space)
 	_creature_tools.look_at.connect(_look_at)
-	_creature_tools.changed.connect(func(): _space.herds.show_world(world); _space.wake())
+	_creature_tools.changed.connect(func():
+		_space.herds.show_world(world)
+		_towns.habit_ids = _creatures.habits(WGTables.load_default().habits)
+		_space.towns.dirty = true
+		_space.wake())
 	_space.herds.built.connect(_space.wake)
 	_space.visitors.built.connect(func(): _space.visitors.dirty = true; _space.wake())
 	_dragon_hud = WGDragonHud.new()

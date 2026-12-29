@@ -517,7 +517,7 @@ func _carry() -> void:
 		else:
 			_why = towns.refusal(player, _held_kind, cell)
 			_target = {"cell": cell}
-			view.towns.ghost = {"kind": _held_kind, "cell": cell, "fits": _why == ""}
+			view.towns.ghost = {"player": player, "kind": _held_kind, "cell": cell, "fits": _why == ""}
 		view.towns.dirty = true
 	elif cell != Vector2.INF:
 		view.towns.held = {"player": player, "id": _held_id, "cell": cell}
@@ -699,6 +699,13 @@ func _sheet(box: Rect2, color := PAPER) -> void:
 	draw_rect(Rect2(box.position.x, box.end.y - 3, box.size.x, 3), color.darkened(0.12))
 
 
+## What this nation calls itself, such as "Village", or "Tower Town" once there is a city to speak of.
+func _title() -> String:
+	var kind: Dictionary = towns.habits.get(towns.habit(player), {})
+	var grown := WGCity.houses(towns.city, towns.most_people(player), towns.age) >= WGCity.STEP
+	return str(kind.name) if grown and not kind.is_empty() else towns.rank(player)
+
+
 ## The goods at the hearth, on a paper nailed to the corner.
 func _draw_stock() -> void:
 	var t := towns.towns[player]
@@ -706,7 +713,7 @@ func _draw_stock() -> void:
 	_sheet(box)
 	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 4.0, INK)
 	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 2.5, Color("#cf9a3e"))
-	draw_string(WGDeckHud.title_font(), box.position + Vector2(12, 27), "%s, %s" % [towns.rank(player), str(campaign.age().name if campaign else towns.rules.get("age", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, INK)
+	draw_string(WGDeckHud.title_font(), box.position + Vector2(12, 27), "%s, %s" % [_title(), str(campaign.age().name if campaign else towns.rules.get("age", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, INK)
 	for i in 3:
 		var good := WGTowns.GOODS[i]
 		var at := box.position + Vector2(10 + i * 74, 36)

@@ -46,6 +46,12 @@ var lines := {}
 ## id, cell or player }. arm is "club" for a fighter. Nobody dies on the map: a beaten fighter limps home.
 var towns: Array[Dictionary] = []
 var clock := 0.0
+## How cities grow, the kinds of layout, and which one every nation has by the creature it made. See WGCity.
+var city := {}
+var habits := {}
+var habit_ids: PackedStringArray = []
+## The number of the age, from 0. Only the looks of the towns follow from it.
+var age := 0
 
 ## What was gathered from each place, by cell.
 var _taken := {}
@@ -64,6 +70,9 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 	if tables:
 		rules = tables.town
 		lines = tables.town_lines
+		city = tables.city
+		for h in tables.habits:
+			habits[h.id] = h
 		for b in tables.town_buildings:
 			kinds[b.id] = b
 	if world and exists():
@@ -204,6 +213,16 @@ func rank(player: int) -> String:
 		if people(player) >= int(r.folk):
 			out = r.name
 	return out
+
+
+## The layout a nation's city follows.
+func habit(player: int) -> String:
+	return habit_ids[player] if player < habit_ids.size() else "crowd"
+
+
+## The most goblins that ever lived in a town. A city doesn't shrink when some of them are lost.
+func most_people(player: int) -> int:
+	return maxi(int(towns[player].get("most", 0)), people(player))
 
 
 func idle(player: int) -> Array:
@@ -509,6 +528,7 @@ func _step(t: Dictionary) -> void:
 	if hungry and not t.hungry:
 		happened.emit(t.player, "hungry", t.folk[0].id)
 	t.hungry = hungry
+	t.most = most_people(t.player)
 	if people(t.player) < mini(beds(t.player), int(rules.most_folk)) and t.goods.food >= float(rules.birth_food):
 		t.grown += STEP * boon(t.player, "grow")
 		if t.grown >= float(rules.birth_seconds):
@@ -1039,6 +1059,8 @@ func _choose_spot(t: Dictionary, kind: String) -> Vector2:
 			for n: Vector2i in _nodes:
 				if cell.distance_to(Vector2(n)) * m < 170.0:
 					score += 90.0
+		else:
+			score += WGCity.likes(habit(t.player), _world, home, cell)
 		if score > most and _way_long(t.player, home, cell) < cell.distance_to(home) * 1.6 + 60.0 / m:
 			most = score
 			best = cell

@@ -1,0 +1,527 @@
+@tool
+class_name WGCity
+extends RefCounted
+## How a town grows into a city: where the houses, streets, walls and fields around its hearth go. It only
+## follows from what the town is already, so nothing here is saved, and the same town gives the same city
+## on every computer. Houses are looks. They make room for whatever a player builds, and nobody has to pay.
+##
+## The habits of a nation's creature decide the layout. All numbers and habits come from "city" and
+## "habits" in the roll tables. Measures are in metres from the hearth, places on the map in cells.
+
+const HABITS: PackedStringArray = ["crowd", "herd", "roost", "coil", "canal", "web", "burrow"]
+const WALLS: PackedStringArray = ["none", "fence", "palisade", "stone", "star"]
+## The wall is moved outwards every time so many houses were added.
+const STEP := 24
+## Houses are about this wide, and stand at least this far apart.
+const HOUSE := 8.5
+const APART := 15.0
+const SPIRAL := 54.0
+const SPOKES := 8
+
+
+## The habit that fits a creature. What its cards did to it counts for more than the body it started with. A
+## creature made from a wild animal has the animal's id as its body, and that animal's own body as under.
+static func habit_of(body: String, cards: Array, habits: Array, under := "") -> String:
+	for h: Dictionary in habits:
+		if h.get("cards", []).any(func(c): return cards.has(c)):
+			return h.id
+	for h: Dictionary in habits:
+		if h.get("bodies", []).has(body):
+			return h.id
+	return habit_of(under, [], habits) if under != "" else "crowd"
+
+
+## How many houses stand around the hearth, by the most goblins that ever lived there and the age.
+static func houses(rules: Dictionary, folk: int, age: int) -> int:
+	if rules.is_empty():
+		return 0
+	var each: Array = rules.houses
+	return clampi(roundi((folk - int(rules.from)) * float(each[clampi(age, 0, each.size() - 1)])), 0, int(rules.most))
+
+
+static func wall_of(rules: Dictionary, folk: int, age: int) -> String:
+	if rules.is_empty():
+		return "none"
+	var i := clampi(age, 0, rules.walls.size() - 1)
+	return rules.walls[i] if folk >= int(rules.wall_folk[clampi(age, 0, rules.wall_folk.size() - 1)]) else "none"
+
+
+# --- Layouts -------------------------------------------------------------------------------
+
+## Places for houses, the best first: { at (metres), turn, size, kind (0 to 2, or 3 for a grand one) }.
+static func slots(habit: String, salt: int, most: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var want := most * 3
+	match habit:
+		"herd":
+			# Farmsteads: five barns around a yard that opens towards the hearth.
+			for j in ceili(want / 5.0):
+				var yard := yard_at(j, salt)
+				var open := (-yard).angle()
+				for i in 5:
+					var way := Vector2.from_angle(open + PI + (i - 2) * 1.02)
+					out.append(_slot(yard + way * 25.0, -way, 1.12, i % 3 if i != 2 else (3 if j % 4 == 0 else 1)))
+		"roost":
+			# Flocks of towers. The tallest are the oldest and stand in the middle.
+			for j in ceili(want / 4.0):
+				var flock := Vector2.from_angle(j * 2.39996 + _roll(salt, 1) * TAU) * 24.0 * sqrt(j + 7.0)
+				for i in 4:
+					var way := Vector2.from_angle(TAU * i / 4.0 + j)
+					out.append(_slot(flock + way * 11.5, way, lerpf(1.35, 0.8, minf(flock.length() / 230.0, 1.0)) * (0.9 + 0.2 * _roll(salt, 2, j * 4 + i)), 3 if i == 0 and j % 5 == 0 else i % 3))
+		"coil":
+			var turn := 0.0
+			while out.size() < want:
+				var r := 58.0 + SPIRAL * turn / TAU
+				var way := Vector2.from_angle(turn + _roll(salt, 1) * TAU)
+				for side: float in [-1.0, 1.0]:
+					out.append(_slot(way * (r + side * 13.5), way * -side, 1.0, 3 if out.size() % 29 == 7 else out.size() / 2 % 3))
+				turn += 17.0 / r
+		"canal":
+			for k in 9:
+				var r := 62.0 + 58.0 * k
+				for side: float in [-1.0, 1.0]:
+					var n := int(TAU * (r + side * 15.0) / 17.0)
+					for i in n:
+						var a := TAU * i / n
+						if absf(sin(a * 2.0 + _roll(salt, 1) * TAU)) * r * 0.5 < 14.0:
+							continue
+						var way := Vector2.from_angle(a)
+						out.append(_slot(way * (r + side * 15.0), way * -side, 1.0, 3 if i % 23 == 4 else (i + k) % 3))
+		"web":
+			var wedge := TAU / SPOKES
+			for k in 11:
+				for row in 2:
+					var r := 54.0 + 44.0 * k + (12.0 if row == 0 else 31.0)
+					for s in SPOKES:
+						var out_way := Vector2.from_angle((s + 0.5) * wedge + _roll(salt, 1) * TAU)
+						var along := out_way.orthogonal()
+						var half := r * tan(wedge * 0.5) - 13.0
+						var n := maxi(int(half * 2.0 / 17.0), 0)
+						for i in n + 1:
+							var x := lerpf(-half, half, (i + 0.5) / (n + 1.0))
+							out.append(_slot(out_way * r + along * x, -out_way if row == 0 else out_way, 1.0, 3 if (i == n / 2 and s % 4 == 0 and row == 0) else (i + s) % 3))
+		"burrow":
+			for lane in lanes(salt, want * 9.0):
+				var gone := 0.0
+				for i in lane.size() - 1:
+					var way: Vector2 = (lane[i + 1] - lane[i]).normalized()
+					for side: float in [-1.0, 1.0]:
+						var off := way.orthogonal() * side
+						out.append(_slot(lane[i] + off * (13.0 + 3.0 * _roll(salt, 3, out.size())), -off, 0.85 + 0.4 * _roll(salt, 4, out.size()), 3 if out.size() % 27 == 5 else out.size() % 3))
+					gone += 17.0
+		_:
+			# Rings around the square, bent like anything that was never planned.
+			for k in 22:
+				var base := 57.0 + (k / 2) * 45.0 + (k % 2) * 17.0
+				var n := int(TAU * base / 17.0)
+				for i in n:
+					var a := TAU * (i + 0.5 * (k % 2)) / n
+					var r := base * _bend(salt, a)
+					var near := INF
+					for s in 7:
+						near = minf(near, absf(angle_difference(a, _lane_angle(salt, s, r))) * r)
+					if near < 12.0:
+						continue
+					var way := Vector2.from_angle(a)
+					out.append(_slot(way * r, -way if k % 2 == 0 else way, 0.92 + 0.16 * _roll(salt, 2, k * 200 + i), 3 if (i + k * 5) % 31 == 9 else int(_roll(salt, 3, k * 200 + i) * 3.0)))
+	if habit != "herd":
+		for s in out:
+			s.far = s.at.length() + 9.0 * _roll(salt, 5, int(s.at.x * 3.0), int(s.at.y * 3.0))
+		out.sort_custom(func(a, b): return a.far < b.far)
+	return out
+
+
+static func _slot(at: Vector2, door: Vector2, size: float, kind: int) -> Dictionary:
+	return {"at": at, "turn": atan2(-door.x, door.y), "size": size, "kind": kind, "far": at.length()}
+
+
+## The middle of a farmstead's yard.
+static func yard_at(j: int, salt: int) -> Vector2:
+	return Vector2.from_angle(j * 2.39996 + _roll(salt, 1) * TAU) * 43.0 * sqrt(j + 4.6)
+
+
+static func _bend(salt: int, a: float) -> float:
+	return 1.0 + 0.07 * sin(a * 2.0 + _roll(salt, 6) * TAU) + 0.045 * sin(a * 3.0 + _roll(salt, 7) * TAU)
+
+
+static func _lane_angle(salt: int, s: int, r: float) -> float:
+	return TAU * (s + 0.35 * _roll(salt, 8, s)) / 7.0 + 0.22 * sin(r / 75.0 + s * 1.7)
+
+
+## The crooked, forking lanes of a burrow, the first ones first.
+static func lanes(salt: int, long: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var open: Array = []
+	for i in 5:
+		var a := TAU * (i + 0.5 * _roll(salt, 9, i)) / 5.0
+		open.append([Vector2.from_angle(a) * 40.0, a, 0])
+	var made := 0.0
+	while not open.is_empty() and made < long:
+		var from: Array = open.pop_front()
+		var line := PackedVector2Array([from[0]])
+		var a: float = from[1]
+		for i in 7:
+			a += (_roll(salt, 10, out.size(), i) - 0.5) * 0.85
+			# They lean away from the hearth, more or less.
+			a = lerp_angle(a, line[-1].angle(), 0.16)
+			line.append(line[-1] + Vector2.from_angle(a) * 17.0)
+			made += 17.0
+			if i == 3 or i == 6:
+				var side := 1.0 if _roll(salt, 11, out.size(), i) < 0.5 else -1.0
+				if from[2] < 7:
+					open.append([line[-1], a + side * 1.15, from[2] + 1])
+		if from[2] < 7:
+			open.append([line[-1], a, from[2] + 1])
+		out.append(line)
+	return out
+
+
+## The streets of a city that reaches out so far: { line (metres), wide, kind ("street" or "canal"), gate }.
+## Streets with gate leave the city.
+static func streets(habit: String, salt: int, reach: float, yards := 0) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var spin := _roll(salt, 1) * TAU
+	match habit:
+		"herd":
+			for i in 4:
+				out.append(_ray(spin + TAU * i / 4.0, 32.0, reach + 46.0, 11.0, true))
+			for j in yards:
+				var at := yard_at(j, salt)
+				# To the yard before it that lies closest, or to the hearth.
+				var to := at.normalized() * 34.0
+				for k in j:
+					var other := yard_at(k, salt)
+					if other.length() < at.length() and at.distance_to(other) < at.distance_to(to):
+						to = other
+				out.append({"line": _split(at, to), "wide": 8.0, "kind": "street", "gate": false})
+		"roost":
+			for i in 5:
+				var line := PackedVector2Array()
+				var r := 32.0
+				while r < reach + 46.0:
+					line.append(Vector2.from_angle(spin + TAU * i / 5.0 + r / 210.0) * r)
+					r += 12.0
+				out.append({"line": line, "wide": 5.0, "kind": "street", "gate": true})
+		"coil":
+			var line := PackedVector2Array([Vector2.from_angle(spin) * 32.0, Vector2.from_angle(spin) * 45.0])
+			var turn := 0.0
+			while 58.0 + SPIRAL * turn / TAU < reach - 8.0:
+				var r := 58.0 + SPIRAL * turn / TAU
+				line.append(Vector2.from_angle(spin + turn) * r)
+				turn += 12.0 / r
+			for i in 5:
+				line.append(line[-1] + line[-1].normalized() * 13.0)
+			out.append({"line": line, "wide": 9.0, "kind": "street", "gate": true})
+		"canal":
+			var k := 0
+			while 62.0 + 58.0 * k < reach:
+				out.append({"line": _ring(62.0 + 58.0 * k, func(_a): return 1.0), "wide": 13.0, "kind": "canal", "gate": false})
+				k += 1
+			for i in 4:
+				out.append(_ray((PI * i - spin) * 0.5, 34.0, reach + 60.0, 13.0, true, "canal"))
+		"web":
+			for i in SPOKES:
+				out.append(_ray(spin + TAU * i / SPOKES, 32.0, reach + (46.0 if i % 2 == 0 else -4.0), 6.5, i % 2 == 0))
+			var k := 0
+			while 54.0 + 44.0 * k < reach - 14.0:
+				for i in SPOKES:
+					var r := (54.0 + 44.0 * k) / cos(PI / SPOKES)
+					out.append({"line": _split(Vector2.from_angle(spin + TAU * i / SPOKES) * r, Vector2.from_angle(spin + TAU * (i + 1) / SPOKES) * r), "wide": 5.0, "kind": "street", "gate": false})
+				k += 1
+		"burrow":
+			for lane in lanes(salt, 9000.0):
+				if lane[0].length() < reach - 10.0:
+					var line := PackedVector2Array()
+					for p in lane:
+						if p.length() < reach:
+							line.append(p)
+					if line.size() > 1:
+						out.append({"line": line, "wide": 5.5, "kind": "street", "gate": false})
+			for i in 3:
+				var root: Vector2 = lanes(salt, 1.0)[0][0].rotated(TAU * i / 3.0)
+				out.append(_ray(root.angle(), 32.0, reach + 46.0, 6.0, true))
+		_:
+			for s in 7:
+				var line := PackedVector2Array()
+				var r := 32.0
+				var end := reach + (46.0 if s % 2 == 0 else -14.0)
+				while r < end:
+					line.append(Vector2.from_angle(_lane_angle(salt, s, r)) * r)
+					r += 12.0
+				out.append({"line": line, "wide": 7.0, "kind": "street", "gate": s % 2 == 0})
+			var k := 0
+			while 57.0 + 45.0 * k - 14.0 < reach - 16.0:
+				out.append({"line": _ring(57.0 + 45.0 * k - 14.0, func(a): return _bend(salt, a)), "wide": 6.0, "kind": "street", "gate": false})
+				k += 1
+	return out
+
+
+static func _ray(a: float, from: float, to: float, wide: float, gate: bool, kind := "street") -> Dictionary:
+	return {"line": _split(Vector2.from_angle(a) * from, Vector2.from_angle(a) * maxf(to, from + 1.0)), "wide": wide, "kind": kind, "gate": gate}
+
+
+static func _split(from: Vector2, to: Vector2, long := 12.0) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := maxi(ceili(from.distance_to(to) / long), 1)
+	for i in n + 1:
+		out.append(from.lerp(to, float(i) / n))
+	return out
+
+
+static func _ring(r: float, bend: Callable) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := maxi(int(TAU * r / 12.0), 8)
+	for i in n + 1:
+		var a := TAU * (i % n) / n
+		out.append(Vector2.from_angle(a) * r * bend.call(a))
+	return out
+
+
+## The line of the wall around some houses, as a closed ring of corners. With bastions, it pushes out sharp
+## points between which nobody can hide, like the walls of Ghent and Nicosia.
+static func outline(habit: String, salt: int, houses_at: PackedVector2Array, bastions: bool) -> PackedVector2Array:
+	var corners: int = {"web": SPOKES, "herd": 16, "roost": 10, "burrow": 18}.get(habit, 20)
+	var spin := _roll(salt, 1) * TAU
+	var least := 66.0
+	var far := PackedFloat32Array()
+	far.resize(corners)
+	far.fill(least)
+	var most := least
+	for at in houses_at:
+		most = maxf(most, at.length())
+	for at in houses_at:
+		for i in corners:
+			var off := absf(angle_difference(at.angle(), spin + TAU * i / corners))
+			var span := TAU / corners
+			if off < span * 1.25:
+				# A flat side cuts the corner, so it has to stand further out.
+				far[i] = maxf(far[i], (at.length() + 19.0) / cos(span * 0.5))
+	# No deep dents.
+	for turn in 2:
+		var smooth := far.duplicate()
+		for i in corners:
+			smooth[i] = maxf(far[i], (far[posmod(i - 1, corners)] + far[(i + 1) % corners]) * 0.5 - 6.0)
+		far = smooth
+	var line := PackedVector2Array()
+	for i in corners:
+		line.append(Vector2.from_angle(spin + TAU * i / corners) * far[i])
+	if not bastions:
+		return line
+	var out := PackedVector2Array()
+	var every := 1 if corners <= 10 else 2
+	for i in corners:
+		var at := line[i]
+		if i % every:
+			out.append(at)
+			continue
+		var before := (line[posmod(i - 1, corners)] - at).normalized()
+		var after := (line[(i + 1) % corners] - at).normalized()
+		var way := at.normalized()
+		out.append(at + before * 22.0)
+		out.append(at + before * 19.0 + way * 17.0)
+		out.append(at + way * 38.0)
+		out.append(at + after * 19.0 + way * 17.0)
+		out.append(at + after * 22.0)
+	return out
+
+
+## What a nation that builds by itself thinks of a place, in metres it would walk further for it.
+static func likes(habit: String, world: WGWorld, home: Vector2, cell: Vector2) -> float:
+	var off := (cell - home) * world.cell_meters()
+	var here := Vector2i(cell.floor())
+	match habit:
+		"herd":
+			return minf(off.length(), 170.0) * 1.7
+		"roost":
+			var i := world.index(here.clampi(0, world.size - 1))
+			var j := world.index(Vector2i(home.floor()).clampi(0, world.size - 1))
+			return clampf((world.height[i] - world.height[j]) * 3.0, -90.0, 90.0)
+		"coil":
+			var on := fposmod(off.length() - 58.0 - SPIRAL * off.angle() / TAU, SPIRAL)
+			return -minf(on, SPIRAL - on) * 2.0
+		"web":
+			return 45.0 * cos(off.angle() * SPOKES)
+		"canal", "burrow":
+			for y in range(-3, 4):
+				for x in range(-3, 4):
+					var c := here + Vector2i(x, y)
+					if c.x < 0 or c.y < 0 or c.x >= world.size or c.y >= world.size:
+						continue
+					var k := world.index(c)
+					if (world.water[k] != WGWorld.Water.NONE) if habit == "canal" else (world.cliff[k] != 0):
+						return 80.0
+	return 0.0
+
+
+# --- On the map ----------------------------------------------------------------------------
+
+## The city of a nation as it can stand on the ground, for so many houses at most: { houses, streets, wall,
+## gates, fields }. Houses are { at (cell), turn, size, kind }, in the order in which they are put up.
+## A street is { line (cells), wide, kind }, wall is a list of [from, to, corner], a gate is { at, turn, wide }, and a
+## field is { at, turn, kind, wide, deep }.
+static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: int) -> Dictionary:
+	var t := towns.towns[player]
+	var habit := towns.habit(player)
+	var world := towns._world
+	var m := world.cell_meters()
+	var home: Vector2 = t.buildings[0].at
+	var salt := WGHash.combine(player, 9301, world.final_seed)
+	var ways: Array[PackedVector2Array] = []
+	for line in towns.supply_lines(player):
+		ways.append(line.path)
+	var out := {"habit": habit, "houses": [], "streets": [], "wall": [], "gates": [], "fields": [], "yards": [], "reach": 0.0}
+	if count <= 0:
+		return out
+	# Houses.
+	var taken := {}
+	var at_all := PackedVector2Array()
+	for s in slots(habit, salt, count):
+		if out.houses.size() >= count:
+			break
+		var key := Vector2i((s.at / APART).floor())
+		var near := false
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				for p: Vector2 in taken.get(key + Vector2i(x, y), []):
+					near = near or p.distance_to(s.at) < APART
+		if near:
+			continue
+		var cell: Vector2 = home + s.at / m
+		if not _free(towns, t, ways, cell, HOUSE * s.size, true):
+			continue
+		if not taken.has(key):
+			taken[key] = []
+		taken[key].append(s.at)
+		at_all.append(s.at)
+		out.houses.append({"at": cell, "turn": s.turn, "size": s.size, "kind": s.kind})
+		out.reach = maxf(out.reach, s.at.length())
+	var reach: float = out.reach + 20.0
+	# Streets, in stretches that stand on good ground.
+	var yards := 0
+	if habit == "herd":
+		while yard_at(yards, salt).length() < out.reach:
+			var at := yard_at(yards, salt)
+			if _free(towns, t, ways, home + at / m, 15.0, false):
+				out.yards.append({"at": home + at / m, "turn": atan2(at.x, -at.y)})
+			yards += 1
+	var plans := streets(habit, salt, reach, yards)
+	for s in plans:
+		var line := PackedVector2Array()
+		for p: Vector2 in s.line:
+			var cell := home + p / m
+			if towns._stands(t.home, cell) and not _in_building(towns, cell, 1.0):
+				line.append(cell)
+				continue
+			if line.size() > 1:
+				out.streets.append({"line": line, "wide": s.wide, "kind": s.kind})
+			line = PackedVector2Array()
+		if line.size() > 1:
+			out.streets.append({"line": line, "wide": s.wide, "kind": s.kind})
+	# The wall, with gates where streets and supply lines pass.
+	if wall != "none":
+		var corners := outline(habit, salt, at_all, wall == "star")
+		var roads: Array = plans.filter(func(s): return s.gate).map(func(s): return [s.line, s.wide])
+		for w in ways:
+			var line := PackedVector2Array()
+			for p in w:
+				line.append((p - home) * m)
+			roads.append([line, 7.0])
+		for i in corners.size():
+			var a := corners[i]
+			var b := corners[(i + 1) % corners.size()]
+			var cuts: Array = [[0.0, 0.0], [1.0, 0.0]]
+			for r in roads:
+				for k in r[0].size() - 1:
+					var hit: Variant = Geometry2D.segment_intersects_segment(a, b, r[0][k], r[0][k + 1])
+					if hit == null:
+						continue
+					var half: float = r[1] * 0.5 + 3.5
+					var along := (b - a).normalized()
+					cuts.append([a.distance_to(hit) / a.distance_to(b), half / a.distance_to(b)])
+					if out.gates.all(func(g): return g.off.distance_to(hit) > 24.0) and towns._stands(t.home, home + hit / m):
+						out.gates.append({"at": home + hit / m, "off": hit, "turn": atan2(along.y, along.x), "wide": half * 2.0})
+			cuts.sort_custom(func(x, y): return x[0] < y[0])
+			for k in cuts.size() - 1:
+				var from: float = cuts[k][0] + cuts[k][1]
+				var to: float = cuts[k + 1][0] - cuts[k + 1][1]
+				if to - from < 0.02:
+					continue
+				var line := _split(a.lerp(b, from), a.lerp(b, to), 11.0)
+				for j in line.size() - 1:
+					var middle := home + (line[j] + line[j + 1]) * 0.5 / m
+					if towns._stands(t.home, home + line[j] / m) and towns._stands(t.home, home + line[j + 1] / m) and not _in_building(towns, middle, 4.0) and not _on_node(towns, middle, 9.0):
+						out.wall.append([home + line[j] / m, home + line[j + 1] / m, j == 0 and k == 0])
+						out.reach = maxf(out.reach, line[j].length())
+	# Fields outside, along the roads that lead away.
+	var ring := 0
+	while out.fields.size() < fields and ring < 3:
+		var r: float = maxf(out.reach, 80.0) + 52.0 + ring * 58.0
+		var n := int(TAU * r / 66.0)
+		for i in n:
+			if out.fields.size() >= fields:
+				break
+			var a := TAU * (i * 5 % n if n % 5 else i) / n + _roll(salt, 12, ring) + 0.1 * _roll(salt, 13, i, ring)
+			var way := Vector2.from_angle(a)
+			var at := way * (r + 8.0 * _roll(salt, 14, i, ring))
+			var wide := 42.0 + 12.0 * _roll(salt, 15, i, ring)
+			var side := way.orthogonal()
+			var fits := true
+			for x: float in [-0.5, 0.0, 0.5]:
+				for y: float in [-0.5, 0.0, 0.5]:
+					fits = fits and _free(towns, t, ways, home + (at + side * x * wide + way * y * 42.0) / m, 6.0, false)
+			for s in plans:
+				if s.gate:
+					for p: Vector2 in s.line:
+						fits = fits and p.distance_to(at) > 34.0
+			if fits:
+				out.fields.append({"at": home + at / m, "turn": a, "kind": int(_roll(salt, 16, i, ring) * 4.0), "wide": wide, "deep": 42.0})
+		ring += 1
+	return out
+
+
+## True if a house could stand here without being in anybody's way.
+static func _free(towns: WGTowns, t: Dictionary, ways: Array[PackedVector2Array], cell: Vector2, r: float, own: bool) -> bool:
+	var m := towns._world.cell_meters()
+	if not towns._stands(t.home, cell):
+		return false
+	for i in 4:
+		if not towns._stands(t.home, cell + Vector2.from_angle(i * PI * 0.5) * r * 0.8 / m):
+			return false
+	var owner := towns.owner_at(cell)
+	if owner != t.player and (own or owner >= 0):
+		return false
+	if _in_building(towns, cell, r + 3.0) or _on_node(towns, cell, r + 9.0):
+		return false
+	for p in towns._blocked:
+		if cell.distance_to(Vector2(p.x, p.y)) * m < p.z + r:
+			return false
+	for w in ways:
+		for i in w.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(cell, w[i], w[i + 1]).distance_to(cell) * m < r + 5.0:
+				return false
+	return true
+
+
+static func _in_building(towns: WGTowns, cell: Vector2, room: float) -> bool:
+	var m := towns._world.cell_meters()
+	for other in towns.towns:
+		for b: Dictionary in other.buildings:
+			if cell.distance_to(b.at) * m < float(towns.kinds[b.kind].radius) + room:
+				return true
+	return false
+
+
+static func _on_node(towns: WGTowns, cell: Vector2, room: float) -> bool:
+	var m := towns._world.cell_meters()
+	var reach := ceili(room / m)
+	var here := Vector2i(cell.floor())
+	for y in range(-reach, reach + 1):
+		for x in range(-reach, reach + 1):
+			var c := here + Vector2i(x, y)
+			if towns._nodes.has(c) and cell.distance_to(Vector2(c) + Vector2(0.5, 0.5)) * m < room and towns.node(c).left > 0:
+				return true
+	return false
+
+
+static func _roll(salt: int, a: int, b := 0, c := 0) -> float:
+	return WGHash.unit(salt, a, b, c)
