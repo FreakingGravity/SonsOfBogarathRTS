@@ -3866,6 +3866,57 @@ func guild_screen() -> void:
 	ok(panel.visible and panel.asked.is_empty(), "Escape goes one step back")
 	panel._input(escape)
 	ok(not panel.visible, "and then out")
+	# Goblins dropped on the book.
+	root.size = Vector2i(1280, 860)
+	t.towns[0].war.armies.clear()
+	t.towns[0].war.bench.clear()
+	var send := func(at: Vector2, down := -1) -> void:
+		var e: InputEventMouse = InputEventMouseMotion.new()
+		if down >= 0:
+			e = InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down == 1
+		e.position = at
+		o.gui_input.emit(e)
+		await process_frame
+	var line := func() -> Vector2: return hud.book.spots.filter(func(x): return x.what.has("raise"))[0].box.get_center()
+	var take := func(id: int) -> void:
+		ui._space.look_at_cell(t.villager(0, id).at, 60.0, true)
+		for i in 20:
+			await process_frame
+		var at := hud._on_screen(ui._space.terrain.to_world(t.villager(0, id).at, true))
+		await send.call(at)
+		await send.call(at, 1)
+	hud.book.page = 0
+	await take.call(t.towns[0].folk[1].id)
+	var id := hud._held_id
+	var called: String = t.villager(0, id).who.name
+	await send.call(line.call())
+	ok(id >= 0 and hud._target.has("raise") and hud._why == "" and hud._order_text(hud._target) == "Command a new army", "a goblin can be held over the line for a new army")
+	await send.call(line.call(), 0)
+	ok(a.armies(0).size() == 1 and a.armies(0)[0].chief.name == called and a.slots_used(a.armies(0)[0]) == 0 and hud._held_id < 0 and not panel.visible, "and dropped there it commands one, with all slots free")
+	await take.call(t.towns[0].folk[2].id)
+	id = hud._held_id
+	await send.call(hud.book.spots.filter(func(x): return x.what.has("army"))[0].box.get_center())
+	ok(called in hud._why, "an army has only one commander")
+	await send.call(hud.book.spots.filter(func(x): return x.what.has("unit"))[0].box.get_center())
+	await send.call(hud.book.spots.filter(func(x): return x.what.has("unit"))[0].box.get_center(), 0)
+	ok(not t.villager(0, id).is_empty() and hud._held_id < 0 and a.armies(0).size() == 1, "anywhere else in the book nothing happens")
+	await send.call(hud.book.spots.filter(func(x): return x.what.has("unit"))[0].box.get_center(), 1)
+	await send.call(line.call())
+	ok(hud._held.has("unit") and "commander" in hud._why, "a unit card can't start an army")
+	await send.call(line.call(), 0)
+	ok(a.armies(0).size() == 1 and a.armies(0)[0].cards.is_empty(), "and doesn't")
+	await send.call(line.call())
+	await send.call(line.call(), 1)
+	await send.call(line.call(), 0)
+	ok(panel.visible, "a click on the line opens the Guild Hall")
+	panel.close()
+	a._add_army(t.towns[0], t.person(t.towns[0], 9001))
+	a._add_army(t.towns[0], t.person(t.towns[0], 9002))
+	await process_frame
+	await process_frame
+	ok(not hud.book.spots.any(func(x): return x.what.has("raise")), "with all armies there the line is gone")
 	root.size = small
 	ui.queue_free()
 

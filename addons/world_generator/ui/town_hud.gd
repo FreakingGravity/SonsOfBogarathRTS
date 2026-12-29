@@ -695,7 +695,7 @@ func _grab_army(what: Dictionary) -> void:
 		else:
 			tell("That army is not at home.")
 	elif armies.fit(a).is_empty():
-		tell("This army has nobody in it. Drop unit cards on its slots." if a.cards.is_empty() else "They are still in training.")
+		tell("This army has no gangs yet. Drop unit cards on its slots." if a.cards.is_empty() else "They are still in training.")
 	elif a.busy >= 0 or a.runs:
 		tell("%s: %s." % [_army_name(a.id), WGWarBook.state(armies, player, a).to_lower()])
 	else:

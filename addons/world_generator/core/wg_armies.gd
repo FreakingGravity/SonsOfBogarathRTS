@@ -377,7 +377,7 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 	if target.get("home", false):
 		return ""
 	if fit(a).is_empty():
-		return "This army has nobody in it."
+		return "This army has no gangs."
 	if guild.exists() and a.chief.is_empty():
 		return "Nobody leads this army."
 	if strength(a) < 0.2:

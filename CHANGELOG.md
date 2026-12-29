@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Commanders make armies.** A nation starts without armies. Every commander you pick makes one, in the Guild Hall or by
+  dropping a goblin on the new line in the book, and takes none of its slots. There is room for three armies, and for
+  one more with Spare Hat. An army with neither a commander nor gangs is gone. In older saves, empty armies
+  are gone too.
 - **Name your creature.** After the cards, write a name on the tag that hangs on the pot, or leave it empty, and ring
   the bell to confirm. The game takes a picture of the creature and adds it to **Creatures you made**, a new chapter
   at the back of the handbook. The collection is kept between games.

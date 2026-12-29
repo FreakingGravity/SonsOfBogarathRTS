@@ -53,7 +53,7 @@ static func state(armies_of: WGArmies, who: int, a: Dictionary) -> String:
 	if a.runs:
 		return "Running home"
 	if a.cards.is_empty():
-		return "Nobody in it"
+		return "No gangs"
 	if not a.path.is_empty():
 		return {"home": "On the way home", "stand": "On the march", "hold": "Off to a crystal", "storm": "Off to nation %d" % (a.job.get("player", 0) + 1),
 			"rob": "Off to rob nation %d" % (a.job.get("player", 0) + 1), "hunt": "Hunting nation %d" % (a.job.get("player", 0) + 1), "catch": "After a spy"}[a.job.do]
@@ -163,7 +163,7 @@ func _paint_raise(hud: WGTownHud, row: Rect2, k: float, over: Dictionary, held: 
 	WGStone.plate(hud, row, lit, not ready)
 	if held.has("goblin") and ready:
 		hud.draw_rect(row.grow(1.0), Color(WGStone.AMBER, 0.4 if lit else 0.16))
-	hud._line(row.position + Vector2(8.0, 20.0) * k, "+ New army: pick a commander" if ready else "A new army takes a Guild Hall", int(17 * k), WGStone.TEXT if ready else WGStone.OFF)
+	hud._line(row.position + Vector2(8.0, 20.0) * k, "New army: pick a commander" if ready else "New army: needs a Guild Hall", int(16 * k), WGStone.TEXT if ready else WGStone.OFF)
 	hud._line(row.position + Vector2(0, 20.0 * k), "%d of %d" % [armies.armies(player).size(), armies.most_armies(player)], int(16 * k), WGStone.MUTED, row.size.x - 8.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
 	spots.append({"box": row, "what": {"raise": true}})
 
