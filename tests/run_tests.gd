@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, menu, handbook. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, menu, handbook, nation. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "lobby", "menu", "handbook"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "lobby", "menu", "handbook", "nation"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -3775,6 +3775,134 @@ func handbook() -> void:
 	key.call(KEY_H)
 	ok(game._kind == "", "H can be written into a field")
 	game.queue_free()
+	auto_accept_quit = true
+	root.size = small
+	await process_frame
+
+
+func nation() -> void:
+	var t := WGTables.load_default()
+	var usual: Array[Color] = preload("res://addons/world_generator/ui/world_preview.gd").PLAYER_COLORS
+	var n := WGNation.new()
+	ok(n.colors(usual) == usual and not n.has_flag(), "nothing changes until the player wants it")
+	ok(n.lines(t, "town").lift == t.town_lines.lift and n.lines(t, "battle").win == t.battle_lines.win, "nor what they say")
+	# Every moment is said somewhere, and nothing is said that cannot be changed.
+	for place in [["town", t.town_lines], ["battle", t.battle_lines]]:
+		for moment: String in place[1]:
+			ok(WGNation.is_moment(place[0] + "/" + moment), "%s/%s can be changed" % [place[0], moment])
+	ok(WGNation.voices(t).size() >= 5, "there are ways of speaking to choose from")
+	for v in t.voices:
+		n.voice = v.id
+		for m in WGNation.MOMENTS:
+			var some := n.pool(t, m[0], m[1])
+			ok(some == v[m[0]].get(m[1]) and some == WGNation.tidy(some) and not some.is_empty(), "%s has words for %s" % [v.name, m[1]])
+	# Colors.
+	for dye in WGNation.DYES:
+		n.color = dye
+		var all := n.colors(usual)
+		ok(all[0] == dye and range(1, 12).all(func(i): return not WGNation._alike(all[i], dye)), "nobody else looks like %s" % dye.to_html())
+	n.color = usual[1]
+	ok(n.colors(usual)[1] == usual[0] and n.colors(usual).slice(2) == usual.slice(2), "who had the color takes the one that is free")
+	ok(usual[0] == Color("#e0483b"), "the usual colors stay")
+	# Flags.
+	var seen := {}
+	for p in WGNation.PATTERNS:
+		n.pattern = p[0]
+		seen[n.image().get_data()] = true
+	ok(seen.size() == WGNation.PATTERNS.size(), "every pattern looks different")
+	for s: String in WGNation.SIGNS:
+		var rows: Array = WGNation.SIGNS[s][1]
+		ok(rows.all(func(r): return r.length() == rows[0].length() and r.length() <= WGNation.SIZE.x) and rows.size() <= WGNation.SIZE.y, "the sign %s fits" % s)
+		n.sign_id = s
+		seen[n.image().get_data()] = true
+	ok(seen.size() == WGNation.PATTERNS.size() + WGNation.SIGNS.size() - 1, "and every sign")
+	ok(WGBattleMeshes.flag_cloth(n.image()).get_surface_count() == 1, "a flag becomes cloth")
+	# Own lines and the file.
+	n.voice = "court"
+	n.write(t, "town", "lift", "  Whee!  \n\n" + "x".repeat(300))
+	ok(n.lines(t, "town").lift == ["Whee!", "x".repeat(WGNation.LONGEST)], "own lines are tidied and take the place of the pool")
+	ok(n.lines(t, "town").rest == t.voices[0].town.rest, "the others stay with the pool")
+	var path := "user://test_nation.json"
+	ok(n.save(path) == OK and WGNation.load_file(path).to_dict() == n.to_dict(), "a nation is kept in its file")
+	n.write(t, "town", "lift", "")
+	ok(n.own.is_empty() and n.lines(t, "town").lift == t.voices[0].town.lift, "an empty field goes back to the pool")
+	for bad in ["", "[1]", "{\"color\": 5, \"pattern\": \"zigzag\", \"sign\": [], \"voice\": 3, \"own\": {\"town/lift\": \"no list\", \"x\": [1]}}"]:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string(bad)
+		f.close()
+		var back := WGNation.load_file(path)
+		ok(back.color == WGNation.DYES[0] and back.pattern == "plain" and back.own.is_empty() and back.lines(t, "town").lift == t.town_lines.lift, "a broken file does no harm")
+	DirAccess.remove_absolute(path)
+	await _nation_screen(t, path)
+
+
+func _nation_screen(t: WGTables, path: String) -> void:
+	var small := root.size
+	root.size = Vector2i(1280, 800)
+	var game := WGGameShell.new()
+	# Never touches what somebody is playing with.
+	game.save_file = "user://test_nation_campaign.bgw"
+	game.nation_file = path
+	root.add_child(game)
+	await process_frame
+	var press := func(text: String) -> void:
+		game._sheet.find_children("*", "Button", true, false).filter(func(b): return b.text == text)[0].pressed.emit()
+	var choose := func(what: String, value: Variant) -> void:
+		game._sheet.find_children("*", "Button", true, false).filter(func(b): return b.get_meta("choice", []) == [what, value])[0].pressed.emit()
+		await process_frame
+	var key := func(code: Key) -> void:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.pressed = true
+		root.push_input(e)
+	game._show_new_game({"world_seed": 77})
+	press.call("Flag, color and words")
+	ok(game._kind == "nation", "New Game leads to the nation")
+	for shape in [Vector2(800, 450), Vector2(1280, 800), Vector2(3440, 1440)]:
+		game._sheet.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		game._sheet.size = shape
+		await process_frame
+		await process_frame
+		ok(Rect2(Vector2.ZERO, shape).encloses(game._sheet._slab.get_rect()), "it fits on a screen of %s" % shape)
+	await choose.call("color", WGNation.DYES[1])
+	await choose.call("pattern", "cross")
+	await choose.call("sign_id", "hen")
+	key.call(KEY_ESCAPE)
+	ok(game._kind == "new" and FileAccess.file_exists(path), "Esc keeps the nation and goes back")
+	ok(game._sheet.find_children("*", "SpinBox", true, false)[0].value == 77, "to the same island")
+	game.start_game({"world_seed": 5, "size": 512, "player_count": 4, "sea_player_count": 1})
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	var tab: Control = game.tool
+	var towns3d: WGTowns3D = tab._space.towns
+	ok(towns3d.colors[0] == WGNation.DYES[1] and towns3d.colors[1] == WGNation.DYES[0], "the game wears the color")
+	ok(towns3d.flags.has(0) and towns3d._many.flag.mesh != null and tab._voyage_hud.flags.has(0), "and the flag")
+	key.call(KEY_ESCAPE)
+	press.call("Your nation")
+	game._sheet.turn_to(1)
+	await choose.call("voice", "cooks")
+	ok(tab._towns.lines.lift == t.voices[1].town.lift and tab._battle_hud.lines.win == t.voices[1].battle.win, "a way of speaking is heard at once")
+	game._sheet._field.grab_focus()
+	game._sheet._field.text = "My own words."
+	game._sheet._field.text_changed.emit()
+	key.call(KEY_H)
+	ok(game._kind == "nation", "H is a letter while writing")
+	tab._town_hud.say(0, "lift")
+	ok(tab._town_hud._says[-1].text == "My own words.", "and so are own lines")
+	game._sheet.turn_to(0)
+	await choose.call("pattern", "plain")
+	await choose.call("sign_id", "none")
+	ok(not towns3d.flags.has(0), "a plain flag is the banner from before")
+	game._sheet.surprise()
+	ok(towns3d.flags.has(0), "a surprise is on show at once")
+	key.call(KEY_ESCAPE)
+	ok(game._kind == "pause" and WGNation.load_file(path).to_dict() == game.nation.to_dict(), "Esc keeps it and goes back to the pause menu")
+	key.call(KEY_ESCAPE)
+	for i in 10:
+		await process_frame
+	game.to_menu()
+	game.queue_free()
+	DirAccess.remove_absolute(path)
 	auto_accept_quit = true
 	root.size = small
 	await process_frame

@@ -11,6 +11,9 @@ enum At { MENU, LOADING, WORLD, LOBBY }
 
 ## The saved campaign. The one from before a new game took its place is kept beside it, as <name>_before.
 var save_file := "user://campaign.bgw"
+## Flag, color and words of the player. One for all campaigns.
+var nation_file := "user://nation.json"
+var nation: WGNation
 var at := At.MENU
 var tool: Control
 var menu: WGMainMenu
@@ -48,6 +51,7 @@ func _init() -> void:
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	_load_settings()
+	nation = WGNation.load_file(nation_file)
 	menu = WGMainMenu.new()
 	add_child(menu)
 	menu.new_game.connect(_show_new_game)
@@ -103,6 +107,7 @@ func _fresh_tool() -> void:
 	add_child(tool)
 	move_child(tool, 0)
 	tool.dev = false
+	tool.nation = nation
 	# Edits are finished before saving, also from the pause menu.
 	tool._edit_tools.process_mode = PROCESS_MODE_ALWAYS
 	tool.shown.connect(_on_shown)
@@ -116,6 +121,7 @@ func open_lobby(island: Dictionary) -> void:
 	at = At.LOBBY
 	menu.visible = false
 	lobby = WGLobby.new(island.get("player_count", 6), island.world_seed)
+	lobby.nation = nation
 	lobby.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(lobby)
 	move_child(lobby, _curtain.get_index())
@@ -217,6 +223,8 @@ func to_menu() -> void:
 
 
 func quit_game() -> void:
+	if _kind == "nation":
+		_keep_nation()
 	if at == At.WORLD and campaign and tool.can_save():
 		await save_game()
 	get_tree().quit()
@@ -454,9 +462,10 @@ func _say_sheet(title: String, text: String) -> void:
 	_plate(box, "Back", _close_sheet).grab_focus(true)
 
 
-func _show_new_game() -> void:
+## chosen are the choices made so far, when the player comes back from the nation.
+func _show_new_game(chosen := {}) -> void:
 	var box := _open_sheet("new", "New Game", _close_sheet, 520.0)
-	var chosen := {"world_seed": randi() & 0x7FFFFFFF, "size": 1024, "player_count": 6}
+	chosen.merge({"world_seed": randi() & 0x7FFFFFFF, "size": 1024, "player_count": 6})
 	var row := _row(box, "Island seed")
 	var number := SpinBox.new()
 	number.max_value = 2147483647
@@ -481,6 +490,14 @@ func _show_new_game() -> void:
 		row.add_child(b)
 	var whole := func(v: float) -> String: return str(int(v))
 	_slide(box, "Nations", 2, 12, 1, chosen.player_count, whole, func(v: float): chosen.player_count = int(v))
+	row = _row(box, "Your nation")
+	var flag := TextureRect.new()
+	flag.texture = nation.texture()
+	flag.texture_filter = TEXTURE_FILTER_NEAREST
+	flag.custom_minimum_size = Vector2(48, 32)
+	flag.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	row.add_child(flag)
+	_plate(row, "Flag, color and words", func(): _show_nation(_show_new_game.bind(chosen))).custom_minimum_size.y = 34
 	_words(box, "You lead nation 1. Next, everybody builds a creature, and its body decides where that nation starts. A campaign goes over five islands, and whoever wins three first has won.")
 	if FileAccess.file_exists(save_file):
 		_words(box, "Continue will lead to the new campaign from its first save on. The old one is kept as campaign_before.bgw.", WGStone.AMBER)
@@ -515,6 +532,27 @@ func _show_handbook(back: Callable) -> void:
 	add_child(_sheet)
 
 
+## Where the player changes flag, color and words. back is what Done and Esc do. A running game shows it at once.
+func _show_nation(back: Callable) -> void:
+	_close_sheet()
+	var done := func():
+		_keep_nation()
+		back.call()
+	_kind = "nation"
+	_back = done
+	_curtain.visible = true
+	_sheet = WGNationDesk.new(nation)
+	_sheet.closed.connect(done)
+	_sheet.changed.connect(func(): if tool: tool.wear(nation))
+	add_child(_sheet)
+
+
+func _keep_nation() -> void:
+	var err := nation.save(nation_file)
+	if err != OK:
+		_tell("Could not save your nation: %s" % error_string(err))
+
+
 func _show_pause() -> void:
 	get_tree().paused = true
 	var box := _open_sheet("pause", "Paused", _resume, 360.0)
@@ -522,6 +560,7 @@ func _show_pause() -> void:
 	if campaign:
 		_plate(box, "Save", save_game, not tool.can_save())
 	_plate(box, "Handbook (H)", _show_handbook.bind(_show_pause))
+	_plate(box, "Your nation", _show_nation.bind(_show_pause))
 	_plate(box, "Settings", _show_settings.bind(_show_pause))
 	_plate(box, "Hide dev tools (F1)" if tool.dev else "Dev tools (F1)", func(): _resume(); toggle_dev())
 	_plate(box, "Main menu", _leave)

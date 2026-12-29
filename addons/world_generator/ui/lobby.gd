@@ -16,7 +16,7 @@ enum Step { BODY, CARDS, REVEAL }
 const ROOM := Vector2(1600, 900)
 ## One pixel of the painted room.
 const ART := 2.5
-const COLORS: Array[Color] = preload("res://addons/world_generator/ui/world_preview.gd").PLAYER_COLORS
+const USUAL: Array[Color] = preload("res://addons/world_generator/ui/world_preview.gd").PLAYER_COLORS
 const MOST_SEATS := 12
 const CELLS := 6
 const BAR := Rect2(0, 0, 1600, 176)
@@ -36,6 +36,9 @@ const STEPS: PackedStringArray = ["1  Body", "2  Cards", "3  Reveal"]
 const DEALT := 0.45
 const BETWEEN := 0.14
 
+## Color and flag of the player.
+var nation: WGNation: set = _set_nation
+var colors: Array[Color] = USUAL
 var creatures: WGCreatures
 var tables: WGTables
 var seats: Array[Dictionary] = []
@@ -48,6 +51,7 @@ var keeps: Array = []
 var _stands: Array[WGCreatureStand] = []
 var _hits: Array[Dictionary] = []
 var _over := {}
+var _flag: Texture2D
 var _mouse := Vector2(-1000, -1000)
 var _held := ""
 var _grab := Vector2.ZERO
@@ -85,6 +89,13 @@ func _ready() -> void:
 	set_process(true)
 	grab_focus()
 	_show_pick()
+
+
+func _set_nation(to: WGNation) -> void:
+	nation = to
+	colors = nation.colors(USUAL)
+	_flag = nation.texture() if nation.has_flag() else null
+	queue_redraw()
 
 
 # --- Seats ---------------------------------------------------------------------------------
@@ -611,7 +622,7 @@ func _draw_seats() -> void:
 		var box := Rect2(16 + (i % 2) * 146, 216 + (i / 2) * 104, 140, 98)
 		draw_set_transform(Vector2.ZERO)
 		WGStone.slab(self, _r(box))
-		var color := COLORS[i % COLORS.size()]
+		var color := colors[i % colors.size()]
 		draw_rect(_r(Rect2(box.position + Vector2(7, 7), Vector2(126, 5))), color)
 		var view := Rect2(box.position + Vector2(25, 14), Vector2(90, 58))
 		if i > 0 and not can_see(i) and creatures.nations[i].body != "":
@@ -625,6 +636,8 @@ func _draw_seats() -> void:
 		if i == 0:
 			var over := _is_over("share")
 			_line(box.position + Vector2(0, 88), "Shown" if seats[0].shows else "Hidden", 18, Color.WHITE if over else (WGStone.GOOD if seats[0].shows else WGStone.MUTED), 140, HORIZONTAL_ALIGNMENT_CENTER)
+			if _flag:
+				draw_texture_rect(_flag, _r(Rect2(box.position + Vector2(103, 15), Vector2(30, 20))), false)
 			_hit(box, "share")
 		else:
 			var over := _is_over("temper", str(i))
@@ -917,7 +930,7 @@ func _draw_reveal() -> void:
 		var up := _ease(clampf((_step_time - 0.12 * i) / 0.5, 0.0, 1.0))
 		draw_set_transform(Vector2.ZERO)
 		WGStone.slab(self, _r(box))
-		draw_rect(_r(Rect2(box.position + Vector2(8, 8), Vector2(box.size.x - 16, 5))), COLORS[i % COLORS.size()])
+		draw_rect(_r(Rect2(box.position + Vector2(8, 8), Vector2(box.size.x - 16, 5))), colors[i % colors.size()])
 		var words := 74.0
 		var high := box.size.y - words - 18.0
 		var view := Rect2(box.position + Vector2(box.size.x * 0.5 - high * 0.667, 16), Vector2(high * 1.333, high))
@@ -930,7 +943,7 @@ func _draw_reveal() -> void:
 		var who := "You" if i == 0 else "Nation %d, %s" % [i + 1, _temper(i).name.to_lower()]
 		if can_see(i):
 			_draw_spawn(home, box.position + Vector2(box.size.x - 40, 47))
-		_line(box.position + Vector2(12, box.size.y - 50), who, 18, COLORS[i % COLORS.size()].lightened(0.4))
+		_line(box.position + Vector2(12, box.size.y - 50), who, 18, colors[i % colors.size()].lightened(0.4))
 		var title: String = creatures.creature(i).name if can_see(i) else "Under a cloth"
 		var letters := 22.0
 		# One line, or two small ones.
@@ -939,5 +952,7 @@ func _draw_reveal() -> void:
 			letters -= 1.0
 		_lines(box.position + Vector2(12, box.size.y - 46), title, letters, box.size.x - 24.0)
 		if i == 0:
+			if _flag:
+				draw_texture_rect(_flag, _r(Rect2(box.position + Vector2(12, 20), Vector2(48, 32))), false)
 			_hit(box, "share")
 	_plate(Rect2(1312, 200, 276, 40), "Hide my creature" if seats[0].shows else "Show my creature", "share")

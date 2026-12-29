@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Your nation, your way.** New Game and the pause menu lead to a page where you choose the color of your nation, a flag
+  (ten patterns, eleven signs, any colors) and how your goblins speak. Five ways of speaking, and every line can be
+  replaced with your own. The color and flag show in town, on armies, borders, battles, the war map and the sea chart. If
+  another nation had your color, it takes a different one.
+- **Banners face you.** They used to be invisible edges when the view was turned, as in every battle.
 - **A lobby before the match.** New Game opens a table in a cellar with a bubbling cauldron. Choose the other nations
   and their moods, scroll through the bodies in the bar at the top, draw your cards, redraw the ones you don't keep
   once, and drop the best into the pot. At the end all creatures stand side by side. Yours can stay under a cloth, and

@@ -341,14 +341,21 @@ static func scroll(c: CanvasItem, box: Rect2) -> Rect2:
 # --- What moves ----------------------------------------------------------------------------
 
 ## A few huts around a flag. More of them as the town grows.
-static func town(c: CanvasItem, at: Vector2, s: float, color: Color, huts: int, at_sea := false) -> void:
+static func town(c: CanvasItem, at: Vector2, s: float, color: Color, huts: int, at_sea := false, flag: Texture2D = null) -> void:
 	var spots: Array[Vector2] = [Vector2(0, 0), Vector2(-0.62, 0.10), Vector2(0.62, 0.12), Vector2(-0.30, 0.38), Vector2(0.36, 0.42), Vector2(-0.98, 0.36), Vector2(1.0, 0.40), Vector2(0.02, 0.68)]
 	var w := maxf(s * 0.075, 1.3)
 	c.draw_set_transform(at + Vector2(0, s * 0.18), 0.0, Vector2(1.0, 0.55))
 	c.draw_circle(Vector2.ZERO, s * (0.95 + 0.06 * huts), Color(PAPER, 0.9))
 	c.draw_set_transform(Vector2.ZERO)
 	c.draw_line(at + Vector2(0, -0.3) * s, at + Vector2(0, -1.65) * s, INK, w * 1.3)
-	_shape(c, PackedVector2Array([at + Vector2(0, -1.68) * s, at + Vector2(1.0, -1.52) * s, at + Vector2(0.78, -1.28) * s, at + Vector2(1.0, -1.02) * s, at + Vector2(0, -0.92) * s]), color, w)
+	if flag:
+		# Drawn larger than the plain ones, so its sign can be read.
+		var cloth := Rect2(at + Vector2(0, -1.95) * s, Vector2(1.5, 1.0) * s)
+		c.draw_line(at + Vector2(0, -1.0) * s, at + Vector2(0, -2.0) * s, INK, w * 1.3)
+		c.draw_texture_rect(flag, cloth, false)
+		c.draw_rect(cloth, INK, false, w)
+	else:
+		_shape(c, PackedVector2Array([at + Vector2(0, -1.68) * s, at + Vector2(1.0, -1.52) * s, at + Vector2(0.78, -1.28) * s, at + Vector2(1.0, -1.02) * s, at + Vector2(0, -0.92) * s]), color, w)
 	for k in clampi(huts, 1, spots.size()):
 		var foot := at + spots[k] * s
 		var r := s * (0.40 if k == 0 else 0.29)

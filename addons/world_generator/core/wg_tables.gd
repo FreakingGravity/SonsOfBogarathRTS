@@ -43,6 +43,8 @@ var spy := {}
 var ideas: Array[Dictionary] = []
 ## Rounds, ages, how islands end, and rare items. See WGCampaign and 90_campaign.json.
 var campaign := {}
+## Pools of lines a nation can speak with instead of town_lines and battle_lines. See WGNation and 96_voices.json.
+var voices: Array[Dictionary] = []
 var ages: Array[Dictionary] = []
 var endings: Array[Dictionary] = []
 var items: Array[Dictionary] = []
@@ -79,7 +81,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -451,6 +453,17 @@ func _check_battles() -> void:
 	_check_armies()
 	if not battle_lines.values().all(func(l): return l is Array):
 		errors.append("battle_lines must be lists of sentences")
+	for v in voices:
+		if str(v.get("name", "")) == "":
+			errors.append("Voice \"%s\" needs a name" % v.id)
+		for place: String in ["town", "battle"]:
+			var some: Variant = v.get(place, {})
+			if not some is Dictionary or not some.values().all(func(l): return l is Array):
+				errors.append("Voice \"%s\": %s must hold lists of sentences" % [v.id, place])
+			else:
+				for moment: String in some:
+					if not WGNation.is_moment(place + "/" + moment):
+						errors.append("Voice \"%s\": nobody ever says \"%s\" in %s" % [v.id, moment, place])
 
 
 func _check_spy() -> void:

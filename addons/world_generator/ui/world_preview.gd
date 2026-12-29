@@ -22,6 +22,11 @@ var autostart := true
 ## The panel, the toolbar and its rows. The game hides them until F1.
 var dev := true: set = _set_dev
 
+## How the nation of the player looks and speaks. Change it with wear().
+var nation := WGNation.new()
+## The tables that have the lines to choose from.
+var _words: WGTables
+
 var _panel: Control
 var _toolbar: Control
 var _config := WGConfig.new()
@@ -266,7 +271,6 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_space.landmarks.dragon = _dragon
 	_towns = WGTowns.from_dict(editor.base.towns, w, tables)
 	editor.base.towns = {}
-	_space.towns.colors = PLAYER_COLORS
 	_towns.habit_ids = _creatures.habits(tables.habits)
 	_towns.sharp = _creatures.sharp()
 	_space.towns.world = w
@@ -285,6 +289,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_town_hud.open(_towns, _armies, _campaign)
 	_town_tools.open(_towns, _armies, _campaign)
 	_voyage_hud.arrive(_campaign, _space.towns.colors)
+	wear(nation)
 	_visitor_tools.open(_giants, _dragon)
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.color = Color(str(tables.bogarite.color))
@@ -613,7 +618,7 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 				var r: float = {"home": 4.0, "wild": 5.0, "deep": 6.0}[c.kind]
 				if _bogarite.towers.has(c.id):
 					canvas.draw_circle(p, r + 5.5, INK)
-					canvas.draw_circle(p, r + 4.0, PLAYER_COLORS[_bogarite.towers[c.id].player % PLAYER_COLORS.size()])
+					canvas.draw_circle(p, r + 4.0, _space.towns.colors[_bogarite.towers[c.id].player % _space.towns.colors.size()])
 				canvas.draw_circle(p, r + 1.5, INK)
 				canvas.draw_circle(p, r, _space.landmarks.color)
 				canvas.draw_circle(p - Vector2(r, r) * 0.3, r * 0.3, Color.WHITE)
@@ -647,7 +652,7 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			if s.home == "sea":
 				canvas.draw_circle(p, 17.0, SEA_RING)
 			canvas.draw_circle(p, 13.0, INK)
-			canvas.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
+			canvas.draw_circle(p, 11.0, _space.towns.colors[s.player % _space.towns.colors.size()])
 			canvas.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
 			canvas.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
 			if _show_deck.button_pressed:
@@ -799,6 +804,22 @@ func _on_file(path: String) -> void:
 		await save_to(path)
 	else:
 		open_from(path)
+
+
+## Dresses the player's nation, also in the middle of a game.
+func wear(new: WGNation) -> void:
+	nation = new
+	if _towns == null:
+		return
+	if _words == null:
+		_words = WGTables.load_default()
+	_space.towns.fly(nation, PLAYER_COLORS)
+	_towns.lines = nation.lines(_words, "town")
+	_voyage_hud.colors = _space.towns.colors
+	_voyage_hud.flags = _space.towns.flags
+	_battle_hud.lines = nation.lines(_words, "battle")
+	_battle_hud.wear()
+	_space.wake()
 
 
 ## Whether everything that goes on can be written down. A battle, a card or a new world has to end first.
