@@ -43,7 +43,7 @@ static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, so
 	f._copy_land(from, cell, mound)
 	f._copy_plants(from)
 	for b: Dictionary in some:
-		var at := b.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
+		var at: Vector2 = b.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
 		if at.distance_to(f.middle) < ARENA:
 			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius)})
 	if not f.buildings.is_empty():

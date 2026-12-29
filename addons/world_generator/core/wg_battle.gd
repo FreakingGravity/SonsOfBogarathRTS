@@ -666,7 +666,7 @@ func _think_skirmish(g: Dictionary, k: Dictionary) -> void:
 		var away: Vector2 = (g.at - o.at).normalized()
 		var best := Vector2.INF
 		for turn: float in [0.0, 0.7, -0.7, 1.4, -1.4]:
-			var to := g.at + away.rotated(turn) * 75.0
+			var to: Vector2 = g.at + away.rotated(turn) * 75.0
 			if field.stands(to) and to.distance_to(field.middle) < WGBattleField.ARENA - 30.0:
 				best = to
 				break
@@ -728,7 +728,7 @@ func _think_wall(g: Dictionary) -> void:
 func _think_sneak(g: Dictionary, k: Dictionary) -> void:
 	if g.mode == "fight" and g.clock > float(k.strike_seconds):
 		_set_mode(g, "vanish")
-		var far := g.at + (g.at - groups[g.foe].at).normalized() * 120.0 if g.foe >= 0 else field.starts[g.side]
+		var far: Vector2 = g.at + (g.at - groups[g.foe].at).normalized() * 120.0 if g.foe >= 0 else field.starts[g.side]
 		var bushes := field.woods_near(field.near(far), 190.0)
 		g.path = field.way(g.at, bushes if bushes != Vector2.INF else field.near(far))
 		g.foe = -1
@@ -866,7 +866,7 @@ func _charge(g: Dictionary, k: Dictionary, foe: int) -> void:
 	g.clock = 0.0
 	g.path = PackedVector2Array()
 	for part: float in [0.0, 45.0, 95.0]:
-		var to := o.at + way * part
+		var to: Vector2 = o.at + way * part
 		if field.stands(to):
 			g.path.append(to)
 	if g.path.is_empty():
