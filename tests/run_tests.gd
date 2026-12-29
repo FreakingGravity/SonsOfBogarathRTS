@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "runs_itself"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -794,6 +794,8 @@ func scenes() -> void:
 		await rest.call()
 		var layer: int = tab._layer()
 		var fresh := WGRelief.build(tab.world, layer)
+		if layer < 0:
+			fresh = fresh.leveled(tab.world, view.terrain.relief.pads)
 		ok(fresh.shape.get_data() == view.terrain.relief.shape.get_data() and fresh.color.get_data() == view.terrain.relief.color.get_data(), id + ": the 3D view matches the world")
 	# Now draws, where cards grow and end as well. Esc skips to the end.
 	for i in 3:
@@ -2215,6 +2217,63 @@ func town_screen() -> void:
 	ui.queue_free()
 	await process_frame
 	root.size = small
+
+
+## Where a town starts, and what it does to the land around it.
+func grown_towns() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 9}, tables)
+	var t := WGTowns.new(w, tables)
+	var m := w.cell_meters()
+	var home: Vector2 = t.hearth(0).at
+	ok(t.unsettled(0) and not t.unsettled(1), "only a nation with a player waits for a place")
+	ok(t.settle_refusal(0, home) == "", "the town can start where it is")
+	ok(t.settle_refusal(0, home + Vector2(700.0 / m, 0)) != "", "the hearth is too heavy to go far")
+	var spot := Vector2.INF
+	for i in 400:
+		var c := home + Vector2.from_angle(i * 2.4) * sqrt(i) * 28.0 / m
+		if c.distance_to(home) * m > 120.0 and t.settle_refusal(0, c) == "":
+			spot = c
+			break
+	ok(spot != Vector2.INF, "there is another place for it")
+	var near := t.around(0, spot)
+	ok(near.food >= mini(t.around(0, home).food, 2) and near.wood >= mini(t.around(0, home).wood, 2), "with something to eat and to burn")
+	ok(t.settle(0, spot) == "" and t.hearth(0).at == spot and t.towns[0].folk.all(func(v): return v.at.distance_to(spot) * m < 60.0), "everybody comes along")
+	ok(t.settle(0, home) != "" and not t.unsettled(0), "but only once")
+	ok(not WGTowns.from_dict(t.to_dict(), w, tables).unsettled(0), "a save remembers it")
+	for n in t.towns:
+		n.auto = true
+	t.pass_time(700.0)
+	ok(t.towns[0].buildings.size() > 4 and t._taken.size() > 2, "the town grows there")
+	ok(t.towns.all(func(n): return t.places(n.player, "hut").size() >= 8), "every nation has room for huts")
+	# The ground.
+	var plain := WGRelief.build(w, -1)
+	var ground := WGTownGround.new()
+	var pads := ground._pads(t, t.towns, w, {})
+	var dug := plain.leveled(w, pads)
+	var rough := func(r: WGRelief) -> float:
+		var out := 0.0
+		for p in pads:
+			for i in 8:
+				out += absf(r.smooth_top_at(p.x, p.y, false) - r.smooth_top_at(p.x + cos(i * TAU / 8.0) * 18.0 / m, p.y + sin(i * TAU / 8.0) * 18.0 / m, false))
+		return out
+	ok(rough.call(dug) < rough.call(plain) * 0.7, "the ground under buildings is more level (%.0f of %.0f)" % [rough.call(dug), rough.call(plain)])
+	var kept := true
+	for i in w.height.size():
+		kept = kept and absf(dug._raw[i] - w.height[i]) <= WGRelief.PAD_DEEP + 0.01 and (dug._raw[i] == w.height[i] or (not w.cliff[i] and w.water[i] <= WGWorld.Water.OCEAN))
+	ok(kept, "rivers and cliffs stay as they are")
+	var back := dug.leveled(w, PackedVector4Array())
+	ok(back._raw == plain._raw and back._ground == plain._ground, "and the old ground can come back")
+	ok(plain.updated(w, Rect2i(4, 4, 8, 8))._raw == plain._raw and dug.updated(w, Rect2i(4, 4, 8, 8))._raw == dug._raw, "level ground outlives a change of the world")
+	var job := ground._survey(t, t.towns[0], {}, 0)
+	var picture := WGTownGround.paint(job)
+	ground._pictures.append(picture)
+	ground.spots.append(Vector4(job.at.x, job.at.y, WGTownGround.REACH, 1.0))
+	var at_hearth: Vector2 = (spot - Vector2.ONE * w.size * 0.5) * m
+	ok(job.at.is_equal_approx(at_hearth) and ground.at(at_hearth) > 0.9 and ground.at(at_hearth + Vector2(690, 690)) < 0.05, "the ground is bare around the hearth, not far away")
+	ok(t.towns[0].buildings.all(func(b): return ground.at((b.at - Vector2.ONE * w.size * 0.5) * m) > 0.3), "and at every building")
+	ok(job.lines.size() >= t.towns[0].buildings.size() - 1 and job.lines.all(func(l): return l.line.size() > 1), "a path leads to everything (%d)" % job.lines.size())
+	ok(ground._key(t, t.towns[0], {}) == ground._key(t, t.towns[0], {}), "nothing is painted twice")
 
 
 ## Supply lines without a battle: only armies fight, and nobody is robbed by a single goblin with a club.
@@ -3946,7 +4005,28 @@ func menu() -> void:
 	ok(not tab.dev and not tab._panel.visible and not tab._toolbar.visible and not tab._town_tools.visible, "the dev tools are hidden")
 	for i in 20:
 		await process_frame
-	ok(tab._town_hud.visible and tab._towns.clock > 0.0, "the town is played without them")
+	ok(tab._town_hud.visible and tab._town_hud.settling() and tab._towns.clock == 0.0, "time waits until the player has chosen where the town starts")
+	for i in 60:
+		await process_frame
+	var hearth: Vector2 = tab._towns.hearth(0).at
+	var on: Vector2 = tab._town_hud._on_screen(tab._space.terrain.to_world(hearth, true)) + Vector2(60, 25)
+	var move := InputEventMouseMotion.new()
+	move.position = on
+	tab._space.overlay.gui_input.emit(move)
+	await process_frame
+	ok(tab._space.towns.ghost.get("moves", false) and tab._town_hud._place.text != "", "the hand carries the hearth (%s)" % tab._town_hud._place.get("text", ""))
+	for down in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = down
+		click.position = on
+		tab._space.overlay.gui_input.emit(click)
+	if tab._town_hud.settling():
+		tab._towns.settle(0, hearth)
+	var wait := Time.get_ticks_msec() + 5000
+	while tab._towns.clock == 0.0 and Time.get_ticks_msec() < wait:
+		await process_frame
+	ok(not tab._town_hud.settling() and tab._space.towns.ghost.is_empty() and tab._towns.clock > 0.0, "the town is played without them")
 	key.call(KEY_F1)
 	ok(tab.dev and tab._panel.visible and tab._toolbar.visible and tab._town_tools.visible, "F1 shows the dev tools")
 	key.call(KEY_F1)
@@ -4148,6 +4228,13 @@ func lobby() -> void:
 		ok(tab._creatures.creature(0).name == name, "its creature came along")
 		ok(tab._config.tempers == brought.tempers or world.config.tempers == brought.tempers, "and the moods")
 		for i in 30:
+			await process_frame
+		ok(tab._town_hud.settling() == (round == 0), "the hearth is set down once, and a save remembers it")
+		if round == 0:
+			var home: Vector2 = tab._towns.hearth(0).at
+			ok(tab._towns.clock == 0.0 and tab._towns.settle(0, home) == "", "there is a place for it in the Deep Dark")
+		var wait := Time.get_ticks_msec() + 5000
+		while tab._towns.clock == 0.0 and Time.get_ticks_msec() < wait:
 			await process_frame
 		ok(tab._town_hud.visible and tab._towns.clock > 0.0, "the town lives down there")
 		ok(tab._space.towns.people(0).spec.get("name", "") == name, "and everybody in it looks like the creature")

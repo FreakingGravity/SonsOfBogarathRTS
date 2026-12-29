@@ -108,6 +108,7 @@ func _fresh_tool() -> void:
 	move_child(tool, 0)
 	tool.dev = false
 	tool.nation = nation
+	tool.settles = true
 	# Edits are finished before saving, also from the pause menu.
 	tool._edit_tools.process_mode = PROCESS_MODE_ALWAYS
 	tool.shown.connect(_on_shown)
@@ -168,6 +169,7 @@ func continue_game() -> void:
 ## The world generator with everything it can do.
 func open_dev() -> void:
 	_fresh_tool()
+	tool.settles = false
 	campaign = false
 	_wait("Raising an island from the sea")
 	tool.generate()

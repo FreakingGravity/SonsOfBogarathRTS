@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Choose where your town starts.** At the start of every island your hearth is in your hand. Carry it around the land
+  inside the ring, read how level the ground is and what lies in reach, and click to set it down. Time waits for you. The
+  other nations pick their own places, and a nation that runs itself does too.
+- **Towns follow the land.** Streets and places for buildings bend around hills, cliffs and shores, on any kind of town. Where
+  the land leaves too little room, slopes and the plain plan are used, so nobody gets fewer places to build.
+- **Towns wear into the ground.** Paths appear where goblins walk, and get wider the more is carried along them. The
+  ground is bare around buildings and dug level under them. Trees make way for streets, and leave stumps next to buildings.
+  In the first two ages, streets are trodden earth. This only changes how the land looks.
+- **Buildings go up in steps**, from the ground, inside a scaffold and out of heaps that get smaller.
 - **Gather rates.** Under your food, wood and stone stands how much each of them grows or shrinks in a minute. Point at
   them to see what is brought home, what is eaten, what new goblins take, what waits at camps and how long the food
   lasts. Pointing at a goblin, a Storage Camp or a Mushroom Patch shows what it brings in a minute.

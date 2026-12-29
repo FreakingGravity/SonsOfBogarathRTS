@@ -358,6 +358,8 @@ func _put_places(eye: Vector3) -> void:
 		var color: Color = colors[t.player % colors.size()]
 		var home := _ground(t.buildings[0].at)
 		for b: Dictionary in t.buildings:
+			if ghost.get("moves", false) and ghost.player == t.player and b == t.buildings[0]:
+				continue
 			var at := _ground(b.at)
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
 			var r := float(towns.kinds[b.kind].radius)
@@ -397,8 +399,10 @@ func _put_places(eye: Vector3) -> void:
 		_put_guide(rows, eye)
 	if ghost:
 		var tint := Color(1.05, 1.7, 0.85) if ghost.fits else Color(1.5, 0.5, 0.42)
-		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), 1.0, ghost.get("turn", 0.0), tint)
-		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius), ghost.get("turn", 0.0), tint)
+		# A hearth on its way is seen from further off than other things in the hand.
+		var large := clampf(eye.distance_to(_ground(ghost.cell)) / 420.0, 1.0, 2.4) if ghost.get("moves", false) else 1.0
+		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), large, ghost.get("turn", 0.0), tint)
+		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius) * large, ghost.get("turn", 0.0), tint)
 	for city in cities:
 		for key: String in city:
 			rows[key].append_array(city[key])
@@ -690,7 +694,7 @@ func _put_villagers(eye: Vector3) -> void:
 	_put_armies(rows, eye, turn)
 	_put_spies(rows, eye)
 	for t in _here():
-		var home := _ground(t.buildings[0].at)
+		var home := _ground(ghost.cell if ghost.get("moves", false) and ghost.player == t.player else t.buildings[0].at)
 		var away := eye.distance_to(home)
 		var fire := (0.62 + 0.12 * sin(clock * 9.0 + t.player) * sin(clock * 5.3)) * (0.5 if t.hungry else 1.0)
 		var s := clampf(away / NEAR, 1.0, MOST)

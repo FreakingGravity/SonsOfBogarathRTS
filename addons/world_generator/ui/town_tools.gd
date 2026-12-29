@@ -69,7 +69,7 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	armies = and_armies
 	campaign = in_campaign
 	towns.happened.connect(func(who: int, what: String, id: int):
-		if what == "placed":
+		if what in ["placed", "settled"]:
 			grew.emit(towns.building(who, id).at))
 	var chosen := maxi(_nation.selected, 0)
 	_nation.clear()
@@ -103,7 +103,7 @@ func go_home() -> void:
 
 
 func _process(delta: float) -> void:
-	var on: bool = towns != null and running and get_parent().is_visible_in_tree() and not towns.towns.is_empty() and not _pause.button_pressed and not busy.call()
+	var on: bool = towns != null and running and get_parent().is_visible_in_tree() and not towns.towns.is_empty() and not _pause.button_pressed and not busy.call() and not _hud.unsettled()
 	_view.towns.running = on
 	if not on:
 		return

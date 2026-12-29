@@ -66,6 +66,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	hauled there along its supply line. The number under each good is how much it grows or shrinks in a minute, and pointing
 	at them shows what is brought home and what gets eaten. Beds and food bring more goblins, and finished buildings push the border
 	out. The other nations run their own towns.
+	In a game from the menu, every island begins with the hearth in your hand: carry it around inside the ring and click
+	to set it down. Paths wear into the ground where goblins walk, and buildings go up inside a scaffold.
 	While a building is in the hand, the template of your nation's kind of town lies on the ground: gold plots for what
 	you hold, grey outlines for the rest, dashes for the streets to come. The building jumps to a plot nearby. Shift
 	switches that off, and you can build anywhere else as well.
@@ -270,7 +272,7 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 ## Change the towns
 
 `tables/70_towns.json` has everything about towns. `town` holds the rules: goods to begin with, seconds to gather,
-walking speed, what a villager eats, and the `plan` that nations follow when they run themselves.
+walking speed, what a villager eats, how many metres a hearth may be carried at the start (`settle`, 0 for not at all), and the `plan` that nations follow when they run themselves.
 `town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
 be hauled on) `train` (armies and spies train there) and `muster` (commanders are picked there) say what it does. `plot` says where it belongs on

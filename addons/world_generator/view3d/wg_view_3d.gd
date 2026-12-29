@@ -489,6 +489,7 @@ func _finish_frame(moving: bool) -> void:
 		landmarks.refresh(sketch)
 	if changed or herds.dirty or herds.moving:
 		herds.refresh(sketch)
+	towns.ground.still = directed
 	if changed or towns.dirty or towns.moving:
 		towns.refresh(sketch)
 	_still = 0 if changed or moving or landmarks.moving or herds.moving or visitors.moving or towns.moving else _still + 1

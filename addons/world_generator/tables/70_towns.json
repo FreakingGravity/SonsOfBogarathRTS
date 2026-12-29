@@ -2,6 +2,7 @@
 	"town": {
 		"age": "Stone Age",
 		"folk": 6,
+		"settle": 600,
 		"goods": {"food": 80, "wood": 90, "stone": 30},
 		"gives": {"food": "food", "wood": "wood", "stone": "stone", "kelp": "wood", "coral": "stone"},
 		"carry": 10,

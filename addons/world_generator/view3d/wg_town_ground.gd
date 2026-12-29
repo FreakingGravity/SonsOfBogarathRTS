@@ -23,6 +23,8 @@ const REST := 1.5
 
 var spots := PackedVector4Array()
 var bare: Texture2DArray
+## True during a cutscene, when the land must not change under it.
+var still := false
 
 var _pictures: Array[Image] = []
 var _keys := {}
@@ -62,7 +64,7 @@ func working() -> bool:
 ## Looks what changed in the towns on show, and works it in without holding up the game. cities are those of
 ## WGTowns3D, by player.
 func follow(towns: WGTowns, here: Array, world: WGWorld, terrain: WGTerrain3D, cities: Dictionary) -> void:
-	if _thread or Time.get_ticks_msec() < _next:
+	if _thread or still or Time.get_ticks_msec() < _next:
 		return
 	_next = Time.get_ticks_msec() + int(REST * 1000.0)
 	var jobs: Array[Dictionary] = []
@@ -98,7 +100,7 @@ func _done(jobs: Array[Dictionary], old: WGRelief, new: WGRelief, terrain: WGTer
 	if not is_instance_valid(terrain) or terrain.relief == null:
 		return
 	# Somebody may have changed the land in the meantime.
-	if new and terrain.relief == old:
+	if new and terrain.relief == old and not still:
 		old.take(new)
 		terrain.replace_relief(old, true, true, false)
 		leveled.emit()

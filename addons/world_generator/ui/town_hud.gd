@@ -36,7 +36,13 @@ signal guild_wanted(id: int)
 ## Returns true while the world stands still, such as under a card.
 var busy := func() -> bool: return false
 
+## Whether the player may choose where their town starts, see WGTowns.settle().
+var settles := false
+
 var _on := false
+## The hearth is in the hand, and what is said about the place under it: { at, why, text }.
+var _settling := false
+var _place := {}
 var _mouse := Vector2.INF
 var _held_kind := ""
 var _held_id := -1
@@ -178,6 +184,10 @@ func _process(delta: float) -> void:
 		if _note_left <= 0.0 and not _news.is_empty():
 			tell(_news[0])
 			_news.remove_at(0)
+	if settling() and not busy.call() and view.terrain.relief:
+		_carry_hearth()
+	elif _settling:
+		_stop_settling()
 	if _held_id >= 0 or _held_kind != "" or _held:
 		_carry()
 		# Held against the edge of the view, the hand pulls the land along.
@@ -337,6 +347,79 @@ func tell(text: String) -> void:
 	_note_left = 5.0
 
 
+# --- Where the town starts -----------------------------------------------------------------
+
+## Whether the hearth is in the hand.
+func settling() -> bool:
+	return _on and unsettled()
+
+
+## Whether the hearth still has to be set down. The world waits for it, also while another layer is on show.
+func unsettled() -> bool:
+	return settles and towns != null and player < towns.towns.size() and float(towns.rules.get("settle", 0.0)) > 0.0 and towns.unsettled(player)
+
+
+## The hearth follows the hand until it is set down.
+func _carry_hearth() -> void:
+	var home := towns.hearth(player)
+	var m: float = towns._world.cell_meters()
+	if not _settling:
+		_settling = true
+		_place = {}
+		view.look_at_cell(home.at, 900.0)
+	view.terrain.show_ring(home.at, float(towns.rules.settle) / m)
+	var cell := view.cell_under(_mouse) if _mouse != Vector2.INF and _over.is_empty() else Vector2.INF
+	if cell == Vector2.INF:
+		if view.towns.ghost:
+			view.towns.ghost = {}
+			view.towns.dirty = true
+			view.wake()
+		_place = {}
+		return
+	if _place and _place.at.distance_to(cell) * m < 3.0:
+		return
+	var why := towns.settle_refusal(player, cell)
+	_place = {"at": cell, "why": why, "text": why if why != "" else _place_words(cell)}
+	view.towns.ghost = {"player": player, "kind": home.kind, "cell": cell, "fits": why == "", "turn": home.turn, "moves": true}
+	view.towns.dirty = true
+	view.wake()
+
+
+## What there is to like about a place, in a few words.
+func _place_words(cell: Vector2) -> String:
+	var some := towns.around(player, cell)
+	var m: float = towns._world.cell_meters()
+	var flat := 0
+	for i in 40:
+		var spot := cell + Vector2.from_angle(i * 2.4) * sqrt(i + 1.0) * 40.0 / m
+		flat += int(towns._stands(towns.towns[player].home, spot) and WGCity.grade(towns._world, towns.towns[player].home, spot) <= WGCity.STEEP)
+	var ground := "Plenty of level ground" if flat >= 32 else ("Some level ground" if flat >= 20 else "Little level ground")
+	return "%s. In reach: %d food, %d wood, %d stone" % [ground, some.food, some.wood, some.stone]
+
+
+func _set_hearth() -> void:
+	_place = {}
+	_carry_hearth()
+	if _place.is_empty():
+		return
+	var why := towns.settle(player, _place.at)
+	if why != "":
+		tell(why)
+		return
+	_stop_settling()
+	tell("The fire is lit. Everybody looks at you.")
+	view.look_at_cell(towns.hearth(player).at, 430.0)
+
+
+func _stop_settling() -> void:
+	_settling = false
+	_place = {}
+	view.terrain.show_ring(Vector2.ZERO, 0.0)
+	view.towns.ghost = {}
+	view.towns.dirty = true
+	view.wake()
+
+
 # --- The hand ------------------------------------------------------------------------------
 
 func _on_input(event: InputEvent) -> void:
@@ -346,6 +429,8 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if not _pressed:
 			_over = _find(_mouse)
+			if settling() and not (_over.has("book") or _over.has("switch") or _over.has("chart") or _over.has("stock") or _over.has("kind")):
+				_over = {}
 			# The land stays put under the book, the switch and the battles to watch.
 			view.aiming = _over.has("book") or _over.has("switch") or _over.has("war")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
@@ -353,8 +438,18 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if event.pressed:
 			_click = {}
-			_grab(_mouse)
+			if settling() and _over.is_empty():
+				# The land can still be pulled along. Only a click sets the hearth down.
+				_click = {"at": _mouse, "settle": true}
+			elif settling() and _over.has("kind"):
+				tell("First the fire. Set your hearth down.")
+			else:
+				_grab(_mouse)
 		elif not _click.is_empty() and _click.at.distance_to(_mouse) < 6.0:
+			if _click.has("settle"):
+				_click = {}
+				_set_hearth()
+				return
 			var id: int = _click.id
 			_click = {}
 			_let_go()
@@ -1271,6 +1366,8 @@ func advice() -> String:
 		does[v.job.get("do", "")] = true
 	if t.auto:
 		return ""
+	if _settling:
+		return "Carry your hearth to where your town should start. Click to set it down."
 	if _held_kind != "" and towns.kinds[_held_kind].get("plot", "") in ["home", "work"]:
 		var kind: Dictionary = towns.habits.get(towns.habit(player), {})
 		if kind.get("grows", "") != "":
@@ -1367,7 +1464,10 @@ func _place_text() -> String:
 func _draw_tag() -> void:
 	var text := ""
 	var bad := false
-	if _held:
+	if _settling and _place:
+		text = _place.text
+		bad = _place.why != ""
+	elif _held:
 		text = _why if _why != "" else _held_text()
 		bad = _why != ""
 	elif _held_kind != "":
@@ -1493,7 +1593,7 @@ func describe_building(who: int, id: int) -> String:
 
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
-	var grips := _pressed
+	var grips := _pressed or (_settling and not _place.is_empty())
 	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")

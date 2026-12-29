@@ -23,6 +23,12 @@ var world: WGWorld
 var autostart := true
 ## The panel, the toolbar and its rows. The game hides them until F1.
 var dev := true: set = _set_dev
+## Whether the player chooses where the town starts on every new island. Time stands still until then.
+var settles := false:
+	set(v):
+		settles = v
+		if _town_hud:
+			_town_hud.settles = v
 
 ## How the nation of the player looks and speaks. Change it with wear().
 var nation := WGNation.new()
@@ -1218,6 +1224,7 @@ func _build_ui() -> void:
 	_visitor_tools.paid.connect(func(): _bogarite_tools.refresh())
 	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _voyage_hud.visible or _guild_hud.visible or _showing or not _shows.is_empty() or not _battles.is_empty() or _space.directed or get_tree().paused
 	_town_tools.busy = _visitor_tools.busy
+	_town_hud.settles = settles
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)
 	_deck_tools.show_layer = _show_layer
