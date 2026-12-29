@@ -52,9 +52,9 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    Wild animals live near the resources all over the map. Zoom in to see them move, and hover to read what
    they are. **Animals** hides them.
 11. Under **Creatures**, a second row is for the large ones. Giants come and go by themselves while **Giants roam**
-    is on. **Call it** brings the one in the menu and **Follow** goes along with the nearest. **Talk to the dragon**
-    is for the nation picked in the row above. **Lair** shows its hoard, and **Wake it up** makes it do something
-    now. From far away their names stand over them, and pointing at one tells more.
+	is on. **Call it** brings the one in the menu and **Follow** goes along with the nearest. **Talk to the dragon**
+	is for the nation picked in the row above. **Lair** shows its hoard, and **Wake it up** makes it do something
+	now. From far away their names stand over them, and pointing at one tells more.
 
 Edits, cards and creatures come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
