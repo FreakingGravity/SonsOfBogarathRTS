@@ -14,6 +14,8 @@ const GOODS: PackedStringArray = ["food", "wood", "stone"]
 const GEAR: PackedStringArray = ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "chief", "spy", "mob", "sledges"]
 ## No creature is longer, wider or taller than this, in the measure of a villager.
 const LONGEST := 1.65
+## How long wings are against those of the creature on its own.
+const WINGS := 0.62
 
 ## The creature as WGCreatures.make() returns it, or {} for goblins.
 var spec := {}
@@ -29,6 +31,8 @@ var near: ArrayMesh
 var far: ArrayMesh
 ## All other models, by name: "band", "sledge", "load_food" on the back, "haul_food" on the sledge, "gear_clubs".
 var meshes := {}
+## Where WGTowns3D draws each of them, by the same names.
+var rows := {}
 
 var _body: WGCreatureMesh
 var _goblin: Dictionary
@@ -46,6 +50,9 @@ func _init(creature := {}) -> void:
 	spec = creature
 	if spec.is_empty():
 		return
+	# Shorter wings, or a crowd would be nothing but wings.
+	spec = creature.duplicate()
+	spec.shape = creature.shape.merged({"span": creature.shape.get("span", 0.9) * WINGS}, true)
 	_goblin = WGTownMeshes._head()
 	_body = WGCreatureMesh.bones(spec)
 	var low := Vector3.INF

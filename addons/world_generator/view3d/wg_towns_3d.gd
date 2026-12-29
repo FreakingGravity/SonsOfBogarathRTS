@@ -228,7 +228,10 @@ func _on_sculpted() -> void:
 
 ## Adds a row for one of the models of some people. They only get a place in the scene once somebody needs it.
 func _wear(rows: Dictionary, p: WGPeople, what: String, row: PackedFloat32Array) -> void:
-	var key: String = what + "@" + p.spec.get("key", "")
+	var key: String = p.rows.get(what, "")
+	if key == "":
+		key = what + "@" + p.spec.get("key", "")
+		p.rows[what] = key
 	if not rows.has(key):
 		rows[key] = PackedFloat32Array()
 		if not _many.has(key):

@@ -44,9 +44,12 @@ func paint(kinds: Dictionary, people: WGPeople) -> void:
 	look.shader = preload("res://addons/world_generator/view3d/creature.gdshader")
 	look.set_shader_parameter("on_show", true)
 	var wide := 1.3 * CELL.x / CELL.y
+	var box := people.near.get_aabb().size
+	var bulk := maxf(box.x, box.z)
 	for i in _order.size():
 		var id := _order[i]
-		var many := 1 if id in ["chief", "spy"] else 3
+		# Three of a kind, unless one alone fills the picture and they would hide what they carry.
+		var many := 1 if id in ["chief", "spy"] or bulk > 1.0 else 3
 		for k in many:
 			var spot := Vector3((i - (_order.size() - 1) * 0.5) * wide + (k - (many - 1) * 0.5) * 0.52, 0, -0.42 * (k % 2) - 0.1)
 			var turn := PI + 0.35 + (k - 1) * 0.25
@@ -100,7 +103,7 @@ func _put(mesh: Mesh, look: Material, where: Transform3D) -> void:
 	m.instance_count = 1
 	m.set_instance_transform(0, where)
 	m.set_instance_color(0, Color.WHITE)
-	m.set_instance_custom_data(0, Color(0, 0, 0, 0))
+	m.set_instance_custom_data(0, Color(0, 0, -1, 0))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = m
 	node.material_override = look

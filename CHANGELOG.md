@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Your people look like your creature.** Villagers, commanders, gangs and spies are made from the creature their nation
+  built in the lobby: body, skin, cards and stretched parts. So are those of the other nations and of rebels, in
+  town, on the march, in battle and on the unit cards. Baskets, sledges, clubs, shields, drums and hats fit any body, and
+  a belt shows the nation's color. New bodies and cards need no extra models. Whoever made no creature still has
+  goblins.
 - **Guild Hall and commanders.** An army now needs a commander, picked from your own goblins in a new building, the
   Guild Hall. Commanders lead in battle as the chief, and four skills say how well: brawn, voice, nerve and charm.
   Up to three can wait off duty, and a retired one goes back to work.

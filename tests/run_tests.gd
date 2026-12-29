@@ -3039,8 +3039,8 @@ func voyage() -> void:
 	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
 		await process_frame
 	ui._show_town.button_pressed = true
-	for i in 10:
-		await process_frame
+	# Longer than one step of the towns, however fast the frames are.
+	await create_timer(0.5).timeout
 	var hud: WGVoyageHud = ui._voyage_hud
 	var c: WGCampaign = ui._campaign
 	ok(c.clock > 0.0, "the campaign goes on while the town is open")

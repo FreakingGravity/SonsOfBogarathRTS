@@ -47,6 +47,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 10. **Creatures** opens the row for them. **Make creature** lets the chosen nation pick a body, draws its
    cards and lays them out. Click a card, or drop it on the creature, to play it. Click a played card to take
    it back. **Let it loose!** puts the creature beside the nation's home base, and **Visit** goes there.
+   The people of that nation, in its town and its armies, look like it too. While the towns are played, they are the
+   only ones and the herd beside the base is gone.
    Drag the creature to turn it, poke it, or pull its brass pins to change its shape.
    **Practice** opens the card book, where any body, animal and card is there to pick. **Set it loose!** then
    puts copies wherever you click on the map, a herd at a time or with Shift just one. **Clear practice** takes
@@ -363,8 +365,14 @@ await $Hud/WGCreatureHud.choose(creatures, player)  # Or choose_for(player) for 
 var made := creatures.creature(player)  # name, traits, moves, mind, element, size, and what it looks like.
 view.herds.creatures = creatures
 view.herds.show_world(world)  # Wild herds, and the finished creatures beside their home bases.
+view.towns.creatures = creatures  # Before view.towns.towns. After a change, call view.towns.dress_up().
 world.creatures = creatures.to_dict()  # Before world.save(). WGCreatures.from_dict() reads it.
 ```
+
+`WGPeople` makes a nation's villagers and units from that creature: `WGPeople.new(made)`, then `sculpt()` in a thread and
+`finish()`. Bodies and cards in the tables need no models of their own. Loads, clubs, shields and hats are built once,
+for a goblin, and `fit()` moves each piece to the head, hand, back or flank of the body at hand. Only a new kind of
+`part` has to be drawn once, in `WGCreatureMesh`, and after that every creature and unit can have it.
 
 The same seed gives every nation the same hand for a body, and herds move by `view.herds.clock` alone. Give all
 players the same clock and they see the same animals in the same places.
