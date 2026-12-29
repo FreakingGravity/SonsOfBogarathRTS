@@ -154,7 +154,7 @@ change one by writing its `id` again with the fields you want to change. A card'
   - `paint`: `main`, `belly`, `mark`, `eye`, `glow` and `pattern`, mixed in by `mix`.
   - `trait`: multiplies `speed`, `strength`, `toughness`, `sight` or `stealth`, or sets `healing`.
   - `moves`: `add` `land`, `sea` or `air`. `size` and `herd`: by `times`. `element`: a name. `mind`: `graze`,
-    `shy`, `guard`, `roam`, `hunt` or `hide`, which sets how it wanders.
+	`shy`, `guard`, `roam`, `hunt` or `hide`, which sets how it wanders.
 - For a picture, add `world_cards/<id>.png`, or `world_cards/body_<id>.png` for a body or an animal.
 
 ## Add giants, or change the dragon
