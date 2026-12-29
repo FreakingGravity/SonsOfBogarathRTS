@@ -1038,7 +1038,7 @@ func _build_ui() -> void:
 	var look := OptionButton.new()
 	for title in ["Look: Sons of Bogarath", "Look: Plain"]:
 		look.add_item(title)
-	look.item_selected.connect(func(i: int): _space.sketch = i == 0; _pixels_row.visible = i == 0)
+	look.item_selected.connect(func(i: int): _space.sketch = i == 0; _pixels_row.visible = i == 0 and WGView3D.pixelated)
 	_tools_3d.add_child(look)
 	_pixels_row = HBoxContainer.new()
 	_tools_3d.add_child(_pixels_row)

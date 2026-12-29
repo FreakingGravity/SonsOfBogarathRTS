@@ -57,11 +57,17 @@ var _card_space := Transform2D()
 func _init() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_STOP
-	texture_filter = TEXTURE_FILTER_NEAREST
+	refit()
+	add_to_group(WGView3D.GROUP)
 	focus_mode = FOCUS_ALL
 	process_mode = PROCESS_MODE_ALWAYS
 	visible = false
 	set_process(false)
+
+
+func refit() -> void:
+	texture_filter = WGView3D.canvas_filter()
+	queue_redraw()
 
 
 ## Shows the draw and returns once the cards have been read. The caption says who set it off.

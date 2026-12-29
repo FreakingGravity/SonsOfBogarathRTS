@@ -45,7 +45,7 @@
 			"The campaign saves itself every {shell.save_every|min} minutes and when you leave. Esc has a Save button too. The game can't save during a battle or while a world card is out.",
 			"There is one saved campaign, and **Continue** in the main menu goes on with it. When a new game saves for the first time, the old campaign is kept as campaign_before.bgw in the game's user data folder.",
 			"## Settings",
-			"Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
+			"**Pixelated look** turns the large pixels on and off. Without them everything is drawn smoothly, which is more work for the graphics card. Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
 			"**Multiplayer** is not in the game yet. For now you play against nations that run themselves."
 		]},
 		{"id": "goblins", "group": "Playing", "title": "Goblins and goods", "text": [
@@ -68,6 +68,8 @@
 		]},
 		{"id": "buildings", "group": "Playing", "title": "Buildings and borders", "text": [
 			"Drag a building from the shelf and set it down inside your border. The price is paid at once. The ground has to be good, with room around it and a way to it. It can't lie on something you could still gather.",
+			"While a building is in your hand, the plan of your kind of town lies on the ground. **Gold plots** suit what you hold, grey outlines are for other buildings, and the dashes are streets to come. Let go near a gold plot and the building moves onto it and faces its street. Homes and work have places along the streets, a Storage Camp belongs where there is much to gather, and a Border Totem beside a road out of town.",
+			"It is only advice. You can build anywhere on your land, and with **Shift** held down the building stays exactly under your hand.",
 			"Every finished building claims a circle of land, so each one pushes your border out. Where the land of two nations meets, it goes to the one that is deeper inside its own.",
 			"Buildings are never destroyed, and you can't take them down again, so think before you let go.",
 			{"list": "buildings"},

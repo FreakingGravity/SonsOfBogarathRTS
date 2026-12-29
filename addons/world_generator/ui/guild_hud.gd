@@ -48,6 +48,8 @@ func _init() -> void:
 	_slab.add_theme_stylebox_override("panel", WGStone._box("panel", 1.0, Vector2(24, 18)))
 	add_child(_slab)
 	resized.connect(_lay_out)
+	# Text that wraps asks for far too much room until it knows how wide it is.
+	_slab.minimum_size_changed.connect(_lay_out, CONNECT_DEFERRED)
 
 
 func open(with: WGArmies, who: int, colors: Array, id := -1) -> void:
@@ -110,8 +112,13 @@ func _label(text: String, letters := 15, color := WGStone.TEXT, breaks := false)
 	if breaks:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = SIZE_EXPAND_FILL
-	else:
-		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return l
+
+
+## A line that takes the room there is, and is cut off where that ends.
+func _filling(l: Label) -> Label:
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.size_flags_horizontal = SIZE_EXPAND_FILL
 	return l
 
 
@@ -258,7 +265,7 @@ func _fill_lists() -> void:
 	var bar := _box(8, true)
 	right.add_child(bar)
 	var count := _label("Everybody, %d" % all.size(), 16, WGStone.AMBER)
-	count.size_flags_horizontal = SIZE_EXPAND_FILL
+	_filling(count)
 	bar.add_child(count)
 	bar.add_child(_label("Sort by", 14, WGStone.MUTED))
 	var sorts := OptionButton.new()
@@ -300,8 +307,7 @@ func _army_card(a: Dictionary) -> Control:
 	var color: Color = _colors[player % _colors.size()]
 	top.add_child(_drawn(Vector2(26, 24), func(on: Control): WGWarBook._flag(on, Vector2(3, 21), 1.0, color)))
 	var title := _label(_army_name(a.id), 17)
-	title.size_flags_horizontal = SIZE_EXPAND_FILL
-	top.add_child(title)
+	top.add_child(_filling(title))
 	top.add_child(_label("%s. %s" % [_gangs(a.cards.size()), WGWarBook.state(armies, player, a)] if not a.cards.is_empty() else "No gangs", 14, WGStone.MUTED))
 	if a.chief.is_empty():
 		box.add_child(_label("No commander", 15, WGStone.BAD))
@@ -340,12 +346,12 @@ func _folk_row(one: Dictionary) -> Control:
 	row.offset_right = -10
 	b.add_child(row)
 	var called := _label(one.who.name, 15, WGStone.AMBER if one.who.own else WGStone.TEXT)
-	called.size_flags_horizontal = SIZE_EXPAND_FILL
+	_filling(called)
 	called.size_flags_vertical = SIZE_EXPAND_FILL
 	called.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(called)
 	var what := _label(does(one), 13, WGStone.MUTED)
-	what.size_flags_horizontal = SIZE_EXPAND_FILL
+	_filling(what)
 	what.size_flags_vertical = SIZE_EXPAND_FILL
 	what.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(what)
@@ -465,7 +471,7 @@ func _fill_question() -> void:
 	var g := armies.guild
 	var a := armies.army(player, asked.army)
 	var who: Dictionary = a.chief
-	_content.add_child(WGStone.title("Put them off duty?" if asked.how == "rest" else "Retire them?", 34))
+	_content.add_child(WGStone.title(("Put %s off duty?" if asked.how == "rest" else "Retire %s?") % who.name, 34))
 	var some := _list("question")
 	_content.add_child(_lists.question)
 	var follow := g.followers(player, who.id)

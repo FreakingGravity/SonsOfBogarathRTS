@@ -9,6 +9,8 @@ const PAPER := WGDeckHud.PAPER
 const PAPER_SHADE := WGDeckHud.PAPER_SHADE
 const INK := WGDeckHud.INK
 const RULE := WGDeckHud.RULE
+## A building jumps to a marked place within so many metres.
+const SNAP := 22.0
 const WOOD := Color("#8a5c37")
 ## Lies behind the small models until they are cut out.
 const TILE := Color("#6b705c")
@@ -46,6 +48,7 @@ var _says: Array[Dictionary] = []
 var _said := 0
 var _shelf: Array[Dictionary] = []
 var _models: SubViewport
+var _art := ART
 ## The models of the shelf without their background, once they are drawn.
 var _cut: ImageTexture
 var _order: Array[String] = []
@@ -70,7 +73,8 @@ var _checked := Vector2.INF
 func _init() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_to_group(WGView3D.GROUP)
+	texture_filter = WGView3D.canvas_filter()
 	clip_contents = true
 	visible = false
 
@@ -102,6 +106,13 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	towns.happened.connect(_on_happened)
 	towns.clash.connect(_on_clash)
 	show_models()
+
+
+func refit() -> void:
+	texture_filter = WGView3D.canvas_filter()
+	if towns:
+		show_models()
+	queue_redraw()
 
 
 ## Draws the shelf again, because the way this nation builds has changed.
@@ -673,9 +684,12 @@ func _carry() -> void:
 		if cell == Vector2.INF or shelf:
 			view.towns.ghost = {}
 		else:
+			var plot := _plot_near(cell)
+			if plot:
+				cell = plot.at
 			_why = towns.refusal(player, _held_kind, cell)
-			_target = {"cell": cell}
-			view.towns.ghost = {"player": player, "kind": _held_kind, "cell": cell, "fits": _why == ""}
+			_target = {"cell": cell, "plot": plot}
+			view.towns.ghost = {"player": player, "kind": _held_kind, "cell": cell, "fits": _why == "", "turn": plot.get("turn", 0.0)}
 		view.towns.dirty = true
 	elif cell != Vector2.INF:
 		view.towns.held = {"player": player, "id": _held_id, "cell": cell}
@@ -686,13 +700,46 @@ func _carry() -> void:
 			_why = "That belongs to nation %d." % (_target.player + 1)
 
 
+## Lays the template of the nation's own kind of town on the ground.
+func _show_guide() -> void:
+	var stand: int = towns.towns[player].buildings.size()
+	var guide := view.towns.guide
+	if guide.get("kind", "") == _held_kind and guide.stand == stand:
+		return
+	var role: String = towns.kinds[_held_kind].get("plot", "")
+	guide = {"player": player, "kind": _held_kind, "stand": stand, "places": towns.places(player, _held_kind), "others": [], "streets": []}
+	if role in ["home", "work"] and guide.places:
+		guide.others = towns.places(player, "garden" if role == "home" else "hut", 8)
+		var reach := 0.0
+		for p: Dictionary in guide.places + guide.others:
+			reach = maxf(reach, p.at.distance_to(towns.hearth(player).at) * towns._world.cell_meters())
+		guide.streets = WGCity.sketch(towns, player, reach + 20.0)
+	view.towns.guide = guide
+
+
+## The place on the template that the hand is over. With Shift, the hand ignores the template.
+func _plot_near(cell: Vector2) -> Dictionary:
+	_show_guide()
+	if Input.is_key_pressed(KEY_SHIFT):
+		return {}
+	var least := SNAP / towns._world.cell_meters()
+	var best := {}
+	for p: Dictionary in view.towns.guide.places:
+		if p.at.distance_to(cell) < least:
+			least = p.at.distance_to(cell)
+			best = p
+	return best
+
+
 func _drop() -> void:
 	if _held:
 		_carry()
 		_drop_held()
 	elif _held_kind != "":
+		# The hand may have moved since the last picture.
+		_carry()
 		if _target:
-			var why := towns.build(player, _held_kind, _target.cell)
+			var why := towns.build(player, _held_kind, _target.cell, _target.plot)
 			if why == "":
 				for v: Dictionary in towns.towns[player].folk:
 					if v.job.get("id", -1) == towns.towns[player].buildings[-1].id:
@@ -729,6 +776,7 @@ func _let_go() -> void:
 	if view:
 		view.aiming = false
 		view.towns.ghost = {}
+		view.towns.guide = {}
 		view.towns.held = {}
 		view.towns.dirty = true
 		view.wake()
@@ -739,6 +787,7 @@ func _let_go() -> void:
 ## Draws every building and heap once, side by side, into a small picture.
 func _draw_models() -> void:
 	_order.clear()
+	_art = ART if WGView3D.pixelated else ART * 2
 	if not towns.exists():
 		return
 	var some: Array[Array] = []
@@ -751,7 +800,7 @@ func _draw_models() -> void:
 		some.append([WGTownMeshes.heap(good), 0.56])
 	_models = SubViewport.new()
 	_models.own_world_3d = true
-	_models.size = Vector2i(ART * some.size(), ART)
+	_models.size = Vector2i(_art * some.size(), _art)
 	_models.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_models)
 	var look := ShaderMaterial.new()
@@ -804,6 +853,7 @@ func _draw_models() -> void:
 	air.environment.background_mode = Environment.BG_COLOR
 	air.environment.background_color = TILE
 	_models.add_child(air)
+	WGView3D.smoothen(_models, 0.0 if WGView3D.pixelated else 1.5)
 	_cut_out(_models)
 
 
@@ -825,13 +875,13 @@ func _cut_out(from: SubViewport) -> void:
 	var todo: Array[Vector2i] = []
 	for x in wide:
 		todo.append(Vector2i(x, 0))
-		todo.append(Vector2i(x, ART - 1))
-	for y in ART:
-		for x in range(0, wide, ART):
+		todo.append(Vector2i(x, _art - 1))
+	for y in _art:
+		for x in range(0, wide, _art):
 			todo.append(Vector2i(x, y))
 	while not todo.is_empty():
 		var p: Vector2i = todo.pop_back()
-		if p.x < 0 or p.y < 0 or p.x >= wide or p.y >= ART:
+		if p.x < 0 or p.y < 0 or p.x >= wide or p.y >= _art:
 			continue
 		var c := image.get_pixelv(p)
 		if c.a < 0.5 or absf(c.r - ground.r) + absf(c.g - ground.g) + absf(c.b - ground.b) > 0.05:
@@ -845,7 +895,7 @@ func _cut_out(from: SubViewport) -> void:
 func _draw_model(id: String, box: Rect2, tint := Color.WHITE) -> void:
 	var i := _order.find(id)
 	if i >= 0 and _models:
-		draw_texture_rect_region(_cut if _cut else _models.get_texture(), box, Rect2(i * ART, 0, ART, ART), tint)
+		draw_texture_rect_region(_cut if _cut else _models.get_texture(), box, Rect2(i * _art, 0, _art, _art), tint)
 
 
 # --- Drawing -------------------------------------------------------------------------------
@@ -1091,6 +1141,10 @@ func advice() -> String:
 		does[v.job.get("do", "")] = true
 	if t.auto:
 		return ""
+	if _held_kind != "" and towns.kinds[_held_kind].get("plot", "") in ["home", "work"]:
+		var kind: Dictionary = towns.habits.get(towns.habit(player), {})
+		if kind.get("grows", "") != "":
+			return "%s: %s" % [kind.name, kind.grows]
 	if not does.has("gather") and not does.has("farm"):
 		return "Pick up a goblin and drop it on a berry bush, some trees or a pile of stone."
 	if t.hungry:
@@ -1131,6 +1185,16 @@ func _draw_note() -> void:
 	_line(box.position + Vector2(16, 23), text, 20, AMBER if _note_left > 0.0 else TEXT)
 
 
+func _place_text() -> String:
+	if _target.plot.is_empty():
+		return "Set it down. The marked places fit your town" if view.towns.guide.places else "Set it down"
+	match _target.plot.role:
+		"home": return "A good place to live"
+		"work": return "A good place to work"
+		"store": return "Close to many things to carry"
+	return "Beside the road out of town"
+
+
 ## What the hand is over, or what would happen if it opened.
 func _draw_tag() -> void:
 	var text := ""
@@ -1139,7 +1203,7 @@ func _draw_tag() -> void:
 		text = _why if _why != "" else _held_text()
 		bad = _why != ""
 	elif _held_kind != "":
-		text = _why if _why != "" else ("Set it down" if _target else "")
+		text = _why if _why != "" else (_place_text() if _target else "")
 		bad = _why != ""
 	elif _held_id >= 0:
 		text = _why if _why != "" else _order_text(_target)

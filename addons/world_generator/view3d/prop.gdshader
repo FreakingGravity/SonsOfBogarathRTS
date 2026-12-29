@@ -72,7 +72,7 @@ void fragment() {
 	vec3 result;
 	if (is_shadow > 0.5) {
 		// Skid marks are drawn heavier than shadows.
-		if (stroke(FRAGCOORD.xy, 0.0) > (is_shadow > 0.9 ? 0.62 : 0.86)) {
+		if (stroke(drawn_at(FRAGCOORD.xy), 0.0) > (is_shadow > 0.9 ? 0.62 : 0.86)) {
 			discard;
 		}
 		result = vec3(0.045, 0.034, 0.036);
@@ -85,7 +85,7 @@ void fragment() {
 		lit = lit * lit * 1.05 + 0.06;
 		if (planted) {
 			// Dabs of light and dark, like leaves and rough stone.
-			vec3 dab = floor((at - vec3(root.x, 0.0, root.y)) / max(length(dFdx(at)) * 2.0, 0.6));
+			vec3 dab = floor((at - vec3(root.x, 0.0, root.y)) / max(length(dFdx(at)) * 2.0 * max(smooth_ink, 1.0), 0.6));
 			lit += (fract(sin(dot(dab, vec3(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * 0.26;
 			lit *= 1.0 - texture(light_map, root / world_size + 0.5).b * 0.5;
 		}

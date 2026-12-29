@@ -16,7 +16,9 @@ var tool: Control
 var menu: WGMainMenu
 ## Whether the world is a campaign started from the menu. Only those are saved by themselves.
 var campaign := false
-var settings := {"fullscreen": false, "vsync": true, "ui_size": 1.0, "art_pixels": WGView3D.ART_PIXELS}
+## Where the settings are kept.
+var settings_file := SETTINGS
+var settings := {"fullscreen": false, "vsync": true, "ui_size": 1.0, "pixelated": true, "art_pixels": WGView3D.ART_PIXELS}
 
 var _curtain: Control
 var _loading: Control
@@ -506,17 +508,27 @@ func _show_settings(back: Callable) -> void:
 	var box := _open_sheet("settings", "Settings", done, 520.0)
 	_tick(box, "Full screen", settings.fullscreen, func(on: bool): settings.fullscreen = on; _apply_settings())
 	_tick(box, "Vertical sync", settings.vsync, func(on: bool): settings.vsync = on; _apply_settings())
-	_slide(box, "Art pixels", 160, 900, 10, settings.art_pixels, func(v: float) -> String: return str(int(v)), func(v: float): settings.art_pixels = int(v); _apply_settings())
+	var fine: Array[HSlider] = []
+	_tick(box, "Pixelated look", settings.pixelated, func(on: bool):
+		settings.pixelated = on
+		fine[0].editable = on
+		fine[0].get_parent().modulate.a = 1.0 if on else 0.4
+		_apply_settings())
+	fine.append(_slide(box, "Art pixels", 160, 900, 10, settings.art_pixels, func(v: float) -> String: return str(int(v)), func(v: float): settings.art_pixels = int(v); _apply_settings()))
+	fine[0].editable = settings.pixelated
+	fine[0].get_parent().modulate.a = 1.0 if settings.pixelated else 0.4
 	# The size changes when the slider is let go, or it would run away from the mouse.
 	var s := _slide(box, "Size of the interface", 0.7, 2.0, 0.05, settings.ui_size, func(v: float) -> String: return "%d%%" % roundi(v * 100.0), func(v: float): settings.ui_size = v)
 	s.drag_ended.connect(func(_changed: bool): _apply_settings())
-	_words(box, "Fewer art pixels look rougher and run faster.")
+	_words(box, "Fewer art pixels look rougher and run faster. Without the pixelated look everything is drawn smoothly, which is the most work for the graphics card.")
 	_plate(box, "Back", func(): _apply_settings(); done.call()).grab_focus(true)
 
 
 func _apply_settings() -> void:
+	WGView3D.show_pixels(get_tree(), settings.pixelated)
 	if tool:
 		tool._space.art_pixels = int(settings.art_pixels)
+		tool._pixels_row.visible = settings.pixelated and tool._space.sketch
 	if DisplayServer.get_name() == "headless":
 		return
 	var w := get_window()
@@ -529,7 +541,7 @@ func _apply_settings() -> void:
 
 func _load_settings() -> void:
 	var file := ConfigFile.new()
-	if file.load(SETTINGS) == OK:
+	if file.load(settings_file) == OK:
 		for key: String in settings:
 			settings[key] = file.get_value("game", key, settings[key])
 
@@ -538,4 +550,4 @@ func _keep_settings() -> void:
 	var file := ConfigFile.new()
 	for key: String in settings:
 		file.set_value("game", key, settings[key])
-	file.save(SETTINGS)
+	file.save(settings_file)

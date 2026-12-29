@@ -1,5 +1,5 @@
 shader_type spatial;
-// Draws over the finished picture: a one-pixel ink line around every shape, found from depth.
+// Draws over the finished picture: a thin ink line around every shape, found from depth.
 render_mode unshaded, depth_test_disabled, depth_draw_never, fog_disabled, cull_disabled;
 
 #include "sketch.gdshaderinc"
@@ -33,7 +33,7 @@ float closeness(vec2 uv, mat4 unproject) {
 }
 
 void fragment() {
-	vec2 px = 1.0 / VIEWPORT_SIZE;
+	vec2 px = max(smooth_ink * 0.75, 1.0) / VIEWPORT_SIZE;
 	float c = closeness(SCREEN_UV, INV_PROJECTION_MATRIX);
 	float left = closeness(SCREEN_UV - vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
 	float right = closeness(SCREEN_UV + vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
