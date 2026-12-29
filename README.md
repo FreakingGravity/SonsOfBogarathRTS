@@ -212,6 +212,9 @@ which is the cave layer under the island. The lobby ends with `started`, and wha
 of nations and of those underwater is not used. The moods of the others are `tempers` under `army` in
 `tables/80_battles.json`. A seat that no person sits on is played by `_others_play()`.
 
+A confirmed creature is added to `WGAlbum` (`core/wg_album.gd`) with its name and picture. The handbook shows the
+album in its last chapter. It is kept in the folder `creature_book` in the game's user data folder.
+
 ## Add bodies, animals and creature cards
 
 They are in `addons/world_generator/tables/40_creatures.json`. Add your own in a file in `world_tables/`, or

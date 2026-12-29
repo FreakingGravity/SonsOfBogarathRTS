@@ -14,6 +14,9 @@ var save_file := "user://campaign.bgw"
 ## Flag, color and words of the player. One for all campaigns.
 var nation_file := "user://nation.json"
 var nation: WGNation
+## Where the pictures of the creatures are kept that the player has made.
+var album_folder := "user://creature_book"
+var album: WGAlbum
 var at := At.MENU
 var tool: Control
 var menu: WGMainMenu
@@ -52,6 +55,7 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	_load_settings()
 	nation = WGNation.load_file(nation_file)
+	album = WGAlbum.new(album_folder)
 	menu = WGMainMenu.new()
 	add_child(menu)
 	menu.new_game.connect(_show_new_game)
@@ -123,6 +127,7 @@ func open_lobby(island: Dictionary) -> void:
 	menu.visible = false
 	lobby = WGLobby.new(island.get("player_count", 6), island.world_seed)
 	lobby.nation = nation
+	lobby.album = album
 	lobby.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(lobby)
 	move_child(lobby, _curtain.get_index())
@@ -529,7 +534,7 @@ func _show_handbook(back: Callable) -> void:
 	_kind = "handbook"
 	_back = back
 	_curtain.visible = true
-	_sheet = WGHandbook.new(null, _chapter)
+	_sheet = WGHandbook.new(null, _chapter, album)
 	_sheet.closed.connect(back)
 	add_child(_sheet)
 

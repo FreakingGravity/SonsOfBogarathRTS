@@ -1,7 +1,8 @@
 class_name WGLobby
 extends WGDeckHud
 ## The table before a match. Everybody chooses a body, which also says where their nation starts, is dealt
-## cards, may draw once more for the ones they don't keep, and drops the best into the pot. At the end the
+## cards, may draw once more for the ones they don't keep, and drops the best into the pot. The player gives the
+## creature a name, and it is stamped into the album at the back of the handbook with its picture. At the end the
 ## creatures of all players stand side by side, except those that somebody keeps under a cloth.
 ##
 ## A seat is { human, temper, shows, phase }. Only the first one is a person so far. The others are run by
@@ -10,7 +11,7 @@ extends WGDeckHud
 ## Everybody is ready: { homes, tempers, creatures } for WGGameShell.start_game().
 signal started(brought: Dictionary)
 
-enum Step { BODY, CARDS, REVEAL }
+enum Step { BODY, CARDS, NAME, REVEAL }
 
 ## Everything is laid out on a picture of this size and scaled to the window.
 const ROOM := Vector2(1600, 900)
@@ -32,13 +33,19 @@ const TABLE := 590.0
 const SPAWN_COLORS := {"land": Color("#9cc04f"), "sea": Color("#5fb8d8"), "deep": Color("#b98ae8")}
 const SPAWN_WORDS := {"land": "Starts on the land, under the open sky.", "sea": "Starts on the seabed, deep under water.",
 	"deep": "Starts in the Deep Dark, the caves under the island."}
-const STEPS: PackedStringArray = ["1  Body", "2  Cards", "3  Reveal"]
+const STEPS: PackedStringArray = ["1  Body", "2  Cards", "3  Name", "4  Reveal"]
 const DEALT := 0.45
+## The name goes on a tag that hangs on the pot.
+const TAG := Rect2(500, 604, 440, 128)
+## How long the new page of the album is seen before the reveal.
+const STAMPED := 2.8
 const BETWEEN := 0.14
 
 ## Color and flag of the player.
 var nation: WGNation: set = _set_nation
 var colors: Array[Color] = USUAL
+## Where the finished creature is kept, if anywhere.
+var album: WGAlbum
 var creatures: WGCreatures
 var tables: WGTables
 var seats: Array[Dictionary] = []
@@ -52,6 +59,11 @@ var _stands: Array[WGCreatureStand] = []
 var _hits: Array[Dictionary] = []
 var _over := {}
 var _flag: Texture2D
+var _name := LineEdit.new()
+## The new page of the album, and whether its picture is still being taken.
+var _page := {}
+var _photo: Texture2D
+var _taking := false
 var _mouse := Vector2(-1000, -1000)
 var _held := ""
 var _grab := Vector2.ZERO
@@ -83,6 +95,21 @@ func _init(count := 6, roll_seed := 1, with: WGTables = null) -> void:
 		add_seat()
 	picked = creatures.bodies.keys()[0]
 	visible = true
+	_name.max_length = WGAlbum.LONGEST
+	_name.visible = false
+	_name.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name.context_menu_enabled = false
+	_name.add_theme_font_override("font", title_font())
+	for look: String in ["normal", "focus", "read_only"]:
+		_name.add_theme_stylebox_override(look, StyleBoxEmpty.new())
+	_name.add_theme_color_override("font_color", INK)
+	_name.add_theme_color_override("caret_color", INK)
+	_name.add_theme_color_override("font_placeholder_color", Color(INK, 0.4))
+	_name.add_theme_color_override("selection_color", Color(0.55, 0.35, 0.75, 0.4))
+	_name.text_submitted.connect(func(_text: String): press("bell"))
+	add_child(_name)
+	# Whatever is clicked, the letters go on the tag.
+	focus_entered.connect(func(): if step == Step.NAME: _name.grab_focus.call_deferred())
 
 
 func _ready() -> void:
@@ -225,6 +252,12 @@ func press(what: String, id := "") -> void:
 					_came.append(_step_time - 10.0)
 				else:
 					_say("Something else sits in the room it makes.")
+		"back":
+			if step == Step.NAME:
+				_go(Step.CARDS)
+				_dealt = 0.0
+				_came = creatures.nations[0].hand.map(func(_id): return -10.0)
+				grab_focus()
 		"bell":
 			_ring()
 	queue_redraw()
@@ -292,16 +325,28 @@ func _ring() -> void:
 		Step.CARDS:
 			if _dealt < 0.0:
 				_say("Your cards are still in the crate.")
-			elif not creatures.finish(0):
+			elif not creatures.is_full(0):
 				_say("There is room for %d more. Drop a card into the pot." % creatures.plays_left(0))
 			else:
+				_name.placeholder_text = creatures.creature(0).kind
+				_go(Step.NAME)
+				_name.grab_focus()
+		Step.NAME:
+			creatures.call_it(0, _name.text)
+			if creatures.finish(0):
 				seats[0].phase = "ready"
 				for i in range(1, seats.size()):
 					while seats[i].phase != "ready":
 						_move(i)
 				_go(Step.REVEAL)
+				grab_focus()
+				_take_picture()
 		Step.REVEAL:
-			if _step_time > 0.8:
+			if _step_time < STAMPED:
+				# Seen enough of the stamp.
+				if _step_time > 0.4 and not _taking:
+					_step_time = STAMPED
+			elif _step_time > STAMPED + 0.8:
 				started.emit(result())
 
 
@@ -311,6 +356,7 @@ func _go(to: Step) -> void:
 	_from = 0
 	_slide = 0.0
 	_held = ""
+	_name.visible = step == Step.NAME
 	for stand in _stands:
 		stand.alive = true
 
@@ -318,6 +364,63 @@ func _go(to: Step) -> void:
 ## What the match needs to know.
 func result() -> Dictionary:
 	return {"homes": creatures.nations.map(func(n): return creatures.spawn_of(n.body)), "tempers": seats.map(func(s): return s.temper), "creatures": creatures.to_dict()}
+
+
+## Stamps the finished creature into the album.
+func _take_picture() -> void:
+	_taking = true
+	var stand := _stands[0]
+	var made := creatures.creature(0)
+	var home := creatures.spawn_of(made.body)
+	_page = {"name": made.name, "kind": made.kind, "body": made.body, "home": home, "day": Time.get_date_string_from_system()}
+	_photo = null
+	stand.show_creature(made)
+	while not stand.ready_to_see():
+		await get_tree().process_frame
+	# It holds still and looks at the camera.
+	stand.yaw = 0.6 + PI
+	stand.bounce = 0.0
+	stand._place()
+	stand.alive = false
+	for i in 3:
+		await get_tree().process_frame
+	var seen := stand.get_texture().get_image() if DisplayServer.get_name() != "headless" else null
+	stand.alive = true
+	var image := _develop(seen) if seen else null
+	_photo = ImageTexture.create_from_image(image) if image else picture("body_" + made.body)
+	_step_time = 0.0
+	if album:
+		var err := album.add(made, home, image)
+		if err != OK:
+			_say("The picture could not be kept: %s" % error_string(err))
+	_taking = false
+
+
+## The creature in front of the cellar, as it hung over the pot, with somebody at the edge who wasn't asked.
+func _develop(seen: Image) -> Image:
+	var corner := Vector2i((STAGE.position / ART).round())
+	var out := _painted("room").get_region(Rect2i(corner, Vector2i((STAGE.size / ART).round())))
+	var guy := _painted("guy")
+	guy.resize(roundi(guy.get_width() * 0.75), roundi(guy.get_height() * 0.75), Image.INTERPOLATE_NEAREST)
+	for y in guy.get_height():
+		for x in mini(guy.get_width(), 40):
+			guy.set_pixel(x, y, guy.get_pixel(x, y) * Color(0.33, 0.33, 0.43))
+	out.blend_rect(guy, Rect2i(Vector2i.ZERO, guy.get_size()), Vector2i(GUY / ART) - corner)
+	var pot := _painted("cauldron")
+	out.blend_rect(pot, Rect2i(Vector2i.ZERO, pot.get_size()), Vector2i(POT.position / ART) - corner)
+	if out.get_size() != seen.get_size():
+		out.resize(seen.get_width(), seen.get_height(), Image.INTERPOLATE_NEAREST)
+	seen.convert(Image.FORMAT_RGBA8)
+	out.blend_rect(seen, Rect2i(Vector2i.ZERO, seen.get_size()), Vector2i.ZERO)
+	return out
+
+
+func _painted(id: String) -> Image:
+	var out := WGStone.texture("lobby_" + id).get_image()
+	if out.is_compressed():
+		out.decompress()
+	out.convert(Image.FORMAT_RGBA8)
+	return out
 
 
 func scroll(by: int) -> void:
@@ -481,10 +584,14 @@ func _draw() -> void:
 		_draw_crate()
 		_draw_played()
 		_draw_panel()
+	if step == Step.NAME:
+		_draw_tag()
 	_draw_steps()
 	_draw_bell()
 	_draw_bar()
 	_draw_held()
+	if step == Step.REVEAL and _step_time < STAMPED:
+		_draw_album()
 	if _said > 0.0:
 		var wide := WGStone.width(_message, roundi(24 * _s())) / _s() + 50.0
 		var box := Rect2(800.0 - wide * 0.5, 184, wide, 40)
@@ -612,6 +719,8 @@ func _draw_stage() -> void:
 	_stand_box(0, Rect2(STAGE.position + Vector2(0, bob), STAGE.size))
 	var made := creatures.make(picked, []) if step == Step.BODY else creatures.creature(0)
 	var title: String = made.get("name", "")
+	if step == Step.NAME and WGAlbum.tidy(_name.text) != "":
+		title = WGAlbum.tidy(_name.text)
 	_head(Vector2(STAGE.position.x - 60, 252), title, 30, WGStone.AMBER, STAGE.size.x + 120, HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -759,11 +868,14 @@ func _draw_panel() -> void:
 
 ## Three planks that say where this evening is going.
 func _draw_steps() -> void:
-	for i in 3:
-		var box := Rect2(1010 + i * 6, 668 + i * 58, 232, 48)
+	for i in STEPS.size():
+		var box := Rect2(1010 + i * 6, 650 + i * 56, 232, 48)
 		var now := i == int(step)
 		draw_set_transform(Vector2.ZERO)
-		WGStone.plate(self, _r(box), now, i > int(step))
+		var back := step == Step.NAME and i == Step.CARDS
+		if back:
+			_hit(box, "back")
+		WGStone.plate(self, _r(box), now or _is_over("back") and back, i > int(step))
 		_head(box.position + Vector2(20, 34), STEPS[i], 25, WGStone.AMBER if now else (WGStone.GOOD if i < int(step) else WGStone.MUTED))
 
 
@@ -776,7 +888,7 @@ func _draw_bell() -> void:
 	draw_texture_rect(picture, Rect2(-105, 0, 210, 260), false, Color(1.15, 1.15, 1.15) if over else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
 	_hit(BELL, "bell")
-	var text: String = ["Take this body", "Creature is done", "Start the match"][step]
+	var text: String = ["Take this body", "Creature is done", "Confirm", "Start the match"][step]
 	var box := Rect2(1340, 862, 200, 32)
 	WGStone.strip(self, _r(box))
 	_line(box.position + Vector2(0, 23), text, 21, Color.WHITE if over else WGStone.AMBER, 200, HORIZONTAL_ALIGNMENT_CENTER)
@@ -850,6 +962,55 @@ func _draw_body_cell(id: String, box: Rect2) -> void:
 	var traits: Dictionary = creatures.make(id, []).traits
 	_line(box.position + Vector2(9, 145), "Spd %.1f   Str %.1f   Tgh %.1f" % [traits.speed, traits.strength, traits.toughness], 18, WGStone.AMBER)
 	_hit(box, "body", id)
+
+
+## A paper tag on two strings. The field for the name lies on it.
+func _draw_tag() -> void:
+	draw_set_transform(Vector2.ZERO)
+	for x: float in [TAG.position.x + 60, TAG.end.x - 60]:
+		draw_line(_v(Vector2(lerpf(x, 720.0, 0.18), 566)), _v(Vector2(x, TAG.position.y + 14)), Color("#a5895a"), 3.0 * _s())
+	draw_rect(_r(Rect2(TAG.position + Vector2(5, 7), TAG.size)), Color(0, 0, 0, 0.4))
+	draw_rect(_r(TAG.grow(3)), INK)
+	draw_rect(_r(TAG), PAPER)
+	for x: float in [TAG.position.x + 60, TAG.end.x - 60]:
+		draw_circle(_v(Vector2(x, TAG.position.y + 14)), 6.0 * _s(), INK)
+	var letters := roundi(20 * _s())
+	draw_string(text_font(), _v(TAG.position + Vector2(0, 30)), "Name your creature", HORIZONTAL_ALIGNMENT_CENTER, TAG.size.x * _s(), letters, INK)
+	draw_rect(_r(Rect2(TAG.position + Vector2(24, 86), Vector2(TAG.size.x - 48, 2))), Color(INK, 0.6))
+	draw_string(text_font(), _v(TAG.position + Vector2(0, 114)), "Optional", HORIZONTAL_ALIGNMENT_CENTER, TAG.size.x * _s(), roundi(17 * _s()), Color(INK, 0.7))
+	var field := _r(Rect2(TAG.position + Vector2(20, 36), Vector2(TAG.size.x - 40, 50)))
+	var size_now := roundi(28 * _s())
+	if _name.get_theme_font_size("font_size") != size_now:
+		_name.add_theme_font_size_override("font_size", size_now)
+	if _name.position != field.position or _name.size != field.size:
+		_name.position = field.position
+		_name.size = field.size
+
+
+## A flash, then the picture comes down on the last page of the handbook.
+func _draw_album() -> void:
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.03, 0.72 * clampf((STAMPED - _step_time) * 3.0, 0.0, 1.0)))
+	var gone := clampf((_step_time - STAMPED + 0.35) / 0.35, 0.0, 1.0)
+	var drop := Vector2(0, 760.0 * gone * gone)
+	draw_rect(_r(Rect2(Vector2(372, 206) + drop, Vector2(856, 640))), Color("#3a2a1c"))
+	for side in 2:
+		var leaf := Rect2(Vector2(388 + side * 414, 220) + drop, Vector2(410, 610))
+		draw_rect(_r(leaf), Color("#cdb98a"))
+		for k in 5:
+			var by := 410.0 - (k + 1) * 9.0 if side == 0 else k * 9.0
+			draw_rect(_r(Rect2(leaf.position + Vector2(by, 0), Vector2(9, 610))), Color(0.2, 0.12, 0.05, 0.05 * ((k + 1) if side == 0 else (5 - k))))
+	_head(Vector2(398, 300) + drop, "Creatures you made", 34, Color("#5d3a1c"), 390, HORIZONTAL_ALIGNMENT_CENTER)
+	for k in 9:
+		draw_rect(_r(Rect2(Vector2(428, 350 + k * 48) + drop, Vector2(320, 2))), Color(0.3, 0.2, 0.1, 0.25))
+	var t := clampf((_step_time - 0.35) / 0.3, 0.0, 1.0)
+	if t > 0.0 and _photo:
+		var hit := maxf(1.0 - absf(_step_time - 0.70) * 8.0, 0.0)
+		var wide := WGPaper.STAMP * 1.75 * (1.0 + (1.0 - t * t) * 1.4)
+		var middle := Vector2(1006, 520) + drop + Vector2(0, 6.0 * hit)
+		WGPaper.stamp(self, _page, _photo, _r(Rect2(middle - wide * 0.5, wide)), 0.05 - (1.0 - t) * 0.3, t)
+	if _step_time < 0.35:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 0.98, 0.9, 1.0 - _step_time / 0.35))
 
 
 ## A sign for where a body starts: a hill in the sun, waves, or a cave with something in it.
@@ -927,7 +1088,7 @@ func _draw_reveal() -> void:
 		var here := mini(across, count - row * across)
 		var middle := room.position + Vector2(room.size.x * 0.5 + (i % across - (here - 1) * 0.5) * cell.x, row * cell.y)
 		var box := Rect2(middle - Vector2(cell.x * 0.5 - 5.0, 0), cell - Vector2(10, 8))
-		var up := _ease(clampf((_step_time - 0.12 * i) / 0.5, 0.0, 1.0))
+		var up := _ease(clampf((_step_time - STAMPED - 0.12 * i) / 0.5, 0.0, 1.0))
 		draw_set_transform(Vector2.ZERO)
 		WGStone.slab(self, _r(box))
 		draw_rect(_r(Rect2(box.position + Vector2(8, 8), Vector2(box.size.x - 16, 5))), colors[i % colors.size()])

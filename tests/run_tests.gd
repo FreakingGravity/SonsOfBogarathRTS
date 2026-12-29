@@ -4157,7 +4157,18 @@ func lobby() -> void:
 			if id in l.creatures.nations[0].hand:
 				l.play(id)
 		l.press("bell")
-		ok(l.step == WGLobby.Step.REVEAL, "a full creature is done")
+		ok(l.step == WGLobby.Step.NAME and not l.creatures.nations[0].done, "a full creature gets a name")
+		l.press("back")
+		ok(l.step == WGLobby.Step.CARDS and l.creatures.take_back(0, l.creatures.nations[0].cards[-1]), "there is a way back to the cards")
+		for id: String in l.creatures.nations[0].hand.duplicate():
+			if id in l.creatures.nations[0].hand:
+				l.creatures.play(0, id)
+		l.press("bell")
+		l._name.text = "  Uncle [b]Leg{s}  " if roll % 2 else "   "
+		l.press("bell")
+		ok(l.step == WGLobby.Step.REVEAL, "the bell confirms it")
+		var mine := l.creatures.creature(0)
+		ok(mine.name == ("Uncle b Leg s" if roll % 2 else mine.kind), "it has its name, or is called what it is")
 		ok(l.creatures.nations.all(func(n): return n.done), "and so are all the others")
 		l.press("share")
 		ok(not l.can_see(1) or l.seats[1].shows, "a cloth hides a creature")
@@ -4180,8 +4191,38 @@ func lobby() -> void:
 	l.queue_free()
 	await process_frame
 
+	# The album stays from game to game.
+	var folder := "user://test_creature_book"
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(file))
+	var album := WGAlbum.new(folder)
+	var some := WGCreatures.new(null, t)
+	some.gather(1, 9)
+	some.choose_for(0)
+	some.call_it(0, "A name that is much too long for any tag")
+	var image := Image.create_empty(176, 132, false, Image.FORMAT_RGBA8)
+	image.fill(Color.TOMATO)
+	ok(album.add(some.creature(0), "sea", image) == OK and album.add(some.creature(0).merged({"name": "Two"}, true), "land", null) == OK, "creatures are added")
+	album = WGAlbum.new(folder)
+	ok(album.pages.size() == 2 and album.pages[0].name.length() <= WGAlbum.LONGEST and album.pages[0].home == "sea", "and read again")
+	ok(album.picture(album.pages[0]).get_size() == Vector2(176, 132) and album.picture(album.pages[1]) != null, "with their pictures")
+	var book := WGHandbook.new(t, "album", album)
+	root.add_child(book)
+	ok(book.chapter == "album" and book.chapters[-1].id == "album" and book._text.find_children("*", "HFlowContainer", true, false)[0].get_child_count() == 2, "they are in the back of the handbook")
+	book.queue_free()
+	var broken := FileAccess.open(folder.path_join(WGAlbum.LIST), FileAccess.WRITE)
+	broken.store_string("[{")
+	broken.close()
+	album = WGAlbum.new(folder)
+	ok(album.pages.is_empty() and FileAccess.file_exists(folder.path_join(WGAlbum.LIST + ".broken")), "a broken list is kept aside")
+	album.add(some.creature(0), "sea", image)
+	ok(album.pages[0].picture != "0001.png", "and no old picture is written over")
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(file))
+
 	# From the menu into the caves, and back again from the save.
 	var game := WGGameShell.new()
+	game.album_folder = folder
 	game.save_file = "user://test_campaign.bgw"
 	if FileAccess.file_exists(game.save_file):
 		DirAccess.remove_absolute(game.save_file)
@@ -4212,7 +4253,18 @@ func lobby() -> void:
 	for id: String in table.creatures.nations[0].hand.duplicate():
 		table.play(id)
 	key.call(KEY_ENTER)
-	table._step_time = 2.0
+	ok(table.step == WGLobby.Step.NAME and table._name.has_focus(), "the tag waits for a name")
+	key.call(KEY_H)
+	ok(game._kind == "", "H is a letter there")
+	table._name.text = "Aunt Beetle"
+	key.call(KEY_ENTER)
+	ok(table.step == WGLobby.Step.REVEAL, "Enter confirms it")
+	while table._taking:
+		await process_frame
+	ok(game.album.pages.size() == 1 and game.album.pages[0].name == "Aunt Beetle" and game.album.pages[0].home == "deep", "it is stamped into the album")
+	key.call(KEY_ENTER)
+	ok(game.at == WGGameShell.At.LOBBY, "the first bell only turns the page")
+	table._step_time = 10.0
 	var brought := table.result()
 	var name: String = table.creatures.creature(0).name
 	key.call(KEY_ENTER)
@@ -4225,7 +4277,7 @@ func lobby() -> void:
 		var world: WGWorld = tab.world
 		ok(world.starts.size() == 4 and range(4).all(func(i): return world.starts[i].get("home", "land") == brought.homes[i]), "everybody starts where the body belongs")
 		ok(tab._towns.layer_of(0) == 0, "the many-legged one starts in the Deep Dark")
-		ok(tab._creatures.creature(0).name == name, "its creature came along")
+		ok(tab._creatures.creature(0).name == name, "its creature came along with its name")
 		ok(tab._config.tempers == brought.tempers or world.config.tempers == brought.tempers, "and the moods")
 		for i in 30:
 			await process_frame

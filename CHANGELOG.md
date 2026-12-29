@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Name your creature.** After the cards, write a name on the tag that hangs on the pot, or leave it empty, and ring
+  the bell to confirm. The game takes a picture of the creature and adds it to **Creatures you made**, a new chapter
+  at the back of the handbook. The collection is kept between games.
+- The pictures of the Digger and the Gloomwing show them from the front.
 - **Homes, tools and weapons work like the creatures.** Every nation has a base for each, and changes it with pieces, on
   the new Makes page of the book. The Stone Age has nine bases: Bone Hut, Hide Tent and Mud Den, Hand Axe, Digging Stick
   and Hammer Stone, Heavy Club, Long Spear and Throwing Stick. Later ages can add their own to the pool in the tables.

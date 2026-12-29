@@ -64,7 +64,9 @@
 			"- Click the crate again to swap all the others for new ones. Everybody gets this **one redraw**. You can also drop cards into the pot before it.",
 			"- Drop a card into the pot to play it. After the redraw, a click is enough. Click a played card to take it back.",
 			"- A creature has eight places for cards, and one card fits in each: size, skin, head, back, limbs, tail, element and mind. **The Second Lunchbox** needs no place, takes no room, and lets you play one more card.",
-			"## 3. The reveal",
+			"## 3. The name",
+			"Write a name on the tag that hangs on the pot, or leave it empty. Ring the bell to confirm your creature. If you want to change something first, click **2 Cards** to go back. Its picture is then taken and stamped into the back of this book, in the chapter **Creatures you made**.",
+			"## 4. The reveal",
 			"All creatures stand side by side. Click your own to put it under a cloth or to show it, at any time. The others decide that for themselves, so some stay under theirs. The bell starts the match.",
 			"## What it does for you",
 			"Its habits decide how your city is laid out and which spies you notice. A creature with very sharp eyes gives your town true sight. Everybody in your town and your armies looks like it, and they still call themselves goblins. Its traits don't count in battles yet. Wild animals live near resources all over the map.",
@@ -362,6 +364,10 @@
 			"## Edit",
 			"**Edit** turns the left button into a brush that shapes the ground and paints the land. The keys [lb] and [rb] change its size, and Ctrl+Z and Ctrl+Y undo and redo. Ground below the sea floods.",
 			"**Dev stuff** in the main menu opens the world generator on its own, without a campaign."
+		]},
+		{"id": "album", "group": "The back of the book", "title": "Creatures you made", "text": [
+			"Every creature you confirm before a match is saved here with its picture, its name and the date. The collection is kept between games. The newest creature comes first.",
+			{"album": "creatures"}
 		]}
 	]
 }

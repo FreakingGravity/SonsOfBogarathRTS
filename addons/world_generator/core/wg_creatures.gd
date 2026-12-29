@@ -270,10 +270,16 @@ func take_back(player: int, card: String) -> bool:
 	return true
 
 
+## Whether nothing more has to be played.
+func is_full(player: int) -> bool:
+	var n := nation(player)
+	return not n.done and n.body != "" and (plays_left(player) == 0 or not n.hand.any(func(id): return refusal(player, id) == ""))
+
+
 ## Ends the choice. The hand goes back into the deck.
 func finish(player: int) -> bool:
 	var n := nation(player)
-	if n.done or n.body == "" or plays_left(player) > 0 and n.hand.any(func(id): return refusal(player, id) == ""):
+	if not is_full(player):
 		return false
 	n.done = true
 	n.hand = []
@@ -282,13 +288,24 @@ func finish(player: int) -> bool:
 
 ## Lets a nation start over.
 func reset(player: int) -> void:
-	nation(player).merge({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}, "redrawn": false}, true)
+	nation(player).merge({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}, "redrawn": false, "called": ""}, true)
 
 
 ## A nation's creature as it stands, or {} before it has a body.
 func creature(player: int) -> Dictionary:
 	var n := nation(player)
-	return make(n.body, n.cards, _homes[player] if player >= 0 else "land", n.get("pulled", {})) if n.body != "" else {}
+	var out := make(n.body, n.cards, _homes[player] if player >= 0 else "land", n.get("pulled", {})) if n.body != "" else {}
+	if out:
+		# What it is, and what it is called if somebody gave it a name.
+		out.kind = out.name
+		if n.get("called", "") != "":
+			out.name = n.called
+	return out
+
+
+## Gives a nation's creature a name. With "" it is called what it is.
+func call_it(player: int, text: String) -> void:
+	nation(player).called = WGAlbum.tidy(text)
 
 
 ## How the towns of all nations grow, by the creatures they made. Nations that run themselves already know what

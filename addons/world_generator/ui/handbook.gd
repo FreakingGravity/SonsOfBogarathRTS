@@ -6,7 +6,8 @@ extends Control
 ## point, "1. " a step and "> " a tip, and ** stands around strong words. {town.eat} becomes that number from the
 ## roll tables, so the book is right after they change. Behind a | the number is turned into something else:
 ## |min minutes, |pct percent, |more and |less how far a factor is above or below 1. The other blocks are "picture"
-## (with numbered "marks"), "table" (what, words), and "list" and "cards", which show what is in the tables.
+## (with numbered "marks"), "table" (what, words), "list" and "cards", which show what is in the tables, and "album",
+## the creatures the player has made.
 
 ## The player has read enough.
 signal closed
@@ -28,6 +29,7 @@ var chapters: Array = []
 static var _pictures := {}
 
 var _tables: WGTables
+var _album: WGAlbum
 ## The pictures of bases and pieces, made when their page is opened.
 var _makes: WGMakeArt
 var _words := {}
@@ -40,7 +42,8 @@ var _plates := {}
 var _card := 1.42
 
 
-func _init(tables: WGTables = null, open_at := "") -> void:
+func _init(tables: WGTables = null, open_at := "", album: WGAlbum = null) -> void:
+	_album = album
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_STOP
 	_tables = tables if tables else WGTables.load_default()
@@ -292,6 +295,8 @@ func _add(block: Variant, to: Control = _text) -> void:
 		_add_list(block.list, block.get("notes", {}))
 	elif block.has("cards"):
 		_add_cards(block.cards)
+	elif block.has("album"):
+		_add_album()
 
 
 func _add_words(text: String, to: Control) -> void:
@@ -574,6 +579,24 @@ func _faces(id: String) -> Array:
 		"world_cards":
 			return t.cards.map(func(c): return [{"label": WGDeckHud.KINDS.get(c.kind, ""), "corner": "Stays" if c.get("lasts", 0) == 0 else "%s draws" % number(c.lasts)}.merged(c), c.id])
 	return []
+
+
+## Every creature the player has made, the newest first.
+func _add_album() -> void:
+	if _album == null or _album.pages.is_empty():
+		_add_words("> No creatures yet. Start a new game and confirm one to add it here.", _text)
+		return
+	var sheet := PanelContainer.new()
+	sheet.add_theme_stylebox_override("panel", WGStone._flat(Color("#a88f63"), Color("#5d4a2f"), 3, Vector2(18, 18)))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 18)
+	flow.add_theme_constant_override("v_separation", 20)
+	sheet.add_child(flow)
+	_text.add_child(sheet)
+	var wide := WGPaper.STAMP * _card * 0.95
+	for i in range(_album.pages.size() - 1, -1, -1):
+		var page := _album.pages[i]
+		flow.add_child(_canvas(wide, func(on: Control): WGPaper.stamp(on, page, _album.picture(page), Rect2(Vector2.ZERO, wide), (WGHash.unit(i, 77) - 0.5) * 0.07)))
 
 
 func _add_cards(id: String) -> void:
