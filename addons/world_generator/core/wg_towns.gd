@@ -1291,6 +1291,12 @@ func march_trip(player: int, from: Vector2, to: Vector2) -> Dictionary:
 func _set_natures(list: Array) -> void:
 	natures = list
 	_routes.clear()
+	# The maps these creatures find their ways on are made now, so the first trip doesn't hold up the game.
+	for t in towns:
+		var ways: Array = nature(t.player).get("ways", [])
+		for some: Array in [ways.filter(func(w): return w not in ["air", "dig"]), ways.filter(func(w): return w != "air") if ways.has("dig") else []]:
+			if not some.is_empty():
+				_wide_grid(t.home + "+" + "+".join(PackedStringArray(some)))
 
 
 ## What the creature of a nation can do, or {}. Rebels are still the same creatures.
