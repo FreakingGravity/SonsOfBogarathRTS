@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "menu", "handbook"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "lobby", "menu", "handbook"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -1287,13 +1287,13 @@ func creatures() -> void:
 		var reason := c.refusal(0, id)
 		refused += int(reason != "")
 		ok(c.play(0, id) == (reason == ""), "a card is played unless there is a reason against it")
-	ok(c.filled(0) == c.room(0) and refused == c.nations[0].drawn - c.nations[0].cards.size() and c.plays_left(0) == 0, "all the room is filled")
+	ok(c.nations[0].cards.size() >= 3 and c.filled(0) <= c.room(0) and (c.plays_left(0) == 0 or c.nations[0].hand.all(func(id): return c.refusal(0, id) != "")), "cards are played until nothing fits")
 	var first: String = c.nations[0].cards[0]
 	ok(c.take_back(0, first) and c.nations[0].hand.has(first) and c.play(0, first), "a card can be taken back and played again")
 	ok(c.finish(0) and c.nations[0].hand.is_empty() and not c.choose_body(0, "winged") and not c.take_back(0, first), "a finished creature stays as it is")
 	for i in c.nations.size():
 		c.choose_for(i)
-		ok(c.nations[i].done and c.filled(i) == c.room(i), "nation %d chooses by itself" % (i + 1))
+		ok(c.nations[i].done and c.filled(i) >= mini(c.plays_of(c.nations[i].body), 3) and c.filled(i) <= c.room(i), "nation %d chooses by itself" % (i + 1))
 		if i > 0:
 			ok(c.creature(i).moves.has(w.starts[i].home), "its creature can live at home")
 	ok(c.choose_body(-1, "tar_toad") and c.practice.hand.size() == 7 and c.nations.size() == w.starts.size(), "practice starts from an animal")
@@ -3426,6 +3426,131 @@ func menu() -> void:
 	await arrive.call()
 	ok(game.tool.dev and not game.campaign and not game.tool._show_town.button_pressed, "F1 in the main menu opens the world generator")
 	ok(not await game.save_game(), "its worlds never replace the campaign")
+	game.queue_free()
+	auto_accept_quit = true
+	root.size = small
+	await process_frame
+
+
+func lobby() -> void:
+	var small := root.size
+	root.size = Vector2i(1280, 720)
+	var t := WGTables.load_default()
+	# Rules of the table.
+	for roll in 12:
+		var l := WGLobby.new(2 + roll % 11, roll, t)
+		l.size = Vector2(1280, 720)
+		root.add_child(l)
+		l.set_process(false)
+		var body: String = l.creatures.bodies.keys()[roll % l.creatures.bodies.size()]
+		var home := l.creatures.spawn_of(body)
+		for i in roll * 20:
+			l._others_play(0.1)
+		l.press("body", body)
+		l.press("crate")
+		ok(l.creatures.nations[0].hand.is_empty(), "no cards before the body")
+		l.press("bell")
+		ok(l.step == WGLobby.Step.CARDS and l.creatures.nations[0].body == body, "the bell takes the %s" % body)
+		ok(range(1, l.seats.size()).any(func(i): return l.creatures.spawn_of(l.creatures.nations[i].body) == home), "somebody else starts in the %s too" % home)
+		ok(["sea", "deep"].all(func(h): return l.result().homes.count(h) <= 5), "caves and seabed are not crowded")
+		l.press("bell")
+		ok(l.step == WGLobby.Step.CARDS, "the bell waits for the cards")
+		l.press("crate")
+		var hand: Array = l.creatures.nations[0].hand
+		ok(hand.size() == l.creatures.draws_of(body), "the crate holds the cards of the body")
+		var first: String = hand[0]
+		var before: Array = hand.duplicate()
+		l.press("card", first)
+		l.press("crate")
+		hand = l.creatures.nations[0].hand
+		ok(first in hand and hand.size() == before.size() and l.creatures.nations[0].redrawn, "the redraw leaves the kept card")
+		before = hand.duplicate()
+		l.press("crate")
+		ok(l.creatures.nations[0].hand == before, "and there is only one")
+		# Twice, because a lunchbox makes room for cards that did not fit before.
+		for id: String in before + before:
+			if id in l.creatures.nations[0].hand:
+				l.play(id)
+		l.press("bell")
+		ok(l.step == WGLobby.Step.REVEAL, "a full creature is done")
+		ok(l.creatures.nations.all(func(n): return n.done), "and so are all the others")
+		l.press("share")
+		ok(not l.can_see(1) or l.seats[1].shows, "a cloth hides a creature")
+		ok(not l.seats[0].shows, "and the player can use one too")
+		l.queue_free()
+	var l := WGLobby.new(2, 3, t)
+	root.add_child(l)
+	l.press("drop")
+	ok(l.seats.size() == 2, "two nations are the least")
+	for i in 20:
+		l.press("add")
+	ok(l.seats.size() == WGLobby.MOST_SEATS and l.creatures.nations.size() == l.seats.size(), "the table has an end")
+	var mood: String = l.seats[1].temper
+	l.press("temper", "1")
+	ok(l.seats[1].temper != mood, "a click changes a mood")
+	for shape in [Vector2(800, 600), Vector2(1920, 1080), Vector2(3440, 1440)]:
+		l.size = shape
+		for box: Rect2 in [WGLobby.BAR, WGLobby.BELL, WGLobby.PANEL, WGLobby.CRATE]:
+			ok(Rect2(Vector2.ZERO, shape).grow(1).encloses(l._r(box)), "everything is on a screen of %s" % shape)
+	l.queue_free()
+	await process_frame
+
+	# From the menu into the caves, and back again from the save.
+	var game := WGGameShell.new()
+	game.save_file = "user://test_campaign.bgw"
+	if FileAccess.file_exists(game.save_file):
+		DirAccess.remove_absolute(game.save_file)
+	root.add_child(game)
+	await process_frame
+	var key := func(code: Key) -> void:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.pressed = true
+		root.push_input(e)
+	game.menu.buttons.new.pressed.emit()
+	game._sheet.find_children("*", "Button", true, false).filter(func(b): return b.text == "Begin")[0].pressed.emit()
+	ok(game.at == WGGameShell.At.LOBBY and game.lobby and game._kind == "", "Begin opens the lobby")
+	key.call(KEY_H)
+	ok(game._kind == "handbook", "H opens the handbook there")
+	key.call(KEY_ESCAPE)
+	ok(game._kind == "" and game.at == WGGameShell.At.LOBBY and game.lobby.has_focus(), "and Esc closes it")
+	key.call(KEY_ESCAPE)
+	ok(game._kind == "leave", "Esc asks before leaving")
+	game.to_menu()
+	ok(game.lobby == null and game.menu.visible, "and the way out leads to the menu")
+	game.open_lobby({"world_seed": 5, "size": 512, "player_count": 4})
+	var table := game.lobby
+	table.press("body", "many_legged")
+	key.call(KEY_ENTER)
+	table.press("crate")
+	table.press("crate")
+	for id: String in table.creatures.nations[0].hand.duplicate():
+		table.play(id)
+	key.call(KEY_ENTER)
+	table._step_time = 2.0
+	var brought := table.result()
+	var name: String = table.creatures.creature(0).name
+	key.call(KEY_ENTER)
+	ok(game.at == WGGameShell.At.LOADING and game.lobby == null, "the last bell starts the match")
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok(game.at == WGGameShell.At.WORLD, "the island is there")
+	for round in 2:
+		var tab: Control = game.tool
+		var world: WGWorld = tab.world
+		ok(world.starts.size() == 4 and range(4).all(func(i): return world.starts[i].get("home", "land") == brought.homes[i]), "everybody starts where the body belongs")
+		ok(tab._towns.layer_of(0) == 0, "the many-legged one starts in the Deep Dark")
+		ok(tab._creatures.creature(0).name == name, "its creature came along")
+		ok(tab._config.tempers == brought.tempers or world.config.tempers == brought.tempers, "and the moods")
+		for i in 30:
+			await process_frame
+		ok(tab._town_hud.visible and tab._towns.clock > 0.0, "the town lives down there")
+		if round == 0:
+			ok(await game.save_game(), "it can be saved")
+			game.to_menu()
+			game.continue_game()
+			while game.at == WGGameShell.At.LOADING:
+				await process_frame
 	game.queue_free()
 	auto_accept_quit = true
 	root.size = small

@@ -217,7 +217,7 @@ func _speak(kind: String) -> void:
 
 ## The place on the body for a slot, as a key of _spots.
 func _place_for(slot: String) -> String:
-	for key: String in PLACES[slot]:
+	for key: String in PLACES.get(slot, ["middle"]):
 		if _spots.has(key):
 			return key
 	return "middle"

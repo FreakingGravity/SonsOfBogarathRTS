@@ -43,6 +43,8 @@ var _edit_tools: WGEditTools
 var _editor: WGEditor
 ## Hand edits by seed, put back when that seed is generated again. Lasts until Godot closes.
 var _kept := {}
+## Creatures from the lobby, as WGCreatures.to_dict(), for the next fresh world.
+var brought := {}
 var _warnings: PackedStringArray = []
 var _pictures := {}
 var _deck: WGDeck
@@ -142,6 +144,9 @@ func generate(fresh := false) -> void:
 	_keep_edits()
 	if fresh:
 		_kept.erase(_config.world_seed)
+		if not brought.is_empty():
+			_kept[_config.world_seed] = [null, {}, {}, brought, {}, {}, {}, {}]
+			brought = {}
 	_set_busy(true)
 	_thread = Thread.new()
 	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}, {}, {}, {}, {}])))

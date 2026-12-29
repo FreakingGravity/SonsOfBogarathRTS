@@ -553,10 +553,10 @@ func _faces(id: String) -> Array:
 		"endings":
 			return t.endings.map(func(e): return [{"name": e.name, "text": e.text, "rule": e.after, "color": e.color, "label": e.mark, "corner": HOW[e.how]}, e.picture])
 		"bodies":
-			return t.bodies.map(func(b): return [{"rule": "Moves on %s." % " and ".join(b.get("moves", ["land"]).map(func(m): return {"sea": "water"}.get(m, m))).replace("land and air", "land and in the air"),
-				"label": "Body", "corner": "Draws %s, plays %s" % [number(b.draw), number(b.play)], "color": "#8f978a"}.merged(b), "body_" + str(b.id)])
+			return t.bodies.map(func(b): return [{"rule": "Moves on %s." % " and ".join(b.get("moves", ["land"]).map(func(m): return {"sea": "water", "deep": "cave floors"}.get(m, m))).replace(" and air", " and in the air"),
+				"label": "Spawns: %s" % WGCreatures.SPAWNS[b.get("spawn", "land")], "corner": "Draws %s, plays %s" % [number(b.draw), number(b.play)], "color": "#8f978a"}.merged(b), "body_" + str(b.id)])
 		"creature_cards":
-			return t.creature_cards.map(func(c): return [{"label": str(c.slot).capitalize(), "corner": ""}.merged(c), c.id])
+			return t.creature_cards.map(func(c): return [{"label": WGCreatures.SLOT_NAMES[c.slot], "corner": ""}.merged(c), c.id])
 		"world_cards":
 			return t.cards.map(func(c): return [{"label": WGDeckHud.KINDS.get(c.kind, ""), "corner": "Stays" if c.get("lasts", 0) == 0 else "%s draws" % number(c.lasts)}.merged(c), c.id])
 	return []

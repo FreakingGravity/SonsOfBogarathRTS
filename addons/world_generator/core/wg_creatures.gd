@@ -92,8 +92,43 @@ func gather(count: int, roll_seed: int) -> void:
 	nations.clear()
 	_homes.clear()
 	for i in count:
-		_homes.append("")
-		nations.append({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}})
+		add_nation()
+
+
+## One more nation sits down in the lobby.
+func add_nation() -> void:
+	_homes.append("")
+	nations.append({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}, "redrawn": false})
+
+
+## The last one gets up again.
+func drop_nation() -> void:
+	_homes.remove_at(_homes.size() - 1)
+	nations.pop_back()
+
+
+## A body for a nation that has nobody to choose, always the same for a seed. spawns says where it may start.
+func body_for(player: int, spawns: Array) -> String:
+	var ids := bodies.keys().filter(func(id): return spawn_of(id) in spawns)
+	ids = ids if not ids.is_empty() else bodies.keys()
+	return ids[int(WGHash.unit(_seed, 5510, player) * ids.size())]
+
+
+## The cards such a nation keeps when it draws again: those that make room, and one for each part of the body
+## until the room is full.
+func worth_keeping(player: int) -> Array:
+	var out: Array = []
+	var slots := {}
+	var left := room(player)
+	for id: String in nation(player).hand:
+		if is_free(id):
+			out.append(id)
+			left += makes_room(id)
+	for id: String in nation(player).hand:
+		if not is_free(id) and not slots.has(cards[id].slot) and slots.size() < left - 1:
+			slots[cards[id].slot] = true
+			out.append(id)
+	return out
 
 
 ## Where nations with this body start: one of SPAWNS.

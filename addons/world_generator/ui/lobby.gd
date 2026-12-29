@@ -1,0 +1,940 @@
+class_name WGLobby
+extends WGDeckHud
+## The table before a match. Everybody chooses a body, which also says where their nation starts, is dealt
+## cards, may draw once more for the ones they don't keep, and drops the best into the pot. At the end the
+## creatures of all players stand side by side, except those that somebody keeps under a cloth.
+##
+## A seat is { human, temper, shows, phase }. Only the first one is a person so far. The others are run by
+## _others_play(), which only uses what any seat can do, so people from elsewhere can take their place later.
+
+## Everybody is ready: { homes, tempers, creatures } for WGGameShell.start_game().
+signal started(brought: Dictionary)
+
+enum Step { BODY, CARDS, REVEAL }
+
+## Everything is laid out on a picture of this size and scaled to the window.
+const ROOM := Vector2(1600, 900)
+## One pixel of the painted room.
+const ART := 2.5
+const COLORS: Array[Color] = preload("res://addons/world_generator/ui/world_preview.gd").PLAYER_COLORS
+const MOST_SEATS := 12
+const CELLS := 6
+const BAR := Rect2(0, 0, 1600, 176)
+const CELL := Rect2(92, 10, 230, 156)
+const CRATE := Rect2(322, 640, 295, 260)
+const POT := Rect2(482, 480, 475, 410)
+const MOUTH := Vector2(720, 540)
+const BELL := Rect2(1335, 640, 210, 260)
+const PANEL := Rect2(1312, 190, 276, 440)
+const STAGE := Rect2(500, 196, 440, 330)
+const GUY := Vector2(865, 240)
+const TABLE := 590.0
+const SPAWN_COLORS := {"land": Color("#9cc04f"), "sea": Color("#5fb8d8"), "deep": Color("#b98ae8")}
+const SPAWN_WORDS := {"land": "Starts on the land, under the open sky.", "sea": "Starts on the seabed, deep under water.",
+	"deep": "Starts in the Deep Dark, the caves under the island."}
+const STEPS: PackedStringArray = ["1  Body", "2  Cards", "3  Reveal"]
+const DEALT := 0.45
+const BETWEEN := 0.14
+
+var creatures: WGCreatures
+var tables: WGTables
+var seats: Array[Dictionary] = []
+var step := Step.BODY
+## The body on show in the pot. It only counts once the bell has rung.
+var picked := ""
+## Cards of the hand that stay when the rest is drawn again.
+var keeps: Array = []
+
+var _stands: Array[WGCreatureStand] = []
+var _hits: Array[Dictionary] = []
+var _over := {}
+var _mouse := Vector2(-1000, -1000)
+var _held := ""
+var _grab := Vector2.ZERO
+var _moved := false
+var _from := 0
+var _slide := 0.0
+var _dealt := -1.0
+## When a card came out of the crate, by its place in the hand.
+var _came: Array = []
+var _message := ""
+var _said := 0.0
+var _rung := 10.0
+var _step_time := 0.0
+var _brew := Color("#6fae35")
+var _brew_to := Color("#6fae35")
+var _splash := 10.0
+var _blink := 4.0
+var _look := Vector2.ZERO
+## What the others are up to: seconds until the next move of every seat.
+var _waits: Array[float] = []
+
+
+func _init(count := 6, roll_seed := 1, with: WGTables = null) -> void:
+	super()
+	tables = with if with else WGTables.load_default()
+	creatures = WGCreatures.new(null, tables)
+	creatures.gather(0, roll_seed)
+	for i in clampi(count, 2, MOST_SEATS):
+		add_seat()
+	picked = creatures.bodies.keys()[0]
+	visible = true
+
+
+func _ready() -> void:
+	set_process(true)
+	grab_focus()
+	_show_pick()
+
+
+# --- Seats ---------------------------------------------------------------------------------
+
+func add_seat() -> void:
+	if seats.size() >= MOST_SEATS or step != Step.BODY:
+		return
+	var i := seats.size()
+	var ids := _temper_ids()
+	seats.append({"human": i == 0, "temper": "" if i == 0 else ids[(i - 1) % ids.size()], "shows": i == 0 or WGHash.unit(creatures._seed, 5520, i) < 0.6, "phase": "body"})
+	creatures.add_nation()
+	_waits.append(1.0 + 0.9 * i + 1.5 * WGHash.unit(creatures._seed, 5521, i))
+	var stand := WGCreatureStand.new(Vector2i(176, 132) if i == 0 else Vector2i(120, 90))
+	stand.fine = 54 if i == 0 else 34
+	stand.yaw += i * 0.7
+	add_child(stand)
+	_stands.append(stand)
+
+
+func drop_seat() -> void:
+	if seats.size() <= 2 or step != Step.BODY:
+		return
+	seats.pop_back()
+	_waits.pop_back()
+	creatures.drop_nation()
+	_stands.pop_back().queue_free()
+
+
+func _temper_ids() -> Array:
+	return tables.army.get("tempers", [{"id": ""}]).map(func(t): return t.id)
+
+
+func _temper(seat: int) -> Dictionary:
+	for t: Dictionary in tables.army.get("tempers", []):
+		if t.id == seats[seat].temper:
+			return t
+	return {"name": "", "text": ""}
+
+
+## Whether the player may see what a seat has made.
+func can_see(seat: int) -> bool:
+	return seat == 0 or seats[seat].shows
+
+
+func _others_play(delta: float) -> void:
+	for i in range(1, seats.size()):
+		if seats[i].human or seats[i].phase == "ready":
+			continue
+		_waits[i] -= delta
+		if _waits[i] > 0.0 or (step == Step.BODY and seats[i].phase != "body"):
+			continue
+		_waits[i] = 1.2 + 1.6 * WGHash.unit(creatures._seed, 5522, i, seats[i].phase.hash())
+		_move(i)
+
+
+## The next move of a seat with nobody on it.
+func _move(i: int) -> void:
+	var n := creatures.nations[i]
+	match seats[i].phase:
+		"body":
+			# The last one waits to see where the player goes, because a match needs somebody to fight.
+			if i == seats.size() - 1 and step == Step.BODY:
+				return
+			_choose(i, ["land", "sea", "deep"])
+		"cards":
+			creatures.redraw(i, creatures.worth_keeping(i))
+			seats[i].phase = "again"
+		"again":
+			creatures.choose_for(i)
+			seats[i].phase = "ready"
+	if n.body != "":
+		_stands[i].show_creature(creatures.creature(i))
+
+
+func _choose(i: int, spawns: Array) -> void:
+	# Halls and seabeds are smaller than the land.
+	var crowd := {}
+	for n in creatures.nations:
+		if n.body != "":
+			crowd[creatures.spawn_of(n.body)] = crowd.get(creatures.spawn_of(n.body), 0) + 1
+	var free := spawns.filter(func(s): return s == "land" or crowd.get(s, 0) < 4)
+	creatures.choose_body(i, creatures.body_for(i, free if not free.is_empty() else spawns))
+	seats[i].phase = "cards"
+
+
+# --- The player's moves --------------------------------------------------------------------
+
+## Does what a click on something does. Tests press here as well.
+func press(what: String, id := "") -> void:
+	match what:
+		"body":
+			if step == Step.BODY and picked != id:
+				picked = id
+				_brew_to = Color(str(creatures.bodies[id].paint.main)).lightened(0.25)
+				_splash = 0.0
+				_show_pick()
+		"scroll":
+			scroll(int(id))
+		"temper":
+			var i := int(id)
+			var ids := _temper_ids()
+			if step == Step.BODY:
+				seats[i].temper = ids[(ids.find(seats[i].temper) + 1) % ids.size()]
+			_say("%s. %s" % [_temper(i).name, _temper(i).text])
+		"add":
+			add_seat()
+		"drop":
+			drop_seat()
+		"share":
+			seats[0].shows = not seats[0].shows
+			_say("Everybody can look at your creature." if seats[0].shows else "Yours stays under a cloth. The others only see that there is something.")
+		"crate":
+			_use_crate()
+		"card":
+			if creatures.nations[0].get("redrawn", false):
+				play(id)
+			elif keeps.has(id):
+				keeps.erase(id)
+			else:
+				keeps.append(id)
+		"played":
+			if step == Step.CARDS:
+				if creatures.take_back(0, id):
+					_show_pick()
+					# It was good enough to play, so it is good enough to keep.
+					keeps.append(id)
+					_came.append(_step_time - 10.0)
+				else:
+					_say("Something else sits in the room it makes.")
+		"bell":
+			_ring()
+	queue_redraw()
+
+
+## Drops a card into the pot. False if it can't go in.
+func play(id: String) -> bool:
+	var at: int = creatures.nations[0].hand.find(id)
+	var why := creatures.refusal(0, id)
+	if why != "":
+		_say(why)
+		return false
+	creatures.play(0, id)
+	keeps.erase(id)
+	_came.remove_at(at)
+	_brew_to = Color(str(creatures.cards[id].color)).lightened(0.15)
+	_splash = 0.0
+	_from = clampi(_from, 0, maxi(_items().size() - CELLS, 0))
+	_show_pick()
+	return true
+
+
+func _use_crate() -> void:
+	var n := creatures.nations[0]
+	if step == Step.BODY:
+		_say("First a body. Then the cards.")
+	elif step == Step.CARDS and _dealt < 0.0:
+		_dealt = _step_time
+		_came = range(n.hand.size()).map(func(i): return _step_time + i * BETWEEN)
+	elif step == Step.CARDS and not n.get("redrawn", false):
+		var held: int = n.hand.filter(func(id): return keeps.has(id)).size()
+		if creatures.redraw(0, keeps):
+			_came = range(n.hand.size()).map(func(i): return _step_time + (i - held) * BETWEEN if i >= held else _step_time - 10.0)
+			keeps.clear()
+			_from = clampi(held - 2, 0, maxi(n.hand.size() - CELLS, 0))
+			_say("That was the redraw. Everybody gets one.")
+		else:
+			_say("You keep all of them, so there is nothing to draw.")
+	elif step == Step.CARDS:
+		_say("The crate is shut. One redraw for everybody, also for you.")
+
+
+## The bell ends a step.
+func _ring() -> void:
+	_rung = 0.0
+	match step:
+		Step.BODY:
+			creatures.choose_body(0, picked)
+			seats[0].phase = "cards"
+			var home := creatures.spawn_of(picked)
+			var last := seats.size() - 1
+			var met := false
+			for i in range(1, last):
+				if creatures.nations[i].body == "":
+					_choose(i, ["land", "sea", "deep"])
+					_stands[i].show_creature(creatures.creature(i))
+				met = met or creatures.spawn_of(creatures.nations[i].body) == home
+			met = met or creatures.nations[last].body != "" and creatures.spawn_of(creatures.nations[last].body) == home
+			if creatures.nations[last].body == "" or not met:
+				# Whoever sits last goes where the player goes if nobody else does.
+				_choose(last, ["land", "sea", "deep"] if met else [home])
+				_stands[last].show_creature(creatures.creature(last))
+			_go(Step.CARDS)
+			_say("Take your cards out of the crate.")
+		Step.CARDS:
+			if _dealt < 0.0:
+				_say("Your cards are still in the crate.")
+			elif not creatures.finish(0):
+				_say("There is room for %d more. Drop a card into the pot." % creatures.plays_left(0))
+			else:
+				seats[0].phase = "ready"
+				for i in range(1, seats.size()):
+					while seats[i].phase != "ready":
+						_move(i)
+				_go(Step.REVEAL)
+		Step.REVEAL:
+			if _step_time > 0.8:
+				started.emit(result())
+
+
+func _go(to: Step) -> void:
+	step = to
+	_step_time = 0.0
+	_from = 0
+	_slide = 0.0
+	_held = ""
+	for stand in _stands:
+		stand.alive = true
+
+
+## What the match needs to know.
+func result() -> Dictionary:
+	return {"homes": creatures.nations.map(func(n): return creatures.spawn_of(n.body)), "tempers": seats.map(func(s): return s.temper), "creatures": creatures.to_dict()}
+
+
+func scroll(by: int) -> void:
+	var to := clampi(_from + by, 0, maxi(_items().size() - CELLS, 0))
+	_slide += to - _from
+	_from = to
+
+
+func _show_pick() -> void:
+	_stands[0].show_creature(creatures.make(picked, []) if step == Step.BODY else creatures.creature(0))
+
+
+func _say(text: String) -> void:
+	_message = text
+	_said = 4.5
+
+
+## What lies in the bar at the top.
+func _items() -> Array:
+	match step:
+		Step.BODY:
+			return creatures.bodies.keys()
+		Step.CARDS:
+			return creatures.nations[0].hand if _dealt >= 0.0 else []
+	return creatures.nations[0].cards
+
+
+# --- Time and hands ------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.1)
+	_time += delta
+	_step_time += delta
+	_said = maxf(_said - delta, 0.0)
+	_rung += delta
+	_splash += delta
+	_slide = lerpf(_slide, 0.0, 1.0 - exp(-delta * 12.0))
+	_brew = _brew.lerp(_brew_to, 1.0 - exp(-delta * 3.0))
+	_blink -= delta
+	if _blink < -0.16:
+		_blink = 3.0 + 5.0 * WGHash.unit(71, int(_time * 10.0))
+	var there := ((_mouse - _v(GUY + Vector2(180, 160))) / maxf(size.x, 1.0)).limit_length(1.0) if _mouse.x > -500.0 else Vector2.ZERO
+	_look = _look.lerp(there, 1.0 - exp(-delta * 1.6))
+	_others_play(delta)
+	queue_redraw()
+
+
+func _has_point(point: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, size).has_point(point)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_mouse = event.position
+		_moved = _moved or _mouse.distance_to(_grab) > 8.0
+		_feel()
+	elif event is InputEventMouseButton:
+		_mouse = event.position
+		_feel()
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
+			scroll(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_grab = _mouse
+			_moved = false
+			if _over.get("what", "") in ["card", "body"]:
+				_held = _over.id
+			elif _over:
+				press(_over.what, _over.id)
+		elif event.button_index == MOUSE_BUTTON_LEFT and _held != "":
+			var id := _held
+			_held = ""
+			var what := "body" if step == Step.BODY else "card"
+			if not _moved:
+				press(what, id)
+			elif _r(POT.merge(STAGE)).has_point(_mouse):
+				if what == "body":
+					press(what, id)
+				else:
+					play(id)
+	elif event is InputEventKey and event.pressed:
+		match event.keycode:
+			KEY_LEFT:
+				scroll(-1)
+			KEY_RIGHT:
+				scroll(1)
+			KEY_ENTER, KEY_KP_ENTER:
+				if not event.echo:
+					press("bell")
+			_:
+				return
+	accept_event()
+
+
+## Finds what is under the hand.
+func _feel() -> void:
+	_over = {}
+	for i in range(_hits.size() - 1, -1, -1):
+		if _hits[i].box.has_point(_mouse):
+			_over = _hits[i]
+			break
+	mouse_default_cursor_shape = CURSOR_POINTING_HAND if _over else CURSOR_ARROW
+
+
+func _is_over(what: String, id := "") -> bool:
+	return _over.get("what", "") == what and _over.id == id
+
+
+func _hit(box: Rect2, what: String, id := "") -> void:
+	_hits.append({"box": _r(box), "what": what, "id": id})
+
+
+# --- From the picture to the window ----------------------------------------------------------
+
+func _s() -> float:
+	return minf(size.x / ROOM.x, size.y / ROOM.y)
+
+
+func _v(p: Vector2) -> Vector2:
+	return (size - ROOM * _s()) * 0.5 + p * _s()
+
+
+func _r(box: Rect2) -> Rect2:
+	return Rect2(_v(box.position), box.size * _s())
+
+
+func _line(at: Vector2, text: String, px: float, color := WGStone.TEXT, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	WGStone.line(self, _v(at), text, roundi(px * _s()), color, wide * _s() if wide > 0.0 else -1.0, side)
+
+
+func _lines(at: Vector2, text: String, px: float, wide: float, color := WGStone.TEXT) -> float:
+	return WGStone.lines(self, _v(at), text, roundi(px * _s()), wide * _s(), color) / _s()
+
+
+func _head(at: Vector2, text: String, px: float, color := WGStone.AMBER, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	WGStone.heading(self, _v(at), text, maxi(roundi(px * _s()), 8), color, wide * _s() if wide > 0.0 else -1.0, side)
+
+
+## A block of painted pixels.
+func _dot(at: Vector2, wide: float, high: float, color: Color) -> void:
+	draw_rect(_r(Rect2((at / ART).floor() * ART, Vector2(wide, high) * ART)), color)
+
+
+func _art(id: String, at: Vector2, tint := Color.WHITE, scale_by := 1.0) -> void:
+	var picture := WGStone.texture("lobby_" + id)
+	draw_texture_rect(picture, _r(Rect2(at, picture.get_size() * ART * scale_by)), false, tint)
+
+
+# --- Drawing -------------------------------------------------------------------------------
+
+func _draw() -> void:
+	_hits.clear()
+	draw_set_transform(Vector2.ZERO)
+	_draw_room()
+	_draw_guy()
+	_draw_pot()
+	if step == Step.REVEAL:
+		_draw_reveal()
+	else:
+		_draw_seats()
+		_draw_stage()
+		_draw_crate()
+		_draw_played()
+		_draw_panel()
+	_draw_steps()
+	_draw_bell()
+	_draw_bar()
+	_draw_held()
+	if _said > 0.0:
+		var wide := WGStone.width(_message, roundi(24 * _s())) / _s() + 50.0
+		var box := Rect2(800.0 - wide * 0.5, 184, wide, 40)
+		draw_set_transform(Vector2.ZERO)
+		WGStone.slab(self, _r(box))
+		_line(box.position + Vector2(0, 28), _message, 24, Color(1.0, 0.88, 0.66, minf(_said * 2.0, 1.0)), wide, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## The painted cellar. In a window of another shape the walls and the table go on, mirrored.
+func _draw_room() -> void:
+	var room := WGStone.texture("lobby_room")
+	var whole := room.get_size()
+	var box := _r(Rect2(Vector2.ZERO, ROOM))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#0b0d0c"))
+	for x: int in [0, -1, 1]:
+		for y: int in [0, -1, 1]:
+			if (x and box.position.x < 1.0) or (y and box.position.y < 1.0):
+				continue
+			var part := Rect2(box.position + box.size * Vector2(x, y), box.size)
+			# A negative width turns the picture around.
+			draw_texture_rect_region(room, part, Rect2(whole.x if x else 0.0, whole.y if y else 0.0, -whole.x if x else whole.x, -whole.y if y else whole.y), Color.WHITE if x == 0 and y == 0 else Color(0.6, 0.6, 0.6))
+
+
+## He watches. Most of him is lost in the dark of his arch.
+func _draw_guy() -> void:
+	var breath := floorf(sin(_time * 1.1) * 1.2) * ART
+	var lean := roundf(_look.x * 5.0) * ART
+	var at := GUY + Vector2(lean, breath + 4.0)
+	var fire := 0.02 * sin(_time * 7.0) + 0.02 * sin(_time * 11.3)
+	_art("guy", at, Color(0.33 + fire, 0.33 + fire, 0.43), 0.75)
+	var one := ART * 0.75
+	# The growths glow by themselves.
+	for g: Array in [[Vector2(116, 25), 21.0], [Vector2(79, 41), 10.0], [Vector2(147, 43), 11.0], [Vector2(45, 97), 11.0], [Vector2(30, 107), 8.0], [Vector2(134, 113), 5.0]]:
+		var pulse := 0.055 + 0.02 * sin(_time * 1.7 + g[0].x)
+		for k in 4:
+			draw_circle(_v(at + g[0] * one), g[1] * one * (1.0 + k * 0.45) * _s(), Color(0.62, 0.32, 1.0, pulse))
+	if _blink > 0.0:
+		_draw_eye(at + Vector2(93, 91) * one + _look * 5.0)
+	# The table stands in front of him.
+	var room := WGStone.texture("lobby_room")
+	draw_texture_rect_region(room, _r(Rect2(840, TABLE, 480, 60)), Rect2(840 / ART, TABLE / ART, 480 / ART, 60 / ART))
+
+
+## One eye: a small white-hot star, with a long thin streak rising past the cap and a shorter one below that
+## sway like smoke.
+func _draw_eye(at: Vector2) -> void:
+	var violet := Color.from_hsv(278.0 / 360.0, 0.72, 1.0)
+	for k in 5:
+		draw_circle(_v(at), (5.0 + k * 6.0) * _s(), Color(violet, 0.09))
+	for way: Array in [[-1.0, 168.0], [1.0, 62.0]]:
+		var steps := int(way[1] / ART)
+		for i in range(1, steps):
+			var t := float(i) / steps
+			var sway := sin(_time * 1.3 + t * 4.2 * way[0]) * 9.0 * t * t + sin(_time * 2.1 + t * 9.0) * 2.5 * t
+			var alpha := pow(1.0 - t, 1.5) * 0.72
+			var spot := at + Vector2(sway, way[0] * i * ART)
+			_dot(spot - Vector2(ART * 0.5, 0), 2.0 if t < 0.35 else 1.0, 1.0, Color(violet.lerp(Color.WHITE, 0.55 * (1.0 - t)), alpha))
+	var s := _s()
+	var twinkle := 1.0 + 0.08 * sin(_time * 5.0)
+	for one: Array in [[1.0, violet], [0.6, Color("#f4e6ff")]]:
+		var r: float = one[0] * twinkle
+		var points := PackedVector2Array()
+		for i in 8:
+			var reach: float = [17.0, 3.6, 10.0, 3.6, 13.0, 3.6, 22.0, 3.6][i] * r
+			points.append(_v(at) + Vector2.UP.rotated(TAU * i / 8.0) * reach * s)
+		draw_colored_polygon(points, one[1])
+	draw_circle(_v(at), 3.4 * s, Color.WHITE)
+
+
+## The pot over its fire. The brew takes the color of whatever fell in last.
+func _draw_pot() -> void:
+	_draw_fire(0, 70, 420.0, 850.0, 330.0)
+	_art("cauldron", Vector2(482, 480))
+	_draw_fire(100, 40, 330.0, 868.0, 170.0)
+	var dark := _brew.darkened(0.45)
+	for y in range(-9, 10):
+		var half := roundf(47.0 * sqrt(1.0 - pow(y / 10.0, 2.0)))
+		var wave := roundf(sin(_time * 1.6 + y * 0.8) * 1.4)
+		_dot(MOUTH + Vector2(-half * ART, y * ART), half * 2.0, 1.0, dark.lerp(_brew, 0.45 + 0.05 * y))
+		_dot(MOUTH + Vector2((-half * 0.55 + wave * 3.0) * ART, y * ART), half * 0.7, 1.0, Color(_brew.lightened(0.25), 0.22))
+	for i in 11:
+		var life := fposmod(_time * (0.5 + 0.35 * WGHash.unit(85, i)) + WGHash.unit(86, i), 1.0)
+		var round := int(_time * (0.5 + 0.35 * WGHash.unit(85, i)) + WGHash.unit(86, i))
+		var at := MOUTH + Vector2((WGHash.unit(87, i, round) - 0.5) * 190.0, (WGHash.unit(88, i, round) - 0.5) * 28.0)
+		var r := (4.0 + 9.0 * WGHash.unit(89, i)) * minf(life * 1.6, 1.0)
+		if life < 0.8:
+			draw_circle(_v(at), r * _s(), dark)
+			draw_circle(_v(at), (r - 2.0) * _s(), _brew.lightened(0.12))
+			draw_circle(_v(at + Vector2(-r, -r) * 0.35), r * 0.25 * _s(), Color(1, 1, 1, 0.8))
+		else:
+			draw_arc(_v(at), r * (1.0 + (life - 0.8) * 3.0) * _s(), PI, TAU, 9, Color(_brew.lightened(0.4), (1.0 - life) * 4.0), 2.0 * _s())
+	# Steam that curls, and sparks when something fell in.
+	for i in 16:
+		var life := fposmod(_time * 0.16 + i / 16.0, 1.0)
+		var x := MOUTH.x + (WGHash.unit(90, i) - 0.5) * 170.0 + sin(life * 5.0 + i * 1.7 + _time * 0.4) * 34.0 * life
+		var wide := 6.0 + 15.0 * life
+		_dot(Vector2(x - wide * ART * 0.5, MOUTH.y - 10.0 - life * 330.0), wide, 3.0 + 3.0 * life, Color(_brew.lerp(Color("#cfd6c4"), 0.6), 0.10 * sin(life * PI)))
+	if _splash < 0.9:
+		for i in 26:
+			var way := Vector2.UP.rotated((WGHash.unit(91, i) - 0.5) * 2.0) * (260.0 + 240.0 * WGHash.unit(92, i))
+			var at := MOUTH + way * _splash + Vector2(0, 620.0 * _splash * _splash)
+			_dot(at, 2.0, 2.0, Color(_brew_to.lightened(0.35), 1.0 - _splash))
+
+
+## Flames, as blocks that climb and cool down.
+func _draw_fire(first: int, count: int, across: float, ground: float, tall: float) -> void:
+	for i in range(first, first + count):
+		var speed := 0.9 + 0.5 * WGHash.unit(81, i)
+		var life := fposmod(_time * speed + WGHash.unit(82, i), 1.0)
+		var x := (WGHash.unit(83, i) - 0.5) * across
+		var high := tall * (0.55 + 0.45 * WGHash.unit(84, i)) * (1.0 - absf(x) / across * 0.5)
+		var wide := roundf(lerpf(8.0, 1.0, life))
+		var hot := Color("#ffe08a").lerp(Color("#ff7a1c"), minf(life * 2.0, 1.0)).lerp(Color("#8a1f10"), maxf(life * 2.0 - 1.0, 0.0))
+		_dot(Vector2(720.0 + x - wide * ART * 0.5 + sin(_time * 6.0 + i) * 7.0 * life, ground - life * high), wide, roundf(lerpf(7.0, 2.0, life)), Color(hot, 0.92 * (1.0 - life * life)))
+
+
+func _stand_box(i: int, box: Rect2, tint := Color.WHITE) -> void:
+	if _stands[i].has_picture():
+		draw_texture_rect(_stands[i].get_texture(), _r(box), false, tint)
+
+
+## The creature in the steam over the pot, and what it is called.
+func _draw_stage() -> void:
+	var bob := sin(_time * 1.4) * 5.0
+	_stand_box(0, Rect2(STAGE.position + Vector2(0, bob), STAGE.size))
+	var made := creatures.make(picked, []) if step == Step.BODY else creatures.creature(0)
+	var title: String = made.get("name", "")
+	_head(Vector2(STAGE.position.x - 60, 252), title, 30, WGStone.AMBER, STAGE.size.x + 120, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Everybody at the table, two by two down the left side.
+func _draw_seats() -> void:
+	_line(Vector2(20, 206), "At the table", 21, WGStone.MUTED)
+	for i in seats.size():
+		var box := Rect2(16 + (i % 2) * 146, 216 + (i / 2) * 104, 140, 98)
+		draw_set_transform(Vector2.ZERO)
+		WGStone.slab(self, _r(box))
+		var color := COLORS[i % COLORS.size()]
+		draw_rect(_r(Rect2(box.position + Vector2(7, 7), Vector2(126, 5))), color)
+		var view := Rect2(box.position + Vector2(25, 14), Vector2(90, 58))
+		if i > 0 and not can_see(i) and creatures.nations[i].body != "":
+			draw_texture_rect(WGStone.texture("lobby_cloth"), _r(view), false)
+		elif i > 0 or seats[0].shows:
+			_stand_box(i, view)
+		else:
+			draw_texture_rect(WGStone.texture("lobby_cloth"), _r(view), false)
+		_line(box.position + Vector2(9, 28), "You" if i == 0 else str(i + 1), 18, color.lightened(0.45))
+		var state: String = {"body": "Choosing", "cards": "Waiting" if step == Step.BODY else "Cards", "again": "Redraw", "ready": "Ready"}[seats[i].phase]
+		if i == 0:
+			var over := _is_over("share")
+			_line(box.position + Vector2(0, 88), "Shown" if seats[0].shows else "Hidden", 18, Color.WHITE if over else (WGStone.GOOD if seats[0].shows else WGStone.MUTED), 140, HORIZONTAL_ALIGNMENT_CENTER)
+			_hit(box, "share")
+		else:
+			var over := _is_over("temper", str(i))
+			_line(box.position + Vector2(9, 88), _temper(i).name, 18, Color.WHITE if over else WGStone.AMBER)
+			_line(box.position + Vector2(9, 88), state, 15, WGStone.GOOD if state == "Ready" else WGStone.MUTED, 122, HORIZONTAL_ALIGNMENT_RIGHT)
+			_hit(box, "temper", str(i))
+	if step != Step.BODY:
+		return
+	var y := 216 + ((seats.size() + 1) / 2) * 104 + 4.0
+	if seats.size() < MOST_SEATS:
+		_plate(Rect2(16, y, 140, 34), "Add an AI", "add")
+	if seats.size() > 2:
+		_plate(Rect2(162, y, 140, 34), "Send one off", "drop")
+
+
+func _plate(box: Rect2, text: String, what: String, id := "") -> void:
+	draw_set_transform(Vector2.ZERO)
+	WGStone.plate(self, _r(box), _is_over(what, id))
+	_line(box.position + Vector2(0, box.size.y * 0.5 + 7), text, 20, WGStone.TEXT, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	_hit(box, what, id)
+
+
+func _draw_crate() -> void:
+	var n := creatures.nations[0]
+	var open: bool = step == Step.CARDS and (_dealt < 0.0 or not n.get("redrawn", false))
+	var over := _is_over("crate")
+	var lift := -8.0 if over and open else 0.0
+	_art("crate", CRATE.position + Vector2(0, lift + (sin(_time * 5.0) * 2.0 if open and _dealt < 0.0 else 0.0)), Color.WHITE if open else Color(0.55, 0.55, 0.58))
+	_hit(Rect2(CRATE.position + Vector2(28, 30), Vector2(240, 220)), "crate")
+	var text := "Cards"
+	if step == Step.CARDS:
+		var away: int = n.hand.filter(func(id): return not keeps.has(id)).size()
+		text = "Draw your %d cards" % n.hand.size() if _dealt < 0.0 else ("Redraw %d, keep %d" % [away, n.hand.size() - away] if open and away > 0 else ("Keeping all" if open else "No redraw left"))
+	var wide := WGStone.width(text, roundi(21 * _s())) / _s() + 26.0
+	var tag := Rect2(CRATE.position.x + 146 - wide * 0.5, 858, wide, 32)
+	draw_set_transform(Vector2.ZERO)
+	WGStone.strip(self, _r(tag))
+	_line(tag.position + Vector2(0, 23), text, 21, WGStone.AMBER if open else WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## What already went into the pot hangs left of the creature, with an empty frame for each card that still fits.
+func _draw_played() -> void:
+	if step != Step.CARDS:
+		return
+	var n := creatures.nations[0]
+	var count: int = maxi(creatures.room(0) + n.cards.size() - creatures.filled(0), n.cards.size())
+	var px := 0.92
+	# Free places take little room below the cards.
+	var empty: int = count - n.cards.size()
+	var free := 420.0 - CARD.y * px
+	var apart := minf(CARD.y * px + 8.0, (free - maxi(empty - 1, 0) * 36.0) / maxf(n.cards.size() - (0 if empty else 1), 1))
+	for i in count:
+		var at := Vector2(396, 206 + CARD.y * px * 0.5 + mini(i, n.cards.size()) * apart + maxi(i - n.cards.size(), 0) * 36.0)
+		if i < n.cards.size():
+			var id: String = n.cards[i]
+			if _is_over("played", id):
+				at.x += 10.0
+			_place(_v(at), 0.0, px * _s(), 1.0)
+			_draw_face(_face(id))
+			draw_set_transform(Vector2.ZERO)
+			_hit(Rect2(at - CARD * px * 0.5, CARD * px), "played", id)
+		else:
+			var hole := _r(Rect2(at - CARD * px * 0.5, CARD * px))
+			draw_rect(hole, Color("#141814"))
+			draw_rect(hole, Color(WGStone.RIM, 0.9), false, 2.0)
+			_line(at + Vector2(-CARD.x * px * 0.5, -CARD.y * px * 0.5 + 24), "Room", 18, WGStone.MUTED, CARD.x * px, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _face(id: String) -> Dictionary:
+	var face: Dictionary = creatures.cards[id].duplicate()
+	face.label = "Creature card"
+	face.corner = WGCreatures.SLOT_NAMES[face.slot]
+	return face
+
+
+## The slab on the right: everything about the body, or the card under the hand.
+func _draw_panel() -> void:
+	draw_set_transform(Vector2.ZERO)
+	WGStone.slab(self, _r(PANEL))
+	var at := PANEL.position + Vector2(18, 0)
+	var wide := PANEL.size.x - 36.0
+	var card := ""
+	if step == Step.CARDS:
+		card = _held if _held != "" else (_over.id if _over.get("what", "") in ["card", "played"] else "")
+	if card != "":
+		_place(_v(PANEL.position + Vector2(PANEL.size.x * 0.5, 208)), 0.0, 1.9 * _s(), 1.0)
+		_draw_face(_face(card))
+		draw_set_transform(Vector2.ZERO)
+		var why := creatures.refusal(0, card) if creatures.nations[0].hand.has(card) else ""
+		_lines(at + Vector2(0, 396), why if why != "" else ("Takes no room." if creatures.is_free(card) else "Changes the %s." % WGCreatures.SLOT_NAMES[creatures.cards[card].slot].to_lower()), 19, wide, WGStone.BAD if why != "" else WGStone.MUTED)
+		return
+	var id: String = _over.id if step == Step.BODY and _over.get("what", "") == "body" else picked
+	var body: Dictionary = creatures.bodies[id]
+	var made := creatures.make(id, []) if step == Step.BODY else creatures.creature(0)
+	_head(at + Vector2(0, 40), body.name, 30)
+	var y := 54.0 + _lines(at + Vector2(0, 54), body.text, 18, wide, WGStone.MUTED) + 8.0
+	var home := creatures.spawn_of(id)
+	draw_rect(_r(Rect2(at + Vector2(0, y), Vector2(wide, 74))), Color(SPAWN_COLORS[home].darkened(0.72), 0.95))
+	draw_rect(_r(Rect2(at + Vector2(0, y), Vector2(5, 74))), SPAWN_COLORS[home])
+	_line(at + Vector2(14, y + 23), "Spawns: " + WGCreatures.SPAWNS[home], 23, SPAWN_COLORS[home].lightened(0.25))
+	_lines(at + Vector2(14, y + 30), SPAWN_WORDS[home], 16, wide - 20.0)
+	y += 88.0
+	for t: Array in [["speed", "Speed"], ["strength", "Strength"], ["toughness", "Toughness"], ["sight", "Sight"], ["stealth", "Stealth"]]:
+		var v: float = made.traits[t[0]]
+		_line(at + Vector2(0, y + 15), t[1], 18)
+		var bar := Rect2(at + Vector2(102, y + 2), Vector2(wide - 142, 14))
+		WGStone.hole(self, _r(bar))
+		var fill := clampf(v / 2.0, 0.03, 1.0)
+		draw_rect(_r(Rect2(bar.position + Vector2(2, 2), Vector2((bar.size.x - 4) * fill, 10))), WGStone.GOOD if v > 1.05 else (WGStone.BAD if v < 0.95 else WGStone.AMBER))
+		_line(at + Vector2(0, y + 15), "%.1f" % v, 17, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 24.0
+	y += 6.0
+	_line(at + Vector2(0, y + 16), "Draws %d cards, plays %d" % [creatures.draws_of(id), creatures.plays_of(id)], 20, WGStone.AMBER)
+	var words: PackedStringArray = []
+	for m: String in made.moves:
+		words.append({"land": "walks", "sea": "swims", "air": "flies", "deep": "walks"}[m])
+	_line(at + Vector2(0, y + 38), "It %s." % " and ".join(words), 18, WGStone.MUTED)
+
+
+## Three planks that say where this evening is going.
+func _draw_steps() -> void:
+	for i in 3:
+		var box := Rect2(1010 + i * 6, 668 + i * 58, 232, 48)
+		var now := i == int(step)
+		draw_set_transform(Vector2.ZERO)
+		WGStone.plate(self, _r(box), now, i > int(step))
+		_head(box.position + Vector2(20, 34), STEPS[i], 25, WGStone.AMBER if now else (WGStone.GOOD if i < int(step) else WGStone.MUTED))
+
+
+func _draw_bell() -> void:
+	var over := _is_over("bell")
+	var swing := sin(_rung * 14.0) * 0.32 * exp(-_rung * 2.2) + (sin(_time * 3.0) * 0.03 if over else 0.0)
+	var picture := WGStone.texture("lobby_bell")
+	# Hangs from its rope and swings around the upper end.
+	draw_set_transform(_v(Vector2(1440, 622)), swing, Vector2.ONE * _s())
+	draw_texture_rect(picture, Rect2(-105, 0, 210, 260), false, Color(1.15, 1.15, 1.15) if over else Color.WHITE)
+	draw_set_transform(Vector2.ZERO)
+	_hit(BELL, "bell")
+	var text: String = ["Take this body", "Creature is done", "Start the match"][step]
+	var box := Rect2(1340, 862, 200, 32)
+	WGStone.strip(self, _r(box))
+	_line(box.position + Vector2(0, 23), text, 21, Color.WHITE if over else WGStone.AMBER, 200, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## The long bar: bodies first, then the cards.
+func _draw_bar() -> void:
+	draw_set_transform(Vector2.ZERO)
+	var wide := Rect2(Vector2(0, _r(BAR).position.y), Vector2(size.x, BAR.size.y * _s()))
+	WGStone.slab(self, wide)
+	if wide.position.y > 1.0:
+		WGStone.wall(self, Rect2(0, 0, size.x, wide.position.y), 0.6)
+	var items := _items()
+	var most := maxi(items.size() - CELLS, 0)
+	for side: int in [-1, 1]:
+		var middle := Vector2(46 if side < 0 else 1554, 88)
+		var use := (_from > 0) if side < 0 else (_from < most)
+		var color := (WGStone.AMBER if _is_over("scroll", str(side)) else Color("#8d9a7c")) if use else Color("#3f443a")
+		var points := PackedVector2Array([_v(middle + Vector2(26 * side, 0)), _v(middle + Vector2(-20 * side, -50)), _v(middle + Vector2(-20 * side, 50))])
+		draw_colored_polygon(points, color)
+		points.append(points[0])
+		draw_polyline(points, WGStone.DARK, 3.0)
+		if use:
+			_hit(Rect2(middle - Vector2(42, 74), Vector2(84, 148)), "scroll", str(side))
+	for k in CELLS:
+		WGStone.hole(self, _r(Rect2(CELL.position + Vector2(k * 236.0, 0), CELL.size)))
+	if items.is_empty():
+		_line(Vector2(0, 98), "Your cards are in the crate" if step == Step.CARDS else "", 26, WGStone.MUTED, 1600, HORIZONTAL_ALIGNMENT_CENTER)
+	for i in items.size():
+		var k := i - _from + _slide
+		if k < -0.35 or k > CELLS - 0.65 or (items[i] == _held and _moved):
+			continue
+		var box := Rect2(CELL.position + Vector2(k * 236.0, 0), CELL.size)
+		if step == Step.BODY:
+			_draw_body_cell(items[i], box)
+		else:
+			var came := _ease(clampf((_step_time - _came[i]) / DEALT, 0.0, 1.0)) if step == Step.CARDS and i < _came.size() else 1.0
+			if came <= 0.0:
+				continue
+			if came < 1.0:
+				# Out of the crate, turning over on the way.
+				_place(_v((CRATE.get_center()).lerp(box.get_center(), came)), (1.0 - came) * -0.6, _s(), absf(cos((1.0 - came) * PI)))
+				if came < 0.5:
+					_draw_back()
+				else:
+					_draw_face(_face(items[i]))
+				draw_set_transform(Vector2.ZERO)
+				continue
+			_draw_card_cell(items[i], box)
+
+
+func _cell_picture(id: String, box: Rect2, color: Color, lit: bool) -> void:
+	draw_rect(_r(box.grow(-2)), color.darkened(0.55) if not lit else color.darkened(0.3))
+	var view := Rect2(box.position + Vector2(8, 8), Vector2(145, 90))
+	draw_rect(_r(view.grow(2)), WGStone.DARK)
+	var art := picture(id)
+	if art:
+		draw_texture_rect(art, _r(view), false)
+
+
+func _draw_body_cell(id: String, box: Rect2) -> void:
+	var body: Dictionary = creatures.bodies[id]
+	var home := creatures.spawn_of(id)
+	var over := _is_over("body", id)
+	_cell_picture("body_" + id, box, SPAWN_COLORS[home].darkened(0.35), over or id == picked)
+	if id == picked:
+		draw_rect(_r(box.grow(-2)), WGStone.AMBER, false, 4.0 * _s())
+	_draw_spawn(home, box.position + Vector2(191, 44))
+	_line(box.position + Vector2(156, 92), WGCreatures.SPAWNS[home], 17, SPAWN_COLORS[home].lightened(0.3), 70, HORIZONTAL_ALIGNMENT_CENTER)
+	_line(box.position + Vector2(9, 122), body.name, 25, WGStone.TEXT)
+	var traits: Dictionary = creatures.make(id, []).traits
+	_line(box.position + Vector2(9, 145), "Spd %.1f   Str %.1f   Tgh %.1f" % [traits.speed, traits.strength, traits.toughness], 18, WGStone.AMBER)
+	_hit(box, "body", id)
+
+
+## A sign for where a body starts: a hill in the sun, waves, or a cave with something in it.
+func _draw_spawn(home: String, at: Vector2) -> void:
+	var c: Color = SPAWN_COLORS[home]
+	draw_circle(_v(at), 27.0 * _s(), WGStone.DARK)
+	draw_circle(_v(at), 24.0 * _s(), c.darkened(0.55))
+	match home:
+		"land":
+			draw_circle(_v(at + Vector2(9, -9)), 6.0 * _s(), Color("#ffd97a"))
+			draw_colored_polygon(PackedVector2Array([_v(at + Vector2(-20, 11)), _v(at + Vector2(-6, -8)), _v(at + Vector2(3, 3)), _v(at + Vector2(9, -2)), _v(at + Vector2(20, 11)), _v(at + Vector2(0, 20))]), c)
+		"sea":
+			for row in 3:
+				var points := PackedVector2Array()
+				for i in 9:
+					points.append(_v(at + Vector2(-16 + i * 4, -9 + row * 9 + sin(i * 1.6 + _time * 2.0 + row) * 3.0)))
+				draw_polyline(points, c.lightened(0.1 * row), 3.0 * _s())
+		_:
+			draw_colored_polygon(PackedVector2Array([_v(at + Vector2(-18, 14)), _v(at + Vector2(-13, -6)), _v(at + Vector2(0, -18)), _v(at + Vector2(13, -6)), _v(at + Vector2(18, 14))]), Color("#0b0810"))
+			for x: float in [-6.0, 6.0]:
+				draw_circle(_v(at + Vector2(x, 2)), 2.6 * _s(), c.lightened(0.4))
+
+
+func _draw_card_cell(id: String, box: Rect2) -> void:
+	var card: Dictionary = creatures.cards[id]
+	var over := _is_over("card", id)
+	var mine: bool = step == Step.CARDS
+	var refused: bool = mine and creatures.refusal(0, id) != ""
+	_cell_picture(id, box, Color(str(card.color)), over)
+	var kept: bool = mine and keeps.has(id)
+	var redrawn: bool = creatures.nations[0].get("redrawn", false)
+	_line(box.position + Vector2(158, 26), WGCreatures.SLOT_NAMES[card.slot], 17, WGStone.TEXT, 66, HORIZONTAL_ALIGNMENT_CENTER)
+	if mine and not redrawn:
+		var mark := box.position + Vector2(191, 54)
+		draw_circle(_v(mark), 15.0 * _s(), WGStone.DARK)
+		draw_circle(_v(mark), 12.0 * _s(), WGStone.GOOD if kept else Color("#3a3f36"))
+		_line(box.position + Vector2(158, 90), "Keep" if kept else "Swap", 18, WGStone.GOOD if kept else WGStone.MUTED, 66, HORIZONTAL_ALIGNMENT_CENTER)
+	if kept:
+		draw_rect(_r(box.grow(-2)), WGStone.GOOD, false, 4.0 * _s())
+	var letters := 21.0
+	while letters > 13.0 and WGStone.width(card.name, roundi(letters * _s())) > 214.0 * _s():
+		letters -= 1.0
+	_line(box.position + Vector2(9, 117), card.name, letters, WGStone.TEXT)
+	_lines(box.position + Vector2(9, 120), card.rule, 14, 214, WGStone.AMBER)
+	if refused:
+		draw_rect(_r(box), Color(0.08, 0.09, 0.08, 0.55))
+	if mine:
+		_hit(box, "card", id)
+
+
+## The card in the hand.
+func _draw_held() -> void:
+	if _held == "" or not _moved:
+		return
+	var face := _face(_held) if step == Step.CARDS else {"id": "body_" + _held, "name": creatures.bodies[_held].name, "text": creatures.bodies[_held].text, "color": creatures.bodies[_held].paint.main,
+		"label": "Body", "corner": WGCreatures.SPAWNS[creatures.spawn_of(_held)], "rule": WGCreatures.describe(creatures.make(_held, []))}
+	var over := _r(POT.merge(STAGE)).has_point(_mouse)
+	if over:
+		_glow(_mouse, _s(), 1.0, 0.8)
+	_place(_mouse, 0.05 * sin(_time * 4.0), _s(), 1.0)
+	_draw_face(face)
+	draw_set_transform(Vector2.ZERO)
+
+
+## All creatures side by side. Those under a cloth stay there until they meet somebody.
+func _draw_reveal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.04, 0.04, 0.45 * minf(_step_time * 2.0, 1.0)))
+	var count := seats.size()
+	var rows := 1 if count <= 4 else (2 if count <= 8 else 3)
+	var across := ceili(float(count) / rows)
+	var room := Rect2(16, 236, 1280, 424)
+	var cell := Vector2(minf(room.size.x / across, 420.0), room.size.y / rows)
+	for i in count:
+		var row := i / across
+		var here := mini(across, count - row * across)
+		var middle := room.position + Vector2(room.size.x * 0.5 + (i % across - (here - 1) * 0.5) * cell.x, row * cell.y)
+		var box := Rect2(middle - Vector2(cell.x * 0.5 - 5.0, 0), cell - Vector2(10, 8))
+		var up := _ease(clampf((_step_time - 0.12 * i) / 0.5, 0.0, 1.0))
+		draw_set_transform(Vector2.ZERO)
+		WGStone.slab(self, _r(box))
+		draw_rect(_r(Rect2(box.position + Vector2(8, 8), Vector2(box.size.x - 16, 5))), COLORS[i % COLORS.size()])
+		var words := 62.0
+		var high := box.size.y - words - 18.0
+		var view := Rect2(box.position + Vector2(box.size.x * 0.5 - high * 0.667, 16), Vector2(high * 1.333, high))
+		var home := creatures.spawn_of(creatures.nations[i].body)
+		draw_rect(_r(Rect2(box.position + Vector2(8, 15), Vector2(box.size.x - 16, high))), SPAWN_COLORS[home].darkened(0.7) if can_see(i) else Color("#17131c"))
+		if (seats[0].shows if i == 0 else can_see(i)):
+			_stand_box(i, Rect2(view.position + Vector2(0, (1.0 - up) * 30.0), view.size), Color(1, 1, 1, up))
+		else:
+			draw_texture_rect(WGStone.texture("lobby_cloth"), _r(view), false, Color(1, 1, 1, up))
+		var who := "You" if i == 0 else "Nation %d, %s" % [i + 1, _temper(i).name.to_lower()]
+		_line(box.position + Vector2(12, box.size.y - 40), who, 19, COLORS[i % COLORS.size()].lightened(0.4))
+		_line(box.position + Vector2(12, box.size.y - 40), WGCreatures.SPAWNS[home] if can_see(i) else "", 18, SPAWN_COLORS[home].lightened(0.2), box.size.x - 24, HORIZONTAL_ALIGNMENT_RIGHT)
+		var title: String = creatures.creature(i).name if can_see(i) else "Under a cloth"
+		var letters := 22.0
+		while letters > 12.0 and WGStone.width(title, roundi(letters * _s())) > (box.size.x - 24.0) * _s():
+			letters -= 1.0
+		_line(box.position + Vector2(12, box.size.y - 15), title, letters)
+		if i == 0:
+			_hit(box, "share")
+	_plate(Rect2(1312, 200, 276, 40), "Hide my creature" if seats[0].shows else "Show my creature", "share")

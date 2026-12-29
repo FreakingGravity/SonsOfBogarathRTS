@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A lobby before the match.** New Game opens a table in a cellar with a bubbling cauldron. Choose the other nations
+  and their moods, scroll through the bodies in the bar at the top, draw your cards, redraw the ones you don't keep
+  once, and drop the best into the pot. At the end all creatures stand side by side. Yours can stay under a cloth, and
+  some of the others do too. Somebody watches from the dark.
+- **Bodies decide where a nation starts**: on the land, on the seabed or in the **Deep Dark**, the caves under the
+  island. Towns, armies, battles and spies work down there. The paper war map only shows what lies under the sky.
+- Two new bodies that start in the Deep Dark, the **Digger** and the **Gloomwing**, and a new creature card, **The
+  Second Lunchbox**, which takes no room and lets you play one more card.
+- The other nations have moods: steady, sleepy, grumpy and greedy.
 - **A handbook** in the game: 21 chapters on how to play and on everything there is, from the first goblin to the end
   of the world, with pictures and all the cards. It opens from the main menu, the pause menu and with H, and the
   game stands still while you read. Its numbers come from the roll tables, so they stay right when those change.
