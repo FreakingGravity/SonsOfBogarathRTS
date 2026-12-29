@@ -40,6 +40,12 @@ var _note := ""
 var _note_left := 0.0
 ## Places where something happens to the player's people: { at, left, bad }.
 var _alarms: Array[Dictionary] = []
+var armies: WGArmies
+## The card book at the side of the screen.
+var book := WGWarBook.new()
+## Something from the book or an army in the hand: { unit }, { army, card }, { army } or { idea }.
+var _held := {}
+var _checked := Vector2.INF
 
 
 func _init() -> void:
@@ -56,9 +62,13 @@ func setup(over: WGView3D) -> void:
 	view.overlay.mouse_exited.connect(func(): if not _pressed: _mouse = Vector2.INF; queue_redraw())
 
 
-func open(with: WGTowns) -> void:
+func open(with: WGTowns, and_armies: WGArmies = null) -> void:
 	_let_go()
 	towns = with
+	armies = and_armies if and_armies and and_armies.exists() else null
+	book.armies = armies
+	if armies:
+		armies.happened.connect(_on_war)
 	_says.clear()
 	_over = {}
 	_alarms.clear()
@@ -78,8 +88,24 @@ func show_hand(on: bool) -> void:
 	_on = on
 	visible = on
 	_let_go()
+	book.player = player
+	if on and armies and book.art == null:
+		book.art = WGUnitArt.new()
+		add_child(book.art)
+	_paint_units()
 	view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	queue_redraw()
+
+
+## Draws the pictures for the unit cards once the goblins are sculpted.
+func _paint_units() -> void:
+	if book.art == null or armies == null or book.art._ready_to_show:
+		return
+	var near: Mesh = view.towns._many.near.mesh
+	if near:
+		book.art.paint(armies.kinds, near)
+	elif not view.towns.built.is_connected(_paint_units):
+		view.towns.built.connect(_paint_units, CONNECT_ONE_SHOT)
 
 
 func _process(delta: float) -> void:
@@ -94,11 +120,11 @@ func _process(delta: float) -> void:
 		if a.left <= 0.0:
 			_alarms.erase(a)
 	_note_left = maxf(_note_left - delta, 0.0)
-	if _held_id >= 0 or _held_kind != "":
+	if _held_id >= 0 or _held_kind != "" or _held:
 		_carry()
 		# Held against the edge of the view, the hand pulls the land along.
 		var push := Vector2(float(_mouse.x > size.x - 26.0) - float(_mouse.x < 26.0), float(_mouse.y > size.y - 14.0) - float(_mouse.y < 26.0))
-		if push != Vector2.ZERO and not _shelf.any(func(s): return s.box.has_point(_mouse)):
+		if push != Vector2.ZERO and not _shelf.any(func(s): return s.box.has_point(_mouse)) and book.find(_mouse).is_empty():
 			view.push(push, delta)
 	queue_redraw()
 
@@ -110,6 +136,7 @@ func _on_clash(who: int, them: int, what: String, at: Vector2) -> void:
 		"seen":
 			if _note_left <= 0.0:
 				tell("Raiders from nation %d are on your land!" % (them + 1))
+		"army": tell("An army of nation %d is on your land!" % (them + 1))
 		"robbed": tell("Nation %d took a load from you. Beat them before they get home." % (them + 1))
 		"beaten": tell("Your fighters sent one of nation %d home." % (them + 1) if who == player else "Nation %d beat one of your fighters. It limps home." % (who + 1))
 	# One mark for one place.
@@ -133,6 +160,21 @@ func _on_happened(who: int, what: String, id: int) -> void:
 					break
 		"rank":
 			tell("You may call it a %s now." % towns.rank(player).to_lower())
+
+
+func _on_war(who: int, what: String, id: int) -> void:
+	if who != player:
+		return
+	match what:
+		"trained":
+			if armies.army(who, id).cards.all(func(c): return c.done >= 1.0):
+				tell("%s is ready." % _army_name(id))
+		"learned": tell("Something occurred to somebody. Look at your ideas.")
+		"home": tell("%s is back home." % _army_name(id))
+
+
+func _army_name(id: int) -> String:
+	return WGWarBook.NAMES[clampi(armies.armies(player).find(armies.army(player, id)), 0, WGWarBook.NAMES.size() - 1)]
 
 
 ## Lets a villager say something out loud.
@@ -163,6 +205,8 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if not _pressed:
 			_over = _find(_mouse)
+			# The land stays put under the book.
+			view.aiming = _over.has("book")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = event.position
@@ -182,6 +226,14 @@ func _find(at: Vector2) -> Dictionary:
 	for s in _shelf:
 		if s.box.has_point(at):
 			return {"kind": s.kind}
+	var part := book.find(at)
+	if part:
+		return {"book": part}
+	for a in view.towns.seen_armies:
+		var pole := _on_screen(a.at)
+		var tip := _on_screen(a.at + Vector3(0, a.tall, 0))
+		if pole != Vector2.INF and tip != Vector2.INF and Geometry2D.get_closest_point_to_segment(at, pole.lerp(tip, 0.3), tip).distance_to(at) < maxf(pole.distance_to(tip) * 0.26, 12.0):
+			return {"army": a.id, "player": a.player}
 	var best := {}
 	var reach := 1.0
 	for v in view.towns.seen:
@@ -242,6 +294,24 @@ func _grab(at: Vector2) -> void:
 	var on := _find(at)
 	if on.has("alarm"):
 		view.look_at_cell(on.alarm, 430.0)
+	elif on.has("book"):
+		if on.book.has("page"):
+			book.page = on.book.page
+		elif on.book.has("unit") or on.book.has("idea"):
+			var why := armies.lacks(player, armies.kinds[on.book.unit].cost) if on.book.has("unit") else armies.study_refusal(player, on.book.idea)
+			if on.book.has("unit") and armies._house(player, "train").is_empty():
+				why = "That takes a Clubbing Ground."
+			if why != "":
+				tell(why)
+			else:
+				_held = on.book.duplicate()
+		elif on.book.has("army"):
+			_grab_army(on.book)
+	elif on.has("army"):
+		if on.player != player:
+			tell("That army belongs to nation %d." % (on.player + 1))
+		else:
+			_grab_army({"army": on.army})
 	elif on.has("kind"):
 		var short := towns.lacks(player, on.kind)
 		if short != "":
@@ -255,7 +325,7 @@ func _grab(at: Vector2) -> void:
 			_held_id = on.villager
 			towns.lift(player, _held_id)
 			say(_held_id, "lift")
-	if _held_kind != "" or _held_id >= 0:
+	if _held_kind != "" or _held_id >= 0 or _held:
 		_pressed = true
 		# The map stays where it is until the hand is empty again.
 		view.aiming = true
@@ -263,10 +333,114 @@ func _grab(at: Vector2) -> void:
 		_carry()
 
 
+func _grab_army(what: Dictionary) -> void:
+	var a := armies.army(player, what.army)
+	if what.has("card"):
+		if armies.is_home(player, a):
+			_held = what.duplicate()
+		else:
+			tell("That army is not at home.")
+	elif armies.fit(a).is_empty():
+		tell("This army has nobody in it. Drop unit cards on its slots." if a.cards.is_empty() else "They are still in training.")
+	elif a.busy >= 0 or a.runs:
+		tell("%s: %s." % [_army_name(a.id), WGWarBook.state(armies, player, a).to_lower()])
+	else:
+		_held = {"army": a.id}
+
+
+## Where something from the book would go.
+func _carry_held(cell: Vector2) -> void:
+	var part := book.find(_mouse)
+	if _held.has("unit"):
+		if part.has("army"):
+			_target = part
+			_why = armies.recruit_refusal(player, part.army, _held.unit)
+	elif _held.has("card"):
+		if part.has("army") and part.army != _held.army:
+			_target = part
+		elif part.is_empty() and cell != Vector2.INF:
+			_target = {"leave": true}
+	elif _held.has("idea"):
+		if part.is_empty() and cell != Vector2.INF:
+			_target = {"think": true}
+	elif part.is_empty() and cell != Vector2.INF:
+		view.towns.held = {"player": player, "army": _held.army, "cell": cell}
+		_target = _army_target(cell)
+		_why = armies.order_refusal(player, _held.army, _target)
+
+
+## What an army would do at a place.
+func _army_target(cell: Vector2) -> Dictionary:
+	for a in view.towns.seen_armies:
+		var tip := _on_screen(a.at + Vector3(0, a.tall * 0.7, 0))
+		if a.player != player and tip != Vector2.INF and tip.distance_to(_mouse) < 30.0:
+			return {"player": a.player, "army": a.id}
+	var on := _place_at(_mouse)
+	if on.has("id"):
+		if on.player == player:
+			return {"home": true}
+		var b := towns.building(on.player, on.id)
+		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false):
+			return {"player": on.player, "camp": on.id}
+		return {"player": on.player, "town": true}
+	for c in towns._world.crystals:
+		var spot := Vector2(c.pos) + Vector2(0.5, 0.5)
+		if c.layer < 0 and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
+			return {"crystal": c.id}
+	return {"cell": cell}
+
+
+func _drop_held() -> void:
+	var why := _why
+	if _target.is_empty():
+		pass
+	elif why != "":
+		tell(why)
+	elif _held.has("unit"):
+		why = armies.recruit(player, _target.army, _held.unit)
+	elif _held.has("card"):
+		why = armies.move_card(player, _held.army, _held.card, _target.army) if _target.has("army") else armies.dismiss(player, _held.army, _held.card)
+	elif _held.has("idea"):
+		why = armies.study(player, _held.idea)
+	else:
+		why = armies.order(player, _held.army, _target)
+	if why != "":
+		tell(why)
+
+
+func _held_text() -> String:
+	if _held.has("unit"):
+		return "Train them for %s" % _army_name(_target.army).to_lower() if _target else "Drop it on a slot"
+	if _held.has("card"):
+		return "" if _target.is_empty() else ("Join %s" % _army_name(_target.army).to_lower() if _target.has("army") else "Back to work in the town")
+	if _held.has("idea"):
+		return "Think about it" if _target else ""
+	if _target.is_empty():
+		return ""
+	if _target.has("home"):
+		return "Go home"
+	if _target.has("crystal"):
+		return "Hold this crystal"
+	if _target.has("camp"):
+		return "Rob the sledges of nation %d" % (_target.player + 1)
+	if _target.has("army"):
+		return "Hunt this army of nation %d" % (_target.player + 1)
+	if _target.has("town"):
+		return "Storm the town of nation %d" % (_target.player + 1)
+	return "March here"
+
+
 ## Shows what would happen if the hand opened now.
 func _carry() -> void:
 	var cell := view.cell_under(_mouse) if _mouse != Vector2.INF else Vector2.INF
-	var shelf := _shelf.any(func(s): return s.box.has_point(_mouse))
+	var shelf := _shelf.any(func(s): return s.box.has_point(_mouse)) or not book.find(_mouse).is_empty()
+	if _held:
+		if _mouse != _checked:
+			_checked = _mouse
+			_target = {}
+			_why = ""
+			_carry_held(cell)
+		return
 	_target = {}
 	_why = ""
 	if _held_kind != "":
@@ -298,7 +472,10 @@ func _armed() -> bool:
 
 
 func _drop() -> void:
-	if _held_kind != "":
+	if _held:
+		_carry()
+		_drop_held()
+	elif _held_kind != "":
 		if _target:
 			var why := towns.build(player, _held_kind, _target.cell)
 			if why == "":
@@ -329,6 +506,8 @@ func _let_go() -> void:
 		towns.let_go(player, _held_id)
 	_held_kind = ""
 	_held_id = -1
+	_held = {}
+	_checked = Vector2.INF
 	_pressed = false
 	_target = {}
 	_why = ""
@@ -430,6 +609,7 @@ func _draw() -> void:
 		_draw_alarm(a)
 	_draw_stock()
 	_draw_shelf()
+	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), _held)
 	_draw_note()
 	if _mouse != Vector2.INF:
 		_draw_tag()
@@ -464,7 +644,7 @@ func _draw_stock() -> void:
 		_draw_model(good, Rect2(at, Vector2(40, 40)))
 		_line(at + Vector2(40, 27), str(int(t.goods[good])), 20, RULE if good == "food" and t.hungry else INK)
 	var idle := towns.idle(player).size()
-	_line(box.position + Vector2(12, 98), "%d goblins, %d beds%s" % [t.folk.size(), towns.beds(player), ", %d armed" % towns.fighters(player).size() if towns.fighters(player) else ""], 18)
+	_line(box.position + Vector2(12, 98), "%d goblins, %d beds%s" % [towns.people(player), towns.beds(player), ", %d armed" % towns.fighters(player).size() if towns.fighters(player) else ""], 18)
 	if idle > 0:
 		_line(box.position + Vector2(0, 98), "%d idle" % idle, 18, RULE, box.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
 
@@ -613,7 +793,11 @@ func advice() -> String:
 		return "The others will come for your goods. Set down a Clubbing Ground." if yard.is_empty() else "Drop a goblin on the Clubbing Ground to give it a club."
 	if towns.fighters(player).any(func(v): return v.job.get("do", "") == "guard") and not towns.supply_lines(player).is_empty() and towns.fighters(player).all(func(v): return v.job.get("do", "") == "guard"):
 		return "Drop a fighter on your Storage Camp to guard its supply line, or on foreign land to raid."
-	if t.folk.size() >= towns.beds(player):
+	if armies and not armies._house(player, "train").is_empty() and armies.armies(player).all(func(a): return a.cards.is_empty()):
+		return "Take a unit card from the book and drop it on a slot of your first army."
+	if armies and towns.clock > float(armies.rules.attack_after) and armies.armies(player).any(func(a): return armies.is_home(player, a) and armies.fit(a).size() >= 3 and armies.strength(a) > 0.9):
+		return "Pick up an army by its flag and drop it on a crystal, a camp or another town."
+	if towns.people(player) >= towns.beds(player):
 		return "Every bed is taken. More huts bring more goblins."
 	return ""
 
@@ -623,8 +807,9 @@ func _draw_note() -> void:
 	if text == "":
 		return
 	var wide := _wide(text, 20) + 32.0
-	var left := 270.0 if size.x - 270.0 > wide else 14.0
-	var box := Rect2(Vector2(maxf((size.x - wide) * 0.5, left), 14.0 if left > 20.0 else 134.0).floor(), Vector2(wide, 32))
+	var across := size.x - (WGWarBook.WIDE + 24.0 if armies else 0.0)
+	var left := 296.0 if across - 296.0 > wide else 14.0
+	var box := Rect2(Vector2(maxf((across - wide) * 0.5, left), 14.0 if left > 20.0 else 134.0).floor(), Vector2(wide, 32))
 	_sheet(box)
 	_line(box.position + Vector2(16, 23), text, 20, RULE if _note_left > 0.0 else INK)
 
@@ -633,7 +818,10 @@ func _draw_note() -> void:
 func _draw_tag() -> void:
 	var text := ""
 	var bad := false
-	if _held_kind != "":
+	if _held:
+		text = _why if _why != "" else _held_text()
+		bad = _why != ""
+	elif _held_kind != "":
 		text = _why if _why != "" else ("Set it down" if _target else "")
 		bad = _why != ""
 	elif _held_id >= 0:
@@ -641,6 +829,9 @@ func _draw_tag() -> void:
 		bad = _why != ""
 	elif _over.has("alarm"):
 		text = "Go and look"
+	elif _over.has("army"):
+		var a := armies.army(_over.player, _over.army)
+		text = ("%s. %s" % [_army_name(a.id), WGWarBook.state(armies, player, a)] if _over.player == player else "Army of nation %d" % (_over.player + 1)) + ", %d gangs" % armies.fit(a).size()
 	elif _over.has("villager"):
 		text = describe(_over.player, _over.villager)
 	elif _over.has("id"):
@@ -731,8 +922,21 @@ func describe_building(who: int, id: int) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed
-	var points: bool = not grips and (_over.has("kind") or _over.has("alarm") or _over.get("player", -1) == player and _over.has("villager"))
-	var at := _mouse
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("kind") or _over.has("alarm") or _over.get("player", -1) == player and _over.has("villager"))
+	if _held.has("unit") or _held.has("card"):
+		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")
+		if kind != "":
+			book.small(self, armies.kinds[kind], Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
+	elif _held.has("army"):
+		WGWarBook._flag(self, _mouse + Vector2(-2, 10), 2.2, view.towns.colors[player % view.towns.colors.size()])
+	elif _held.has("idea"):
+		_sheet(Rect2(_mouse + Vector2(-60, -30), Vector2(120, 28)), TILE)
+		_line(_mouse + Vector2(-60, -10), armies.idea(_held.idea).name, 18, INK, 120.0, HORIZONTAL_ALIGNMENT_CENTER)
+	paint_hand(self, _mouse, grips, points)
+
+
+## The green hand that is the pointer everywhere in the game.
+static func paint_hand(canvas: CanvasItem, at: Vector2, grips: bool, points: bool) -> void:
 	var bones: Array[Array] = []
 	# Fingers as lines from the palm: from, to, thickness. The tip of the first finger is the mouse.
 	if grips:
@@ -750,22 +954,22 @@ func _draw_hand() -> void:
 		bones.append([at + Vector2(-9, 21), at + Vector2(3, 33), 8.0])
 	var palm := at + (Vector2(2, 20) if grips else Vector2(14, 32))
 	for b in bones:
-		_bone(b[0], b[1], b[2] + 5.0, INK)
-	draw_circle(palm, 15.5, INK)
-	_bone(palm, palm + Vector2(8, 18), 19.0, INK)
-	_bone(palm, palm + Vector2(8, 17), 14.0, SKIN_DARK)
-	draw_circle(palm, 13.0, SKIN)
+		_bone(canvas, b[0], b[1], b[2] + 5.0, INK)
+	canvas.draw_circle(palm, 15.5, INK)
+	_bone(canvas, palm, palm + Vector2(8, 18), 19.0, INK)
+	_bone(canvas, palm, palm + Vector2(8, 17), 14.0, SKIN_DARK)
+	canvas.draw_circle(palm, 13.0, SKIN)
 	for i in bones.size():
-		_bone(bones[i][0], bones[i][1], bones[i][2], SKIN if i < 4 else SKIN.lerp(SKIN_DARK, 0.25))
-		draw_circle(bones[i][0] + Vector2(-1, -1), 2.0, Color("#d8c9a4"))
+		_bone(canvas, bones[i][0], bones[i][1], bones[i][2], SKIN if i < 4 else SKIN.lerp(SKIN_DARK, 0.25))
+		canvas.draw_circle(bones[i][0] + Vector2(-1, -1), 2.0, Color("#d8c9a4"))
 		if i > 0 and i < 4:
-			draw_line((bones[i][0] + bones[i - 1][0]) * 0.5 + Vector2(0, 6), (bones[i][1] + bones[i - 1][1]) * 0.5, SKIN_DARK, 2.0)
+			canvas.draw_line((bones[i][0] + bones[i - 1][0]) * 0.5 + Vector2(0, 6), (bones[i][1] + bones[i - 1][1]) * 0.5, SKIN_DARK, 2.0)
 	# The cuff of a hide sleeve.
-	_bone(palm + Vector2(3, 22), palm + Vector2(17, 17), 11.0, INK)
-	_bone(palm + Vector2(3, 22), palm + Vector2(17, 17), 6.0, Color("#b98a5a"))
+	_bone(canvas, palm + Vector2(3, 22), palm + Vector2(17, 17), 11.0, INK)
+	_bone(canvas, palm + Vector2(3, 22), palm + Vector2(17, 17), 6.0, Color("#b98a5a"))
 
 
-func _bone(a: Vector2, b: Vector2, thick: float, color: Color) -> void:
-	draw_line(a, b, color, thick)
-	draw_circle(a, thick * 0.5, color)
-	draw_circle(b, thick * 0.5, color)
+static func _bone(canvas: CanvasItem, a: Vector2, b: Vector2, thick: float, color: Color) -> void:
+	canvas.draw_line(a, b, color, thick)
+	canvas.draw_circle(a, thick * 0.5, color)
+	canvas.draw_circle(b, thick * 0.5, color)

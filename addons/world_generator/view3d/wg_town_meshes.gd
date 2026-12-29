@@ -35,6 +35,7 @@ static func building(kind: String) -> ArrayMesh:
 		"bench": return _bench()
 		"totem": return _totem()
 		"yard": return _yard()
+		"rock": return _rock()
 	return _hut()
 
 
@@ -226,6 +227,34 @@ static func _yard() -> ArrayMesh:
 		m.limb(Vector3(x, 1.4, -4.2), Vector3(x, 5.6, -6.2), 0.5, WOOD, 5)
 		m.limb(Vector3(x, 5.2, -6.0), Vector3(x, 9.4, -7.2), 1.1, BONE if i % 2 else WOOD_DARK.lightened(0.1), 7)
 	_skull(m, Vector3(7.4, 2.2, 6.0), 1.6)
+	return m.mesh()
+
+
+## A big smooth stone with a worn seat on top and everything that ever occurred to anybody scratched into it.
+static func _rock() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.shadow(10.0, 16.0)
+	m.cone(Vector3(0, -10, 0), 15.4, 14.4, 10.8, SOIL_LIGHT, 11, 0.08)
+	m.blob(Vector3(-1.0, 5.6, -2.0), Vector3(9.6, 8.6, 8.2), STONE, 0.10, 11, 7)
+	m.blob(Vector3(-1.0, 12.4, -2.4), Vector3(5.6, 3.6, 5.0), STONE.lightened(0.06), 0.08, 9, 5)
+	m.blob(Vector3(-1.0, 15.6, -1.6), Vector3(3.6, 0.7, 3.0), HIDE, 0.10, 9, 4)
+	# Drawings: a spiral, a fish with legs, and something with corners.
+	for i in 13:
+		var a := i * 0.62
+		var b := (i + 1) * 0.62
+		var from := Vector3(-3.6 + cos(a) * (0.5 + i * 0.19), 6.4 + sin(a) * (0.5 + i * 0.19), 6.35 - i * 0.05)
+		var to := Vector3(-3.6 + cos(b) * (0.69 + i * 0.19), 6.4 + sin(b) * (0.69 + i * 0.19), 6.30 - i * 0.05)
+		m.limb(from, to, 0.34, Color("#b5522e"), 4)
+	for i in 4:
+		m.limb(Vector3(2.2 + (i % 2) * 2.8, 7.6 - (i / 2) * 2.6, 5.9 - (i % 2) * 0.9), Vector3(2.2 + (1 - i / 2) * (2.8 if i % 2 == 0 else 0.0) + (2.8 if i % 2 else 0.0) * float(i / 2 == 0), 5.0 + (1 - i / 2) * 2.6, 5.7), 0.30, Color("#33302c"), 4)
+	# Steps, a candle stub, and paper balls made of hide.
+	for i in 3:
+		m.blob(Vector3(8.0 - i * 1.7, 1.6 + i * 2.9, 1.0 - i * 0.6), Vector3(2.5, 1.5, 2.4), STONE_MID, 0.15, 7, 4)
+	m.cone(Vector3(4.2, 12.4, 0.6), 0.8, 0.7, 2.0, BONE, 7, 0.1)
+	m.cone(Vector3(4.2, 14.4, 0.6), 0.42, 0.0, 1.3, EMBER, 6)
+	for i in 5:
+		var way := _way(i, 5, 0.2)
+		m.blob(Vector3(way.x * 9.0 - 1.0, 1.4, 6.6 + absf(way.z) * 4.0), Vector3(1.1, 0.9, 1.0), HIDE.lightened(0.10 * (i % 2)), 0.45, 5, 4)
 	return m.mesh()
 
 

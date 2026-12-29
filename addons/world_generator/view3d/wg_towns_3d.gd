@@ -18,6 +18,9 @@ const GONE := 4200.0
 const FINE := 40
 const COARSE := 20
 const FIRE := Color("#ff9a3c")
+const GEAR: PackedStringArray = ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "chief"]
+## Height of an army's banner up close, in metres.
+const BANNER := 34.0
 
 ## The fine models are ready.
 signal built
@@ -41,6 +44,13 @@ var ghost := {}
 var held := {}
 ## The villagers on show, for picking: { player, id, at (Vector3), tall }.
 var seen: Array[Dictionary] = []
+## The armies of the nations, or null.
+var armies: WGArmies:
+	set(a):
+		armies = a
+		dirty = true
+## The armies on show, for picking: { player, id, at, tall }.
+var seen_armies: Array[Dictionary] = []
 
 var _look := ShaderMaterial.new()
 var _skin := ShaderMaterial.new()
@@ -72,6 +82,10 @@ func _init() -> void:
 	_add("band", WGCreatureMesh.mesh_of(WGTownMeshes.headband()), _skin)
 	_add("sledge", WGCreatureMesh.mesh_of(WGTownMeshes.sledge()), _skin)
 	_add("club", WGCreatureMesh.mesh_of(WGTownMeshes.club()), _skin)
+	for kind in GEAR:
+		_add("gear_" + kind, null, _skin)
+	_add("pole", WGBattleMeshes.banner_pole(), _look)
+	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	_add("far", null, _skin)
 	_add("near", null, _skin)
 	var sheet := QuadMesh.new()
@@ -115,7 +129,10 @@ func _set_towns(t: WGTowns) -> void:
 
 
 func _sculpt() -> void:
-	_made = [WGTownMeshes.goblin(COARSE), WGTownMeshes.goblin(FINE)]
+	var made := [WGTownMeshes.goblin(COARSE), WGTownMeshes.goblin(FINE)]
+	for kind in GEAR:
+		made.append(WGBattleMeshes.gear(kind))
+	_made = made
 	_on_sculpted.call_deferred()
 
 
@@ -126,6 +143,8 @@ func _on_sculpted() -> void:
 	_task = -1
 	_many.far.mesh = WGCreatureMesh.mesh_of(_made[0])
 	_many.near.mesh = WGCreatureMesh.mesh_of(_made[1])
+	for i in GEAR.size():
+		_many["gear_" + GEAR[i]].mesh = WGCreatureMesh.mesh_of(_made[2 + i])
 	_made = []
 	dirty = true
 	built.emit()
@@ -175,7 +194,7 @@ func refresh(sketch: bool) -> void:
 func _put_places(eye: Vector3) -> void:
 	var rows := {}
 	for key: String in _many:
-		if not key in ["near", "far", "band", "sledge", "club", "glow"] and not key.begins_with("load_"):
+		if not key in ["near", "far", "band", "sledge", "club", "glow", "pole", "cloth"] and not key.begins_with("load_") and not key.begins_with("gear_"):
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		var at := _ground(Vector2(cell) + Vector2(0.5, 0.5))
@@ -279,8 +298,11 @@ func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3)
 func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
-	for key in ["near", "far", "band", "sledge", "club", "glow", "load_food", "load_wood", "load_stone"]:
+	for key in ["near", "far", "band", "sledge", "club", "glow", "load_food", "load_wood", "load_stone", "pole", "cloth"]:
 		rows[key] = PackedFloat32Array()
+	for kind in GEAR:
+		rows["gear_" + kind] = PackedFloat32Array()
+	_put_armies(rows, eye)
 	for t in towns.towns:
 		var home := _ground(t.buildings[0].at)
 		var away := eye.distance_to(home)
@@ -354,6 +376,54 @@ func _put_villagers(eye: Vector3) -> void:
 				i += 1
 	for key: String in rows:
 		_fill(key, rows[key])
+
+
+## Every army as its chief under a banner, with one goblin for each gang around it.
+func _put_armies(rows: Dictionary, eye: Vector3) -> void:
+	seen_armies.clear()
+	if armies == null or not armies.exists():
+		return
+	for t in towns.towns:
+		var color: Color = colors[t.player % colors.size()]
+		for a: Dictionary in t.war.armies:
+			var some := armies.fit(a)
+			if some.is_empty():
+				continue
+			var lifted: bool = held.get("army", -1) == a.id and held.player == t.player
+			var at := _ground(armies.place_of(a))
+			var far := eye.distance_to(at)
+			# Banners can be seen from much further away than the goblins under them.
+			if far > GONE * 2.2:
+				continue
+			var walks: bool = not a.path.is_empty() and a.was != a.at
+			moving = moving or (running and (walks or far < GONE))
+			var tall := BANNER * clampf(pow(far / 700.0, 0.9), 1.0, 5.0)
+			_put(rows.pole, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, 0.0)
+			_put(rows.cloth, at, Vector3(0, 3.0 if lifted else 0.0, 0), tall, 0.12 * sin(clock * 2.1 + a.id), color)
+			seen_armies.append({"player": t.player, "id": a.id, "at": at, "tall": tall})
+			if far > GONE:
+				continue
+			var grow := clampf(pow(far / 600.0, 0.9), 1.0, 1.8)
+			for i in some.size() + 1:
+				var kind: String = "chief" if i == 0 else (some[i - 1].kind if some[i - 1].kind in GEAR else "clubs")
+				var off := Vector2(0, -9.0) if i == 0 else Vector2(((i - 1) % 3 - 1) * 14.0, 9.0 + 13.0 * ((i - 1) / 3))
+				off = off.rotated(-a.yaw) * grow
+				var spot := Vector3(at.x + off.x, 0, at.z + off.y)
+				spot.y = terrain.surface_height(Vector2(spot.x, spot.z), true)
+				var size := VILLAGER * grow * (1.12 if i == 0 else 1.0)
+				var yaw: float = a.yaw + (0.0 if walks else sin(clock * 0.6 + i * 2.0) * 0.4)
+				var c := cos(yaw) * size
+				var n := sin(yaw) * size
+				var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, size, 0.0, spot.y, -n, 0.0, c, spot.z, 1.0, 1.0, 1.0, 1.0,
+					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks else 0.0, 0.0, WGHash.unit(a.id, 98, i)])
+				rows["near" if far < CLOSE else "far"].append_array(row)
+				rows["gear_" + kind].append_array(row)
+				if i > 0 and kind != "shields" and kind != "sneaks":
+					var band := row.duplicate()
+					band[12] = color.r
+					band[13] = color.g
+					band[14] = color.b
+					rows.band.append_array(band)
 
 
 func _ground(cell: Vector2) -> Vector3:

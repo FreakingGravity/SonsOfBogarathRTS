@@ -54,6 +54,9 @@ var _dragon_hud: WGDragonHud
 var _towns: WGTowns
 var _town_tools: WGTownTools
 var _town_hud: WGTownHud
+var _armies: WGArmies
+var _battle_hud: WGBattleHud
+var _battles: Array[Dictionary] = []
 var _show_town: Button
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
@@ -140,7 +143,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
 
 ## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
 func _cards_done() -> void:
-	while _hud.visible or _creature_hud.visible or _dragon_hud.visible:
+	while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible:
 		_status.text = "The new world waits for the cards."
 		await get_tree().process_frame
 
@@ -211,8 +214,12 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_space.towns.world = w
 	_space.towns.towns = _towns
 	_clear_ground()
-	_town_hud.open(_towns)
-	_town_tools.open(_towns)
+	_battles.clear()
+	_armies = WGArmies.new(_towns, tables, _bogarite)
+	_armies.battle_due.connect(func(war: Dictionary): _battles.append(war); _next_battle.call_deferred())
+	_space.towns.armies = _armies
+	_town_hud.open(_towns, _armies)
+	_town_tools.open(_towns, _armies)
 	_visitor_tools.open(_giants, _dragon)
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.color = Color(str(tables.bogarite.color))
@@ -239,6 +246,22 @@ func _go_to_town() -> void:
 	while _space.terrain.relief == null:
 		await get_tree().process_frame
 	_town_tools.go_home()
+
+
+## Shows the next battle the player takes part in. The map waits.
+func _next_battle() -> void:
+	if _battles.is_empty() or _battle_hud.visible:
+		return
+	_town_hud._let_go()
+	_battle_hud.open(_battles.pop_front(), _armies, WGTables.load_default(), _space, _town_hud.player)
+
+
+func _on_battle_closed() -> void:
+	_space.towns.dirty = true
+	_space.landmarks.dirty = true
+	_bogarite_tools.refresh()
+	_space.wake()
+	_next_battle()
 
 
 ## Keeps plants off the lair and the towns.
@@ -283,6 +306,7 @@ func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> v
 	_creature_tools.world = w
 	_giants.use(w)
 	_towns.use(w)
+	_armies.use(w)
 	_space.towns.world = w
 	_space.towns.dirty = true
 	_space.visitors.dirty = true
@@ -946,11 +970,14 @@ func _build_ui() -> void:
 	_space.visitors.built.connect(func(): _space.visitors.dirty = true; _space.wake())
 	_dragon_hud = WGDragonHud.new()
 	add_child(_dragon_hud)
+	_battle_hud = WGBattleHud.new()
+	add_child(_battle_hud)
+	_battle_hud.closed.connect(_on_battle_closed)
 	_visitor_tools.setup(_space, _dragon_hud, _creature_tools)
 	_visitor_tools.look_at.connect(_look_at)
 	_visitor_tools.show_layer = _show_layer
 	_visitor_tools.paid.connect(func(): _bogarite_tools.refresh())
-	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _space.directed or get_tree().paused
+	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or not _battles.is_empty() or _space.directed or get_tree().paused
 	_town_tools.busy = _visitor_tools.busy
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)

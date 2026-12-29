@@ -11,6 +11,7 @@ signal grew(cell: Vector2)
 const SPEEDS: Array[float] = [1.0, 3.0, 8.0]
 
 var towns: WGTowns
+var armies: WGArmies
 ## Returns true while the world stands still, such as under a card.
 var busy := func() -> bool: return false
 
@@ -59,8 +60,9 @@ func setup(view: WGView3D, hud: WGTownHud) -> void:
 	visible = false
 
 
-func open(with: WGTowns) -> void:
+func open(with: WGTowns, and_armies: WGArmies = null) -> void:
 	towns = with
+	armies = and_armies
 	towns.happened.connect(func(who: int, what: String, id: int):
 		if what == "placed":
 			grew.emit(towns.building(who, id).at))
@@ -96,7 +98,10 @@ func _process(delta: float) -> void:
 	if not on:
 		return
 	delta = minf(delta, 0.1) * SPEEDS[_speed.selected]
-	towns.pass_time(delta)
+	if armies:
+		armies.pass_time(delta)
+	else:
+		towns.pass_time(delta)
 	_glance -= delta
 	if _glance <= 0.0:
 		_glance = 0.5
