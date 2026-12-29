@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Armies as cards.** A book at the side of the town view holds your unit cards. Three armies with three slots
+  each. Clubbers, Slingers, Shellbacks, Sneaks, Ragers, Drummers and Rusthides, which take two slots. Every one
+  fights in its own way.
+- **Four kinds of battle**, on a field cut from the place on the map: kingdom, town, bogarite (king of the hill) and
+  ambush on a supply line. Gangs fight by themselves, and you can step in at any time.
+- **Orders depend on how well you communicate.** Shouting is short and often misheard. Talking Drums carry
+  further and add guarding and falling back. Hive Mind reaches everybody and lets you steer a gang by hand.
+- **A deck of 16 battle cards**, some only in woods, mud, mountains, cold, heat, the sea or towns.
+- **Ideas.** Build a **Thinking Rock** to find out about a fourth and fifth slot, a fourth army, drums and the hive
+  mind.
+- The other nations train armies, have ideas and go to war, with each other and with you.
+- Losses count now: a gang that is wiped out is gone. Winners carry goods or bogarite power home.
+- Fixed a crash that could close the game right after a world was built.
+
 ## 0.18.0 - 2026-12-29
 
 - **Fighters.** Build a **Clubbing Ground** and drop a goblin on it to give it a club, for 10 wood and 10 stone.

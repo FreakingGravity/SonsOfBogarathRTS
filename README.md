@@ -66,6 +66,18 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	view to go there, or zoom out first. Raiders take the load of a hauler, and it counts once they are home with it.
 	A red mark shows where you are being raided. Click it to go there. A beaten fighter limps home and rests. The row on top is for testing: which nation you play, speed and
 	pause. Time only passes for towns while **Town** is on.
+13. **Armies** are cards in the book at the right side of the town view. Drag a unit card onto one of your three
+	armies to train it. That takes a Clubbing Ground, goods and one goblin. An army has three slots, and large units
+	take two. Drag the head of an army onto the map to send it: onto a hearth to storm the town, onto a Storage
+	Camp to ambush its sledges, onto a crystal to hold it, onto another army to fight it, or onto your own hearth to
+	come home. The second page of the book holds ideas. They take a **Thinking Rock** and give more slots, a
+	fourth army, and better ways to give orders.
+14. **Battles** open on a field cut from the place where the armies meet. Set your gangs down and blow the horn.
+	They fight by themselves. Pick one up, on the field or from the list on the left, and drop it where it should go or
+	on whom it should hit. Shouting only carries as far as the ring around your chief. **Talking Drums** and
+	**Hive Mind** carry further and allow more. Drop battle cards on the field from the bottom. The hourglass (or
+	Space) stops the time, the hammock leaves it all to the chief, and the white rag gives up. A gang that is wiped
+	out is gone for good, and one that runs away limps home.
 
 Edits, cards, creatures and towns come back when you generate the same seed again, also with other sliders or detail, until Godot
 closes. **Save world** keeps them for good, together with the world as it was generated.
@@ -204,6 +216,15 @@ walking speed, what a villager eats, and the `plan` that nations follow when the
 be hauled on) and `train` (makes fighters) say what it does. `fight` under `town` has the price of a club, health,
 how often a strike hits, how far fighters see, and when the others begin to raid. A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
 hut. `town_lines` is what goblins say.
+
+## Change battles and armies
+
+`tables/80_battles.json` has all of it. `gangs` are the unit cards: `slots`, price, people, health, pace in metres
+a second, `hit` (how often a blow lands), `every` (seconds between blows), `steady` (courage) and `act`, one of ten
+ways to behave. `battle_cards` are the deck of effects. `place` or `types` limit a card to some places or battles.
+`battle` holds the four types and the three ways to give orders, `army` the number of armies and slots and what
+winning brings, `ideas` what a Thinking Rock can find out, and `battle_plans` the armies that other nations like.
+Pictures are `cards/<id>.png`, 232 by 144 pixels.
 
 ## Bogarite numbers
 
@@ -383,6 +404,22 @@ the same time give the same towns on every computer. `towns.owner_at(cell)` says
 takes the load of a villager on the way at once, for your own kinds of raids. Fighters do it by themselves:
 `towns.assign(0, id, {"raid": 2})` sends one to nation 3. `towns.clash` tells when raiders are seen, take a load or
 are beaten, and where, which is the place to start a battle.
+
+### Armies and battles
+
+```gdscript
+var armies := WGArmies.new(towns, tables, bogarite)
+armies.recruit(0, army_id, "slings")
+armies.order(0, army_id, {"player": 2, "town": true})
+armies.battle_due.connect(func(war):             # Only for battles of somebody who plays by hand
+	var battle := armies.begin(war)              # Let WGBattleHud show it, or:
+	battle.play_out()
+	armies.settle(war, battle.result()))
+armies.pass_time(delta)                          # Instead of towns.pass_time()
+```
+
+`WGBattle` needs no screen. The same orders at the same time give the same battle on every computer. `result()` also
+says which gang did best.
 
 ## Test
 
