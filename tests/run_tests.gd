@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2602,4 +2602,311 @@ func battle_screen() -> void:
 	ok(not b.visible and a.wars.is_empty(), "a click leads back to the map")
 	ui.queue_free()
 	root.size = small
+	await process_frame
+
+
+# --- Campaigns -----------------------------------------------------------------------------
+
+func _campaign(changes := {}) -> WGCampaign:
+	var tables := WGTables.load_default()
+	var conf := config({"world_seed": 5}.merged(changes, true))
+	var c := WGCampaign.new(tables)
+	_settle_on(c, conf)
+	return c
+
+
+## Puts the towns of a campaign on their next island. Every nation runs itself.
+func _settle_on(c: WGCampaign, conf: WGConfig) -> WGWorld:
+	var tables := WGTables.load_default()
+	var w := WGGenerator.new(tables).generate(conf)
+	var editor := WGEditor.new(w, null)
+	editor.plays.assign(c.mark(w, tables).plays)
+	editor.apply_all()
+	w = editor.world
+	var towns := WGTowns.new(w, tables)
+	for t in towns.towns:
+		t.auto = true
+	c.open(WGArmies.new(towns, tables, WGBogarite.new(w, tables)), conf)
+	return w
+
+
+## Lets nation them lose a town battle against nation who. fates are of the gangs of both.
+func _storm(c: WGCampaign, who: int, them: int, fates := [], winner := 0) -> void:
+	var a: Dictionary = c.armies.armies(who)[0]
+	c.armies._declare("town", [c.towns.towns[who], a], [c.towns.towns[them], c.armies.armies(them)[0]], c.towns.hearth(them).at, {})
+	var war: Dictionary = c.armies.wars[-1]
+	if war.has("task"):
+		WorkerThreadPool.wait_for_task_completion(war.task)
+		war.task = -1
+	c.armies.settle(war, {"winner": winner, "type": "town", "fates": fates, "best": {}})
+
+
+func _gang(c: WGCampaign, who: int, kind := "clubs") -> Dictionary:
+	var t := c.towns.towns[who]
+	var card := {"id": t.war.next, "kind": kind, "done": 1.0, "left": 1.0, "kills": 0, "won": 0}
+	t.war.next += 1
+	c.armies.armies(who)[0].cards.append(card)
+	return card
+
+
+static func _fate(side: int, card: Dictionary, kills := 0, out := "", left := 0.8) -> Dictionary:
+	return {"side": side, "card": card.id, "kind": card.kind, "out": out, "left": left, "kills": kills}
+
+
+func campaign() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and tables.items.size() == 14 and tables.ages.size() == 5, "the campaign tables are fine")
+	for i in tables.items + tables.ages.map(func(a): return {"id": "age_" + a.id}) + tables.endings.map(func(e): return {"id": e.picture}):
+		ok(WGDeckHud.picture(i.id) != null, "there is a picture for " + i.id)
+	var broken := WGTables.load_default()
+	broken.add_data({"items": [{"id": "odd", "for": "gang", "gives": {"smell": 2}}]})
+	broken.validate()
+	ok(broken.errors.size() == 1, "an item with a boon nobody knows is refused")
+	var better := WGBattle.better({"health": 10, "act": "line"}, {"health": 1.5, "range": 2.0})
+	ok(better.health == 15.0 and not better.has("range"), "a boon changes only what a unit has")
+
+	var c := _campaign()
+	ok(c.untouched() and c.over.is_empty() and c.stands.size() == c.towns.towns.size(), "a campaign waits for the first second")
+	var land: Array = c.towns.towns.filter(func(t): return t.home == "land").map(func(t): return t.player)
+	var a: int = land[0]
+	var b: int = land[1]
+	var heard := []
+	c.news.connect(func(who, _them, what): heard.append([who, what]))
+	var found := []
+	c.awarded.connect(func(one, how): found.append([one.id, one.player, how]))
+
+	# Embers.
+	_storm(c, a, b, [], 1)
+	ok(c.stands[a].taken == 0 and c.stands[b].home == 3, "a town that holds keeps its embers")
+	_storm(c, a, b)
+	ok(c.stands[a].taken == 1 and c.stands[b].home == 2, "storming a town takes an ember")
+	_storm(c, b, a)
+	ok(c.stands[a].taken == 0 and c.stands[a].home == 3 and c.stands[b].taken == 1, "stolen embers are lost first")
+	var haste := c.towns._haste(c.towns.towns[b])
+	c.stands[b].home = 1
+	c.stands[b].taken = 0
+	_storm(c, a, b)
+	ok(c.is_cold(b) and [a, "cold"] in heard and c.towns._haste(c.towns.towns[b]) < haste, "a cold hearth slows a town down")
+	_storm(c, a, b)
+	ok(c.stands[a].taken == 1, "a cold hearth has nothing left to take")
+
+	# Rare items.
+	var hero := _gang(c, a)
+	var foe := _gang(c, b)
+	_storm(c, a, b, [_fate(0, hero, 5), _fate(1, foe, 1, "ran")])
+	ok(c.owned.is_empty(), "an ordinary battle earns nothing")
+	_storm(c, a, b, [_fate(0, hero, 30), _fate(1, foe, 1, "ran")])
+	ok(c.owned.size() == 1 and hero.has("item") and c.owned[0].card == hero.id and c.items[hero.item].for == "gang", "a gang that does insanely well earns a rare item")
+	var boon: Dictionary = c.armies.setup_of({"type": "town", "seed": 1, "sides": [{"player": a, "army": c.armies.armies(a)[0].id}, {"player": b, "army": -1}]}).sides[0].gangs[0].boon
+	ok(boon == c.items[hero.item].gives, "the item goes into battle with its gang")
+	var prize: String = hero.item
+	_storm(c, b, a, [_fate(0, foe, 3), _fate(1, hero, 2, "dead", 0.0)])
+	ok(c.owned[0].player == b and c.owned[0].card == -1 and found[-1][2] == "taken", "whoever wipes a gang out takes its item")
+	for army in c.armies.armies(b):
+		army.path = PackedVector2Array()
+		army.job = {"do": "home"}
+		army.runs = false
+	ok(c.give(a, prize, 1) != "" and c.give(b, prize, foe.id) == "" and foe.item == prize, "its new owner hands it to a gang")
+	ok(c.give_refusal(b, prize, 99999) != "", "nobody can hold it")
+	var few := _gang(c, a)
+	var many := [_gang(c, b), _gang(c, b), _gang(c, b)]
+	_storm(c, a, b, [_fate(0, few, 6)] + many.map(func(m): return _fate(1, m, 1, "ran")))
+	ok(few.has("item") and c.feats.luck == 1, "winning against all odds is luck")
+	var before := c.towns._haste(c.towns.towns[a])
+	c.owned.append({"id": "honest_axe", "player": a, "card": -1, "island": 1, "story": ""})
+	c.owned.append({"id": "second_hat", "player": a, "card": -1, "island": 1, "story": ""})
+	var slots := c.armies.slots(a)
+	c._refresh()
+	ok(c.towns._haste(c.towns.towns[a]) > before * 1.1 and c.armies.slots(a) == slots + 1, "items for the town work for the whole town")
+
+	# Files.
+	var w: WGWorld = c.towns._world
+	w.towns = c.towns.to_dict()
+	w.campaign = c.to_dict()
+	ok(w.save("user://test_campaign.bgw") == OK, "a campaign saves")
+	var back := WGWorld.load_file("user://test_campaign.bgw")
+	var again := WGCampaign.from_dict(back.campaign, tables)
+	again.open(WGArmies.new(WGTowns.from_dict(back.towns, back, tables), tables, WGBogarite.new(back, tables)), back.config)
+	ok(again.to_dict() == c.to_dict() and again.armies.slots(a) == slots + 1, "a campaign comes back as it was")
+	w.campaign = {}
+	w.towns = {}
+
+	# The end of an island and the voyage.
+	c.stands[a].taken = 3
+	c.pass_time(0.4)
+	ok(c.over.get("how", "") == "embers" and c.over.winner == a and c.wins[a] == 1 and c.final.is_empty(), "three embers win the island")
+	var stopped := c.clock
+	c.pass_time(5.0)
+	ok(c.clock == stopped, "time stands still on an island that is over")
+	var first := c.age()
+	c.sail()
+	var conf := c.config()
+	ok(c.island == 2 and c.age() != first and conf.world_seed != 5 and "front_remembers" in c.cards(), "the next island has another age and remembers the war")
+	ok(c.aboard.any(func(o): return o.card.item == prize and o.player == b), "gangs with rare items come along")
+	w = _settle_on(c, conf)
+	ok(w.starts.size() == c.wins.size(), "everybody finds room on the next island")
+	ok(c.towns.towns[a].folk.size() == 8 and c.towns.towns[a].goods.food > 100.0, "the copper age brings more goblins and goods")
+	ok(c.armies.armies(b).any(func(o): return o.cards.any(func(k): return k.get("item", "") == prize)) and c.item_of(b, c._record(prize).card).id == prize, "the item is still with its gang")
+
+	# The other ways to win.
+	c.stands[b].sat = 1000.0
+	c.pass_time(0.4)
+	ok(c.over.how == "crown" and c.over.winner == b, "sitting on crystals wins an island")
+	c.sail()
+	_settle_on(c, c.config())
+	for i in 60:
+		c.towns._add_villager(c.towns.towns[a], i)
+	c.stands[a].city = 1000.0
+	c.pass_time(0.4)
+	ok(c.over.is_empty(), "a city without an ember of somebody else is only large")
+	c.stands[a].taken = 1
+	c.pass_time(0.4)
+	ok(c.over.how == "city" and c.over.winner == a and c.wins[a] == 2, "a city with one wins")
+	c.sail()
+	_settle_on(c, c.config())
+	var omens := []
+	c.omen.connect(func(card, _n): omens.append(card))
+	for share: float in [0.51, 0.71, 0.88, 0.9999]:
+		c.clock = share * float(c.rules.doom_seconds)
+		c.pass_time(0.4)
+	ok(omens.size() == 3 and omens.all(func(o): return tables.cards.any(func(k): return k.id == o)), "three omens announce the end")
+	ok(c.over.how == "doom" and c.over.winner == -1 and c.final.is_empty(), "nobody is ahead, so the island is drawn")
+	c.sail()
+	_settle_on(c, c.config())
+	c.stands[b].taken = 2
+	c.clock = float(c.rules.doom_seconds) - 0.1
+	c.omens = 3
+	c.pass_time(0.4)
+	ok(c.over.how == "doom" and c.over.winner == b and c.wins[b] == 2, "whoever is clearly ahead wins when the world ends")
+	ok(c.island == 5 and not c.final.is_empty() and c.past.size() == 5, "the campaign is over after five islands")
+	c.sail()
+	ok(c.island == 5, "nobody sails on after that")
+	var shifted := c.config()
+	ok(shifted.land_amount >= 0.2 and shifted.temperature_shift <= 0.5, "the settings of an island stay within their limits")
+
+	# The same campaign at any speed. Everybody runs themselves.
+	var ends := []
+	for step: float in [10.0, 3.7]:
+		var one := _campaign({"world_seed": 11, "size": 256})
+		while one.clock < 1300.0 and one.over.is_empty():
+			one.pass_time(minf(step, 1300.0 - one.clock))
+		ends.append([one.to_dict(), one.towns.towns.map(func(t): return [t.folk.size(), t.buildings.size()])].hash())
+	ok(ends[0] == ends[1], "a campaign goes the same way at any speed")
+	# A whole one.
+	var whole := _campaign({"world_seed": 42, "size": 256})
+	for i in 5:
+		while whole.over.is_empty():
+			whole.pass_time(20.0)
+		if whole.final:
+			break
+		whole.sail()
+		_settle_on(whole, whole.config())
+	ok(not whole.final.is_empty() and (whole.wins.max() == 3 or whole.island == 5), "a whole campaign plays itself: %s after %d islands" % [whole.wins, whole.island])
+
+
+func voyage() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._fields_size.select(1)
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._show_town.button_pressed = true
+	for i in 10:
+		await process_frame
+	var hud: WGVoyageHud = ui._voyage_hud
+	var c: WGCampaign = ui._campaign
+	ok(c.clock > 0.0, "the campaign goes on while the town is open")
+	var mouse := func(at: Vector2, down: Variant = null) -> void:
+		var e: InputEventMouse = InputEventMouseMotion.new() if down == null else InputEventMouseButton.new()
+		e.position = hud._corner() + at * hud._scale()
+		if down != null:
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+		hud._gui_input(e)
+	var wait := func(seconds: float) -> void: await create_timer(seconds).timeout
+	ui._town_hud._mouse = ui._town_hud._chart.get_center()
+	ui._town_hud._grab(ui._town_hud._chart.get_center())
+	await process_frame
+	ok(hud.visible and hud.mode == "look", "the rolled chart opens")
+	var stopped := c.clock
+	await wait.call(0.8)
+	ok(c.clock == stopped, "time stands still over the chart")
+	mouse.call(hud.boat(), true)
+	mouse.call(hud.goal(), false)
+	ok(hud.visible and hud.mode == "look", "the boat stays as long as the island is not over")
+	mouse.call(Vector2(30, 300), true)
+	ok(not hud.visible, "the chart rolls up")
+	# The world ends.
+	var card: Dictionary = {"id": 900, "kind": "clubs", "done": 1.0, "left": 0.5, "kills": 30, "won": 3}
+	c.armies.armies(0)[0].cards.append(card)
+	c._award(0, card, "Test.", "glory")
+	c.stands[0].taken = 2
+	c.omens = 3
+	c.clock = float(c.rules.doom_seconds) - 0.1
+	var plays: int = ui._deck.plays.size()
+	c.pass_time(0.4)
+	ui._deck_tools._scenes.button_pressed = false
+	for i in 900:
+		await process_frame
+		if hud.visible:
+			break
+		if ui._hud.visible:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = true
+			ui._hud._gui_input(click)
+	ok(hud.visible and hud.mode == "over" and ui._deck.plays.size() >= plays, "the world ends with its card, and the chart opens")
+	await wait.call(0.8)
+	mouse.call(hud.boat(), true)
+	mouse.call(hud.boat() + Vector2(20, 60))
+	mouse.call(hud.boat() + Vector2(20, 60), false)
+	ok(hud.mode == "over", "the boat goes back if it is dropped anywhere")
+	mouse.call(hud.boat(), true)
+	mouse.call(hud.goal())
+	mouse.call(hud.goal(), false)
+	ok(hud.mode == "sail", "the boat leaves")
+	while hud.mode == "sail":
+		await process_frame
+	var next: WGCampaign = ui._campaign
+	ok(hud.mode == "landed" and next != c and next.island == 2 and next.wins[0] == 1, "the boat arrives at the second island")
+	ok(ui._config.size == 512 or ui.world.size == c.first.size, "it is as detailed as the first")
+	ok(ui._deck.plays.size() >= 1 and ui._deck.plays.all(func(p): return p.lasts == 0), "the first island left its mark for good")
+	ok(next.armies.armies(0)[0].cards.any(func(k): return k.get("item", "") == card.item), "the gang with the rare item came along")
+	await wait.call(0.8)
+	mouse.call(Vector2(600, 300), true)
+	ok(not hud.visible, "everybody goes ashore")
+	# Files, and the end of the campaign.
+	ui._dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	while ui._space.terrain.relief == null:
+		await process_frame
+	for i in 10:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	await ui._on_file("user://test_voyage.bgw")
+	var saved := next.to_dict()
+	ui._dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	ui._on_file("user://test_voyage.bgw")
+	while ui._campaign == next:
+		await process_frame
+	ok(ui._campaign.to_dict() == saved, "a saved campaign opens where it was")
+	c = ui._campaign
+	c.wins[0] = 2
+	c.stands[0].taken = 3
+	c.pass_time(0.4)
+	await wait.call(1.0)
+	ok(hud.visible and hud.mode == "final" and c.final.winner == 0, "three islands win the campaign")
+	mouse.call(hud.boat(), true)
+	mouse.call(hud.goal())
+	mouse.call(hud.goal(), false)
+	while hud.mode == "sail":
+		await process_frame
+	ok(ui._campaign.island == 1 and ui._campaign.owned.is_empty() and ui._campaign.seed_value != 5 and ui._deck.plays.is_empty(), "another sea starts a new campaign")
+	while ui._relief_thread:
+		await process_frame
+	root.size = small
+	ui.queue_free()
 	await process_frame

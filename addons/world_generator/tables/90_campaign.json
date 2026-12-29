@@ -34,7 +34,7 @@
 		{"id": "engine", "name": "Engine Age", "text": "A kettle that is angry on purpose.", "rule": "Everything goes faster, marching, building and mistakes. Eight more goblins get off the boat.", "color": "#b5603c", "town": {"gather": 1.4, "march": 1.35, "build": 1.3, "train": 1.3}, "battle": {"health": 1.2, "hurt": 1.25, "range": 1.15, "pace": 1.1}, "goods": {"food": 90, "wood": 90, "stone": 60}, "folk": 8}
 	],
 	"endings": [
-		{"id": "embers", "how": "embers", "name": "The Last Warm Hearth", "text": "Three fires in one pot. Somebody else is cold now.", "picture": "ember_in_the_chest", "color": "#cf5a2b",
+		{"id": "embers", "how": "embers", "name": "The Last Warm Hearth", "text": "Three fires in one pot. Somebody else is cold now.", "picture": "last_hearth", "color": "#cf5a2b",
 			"mark": "Old battlefields", "after": "Everybody brought the war along. Old battlefields lie on every island from here on.", "cards": ["front_remembers"], "shift": {}},
 		{"id": "city", "how": "city", "name": "Too Many Roofs", "text": "It is a city now. You can tell by the smell.", "picture": "golden_furrow", "color": "#dcae52",
 			"mark": "Tame fields", "after": "The seeds stuck to everybody's boots. Golden fields and calmer land from here on.", "cards": ["golden_furrow"], "shift": {"mountain_amount": -0.08, "moisture_shift": 0.04}},
@@ -60,7 +60,7 @@
 		{"id": "kings_spoon", "name": "The King's Spoon", "for": "gang", "text": "Large enough for a king. Or for hitting one.", "rule": "Every blow of this gang hurts more.", "color": "#cf9a3e", "gives": {"hurt": 1.35}},
 		{"id": "calm_stone", "name": "The Calm Stone", "for": "gang", "text": "It has seen worse.", "rule": "This gang hardly ever loses heart.", "color": "#7f97a8", "gives": {"steady": 2.2, "health": 1.08}},
 		{"id": "deep_pocket", "name": "The Deep Pocket", "for": "gang", "text": "Nobody has found the bottom. Two are still looking.", "rule": "Twice the stones, thrown further. Clubs in it are heavier too.", "color": "#8a5c37", "gives": {"stones": 2.0, "range": 1.15, "hurt": 1.12}},
-		{"id": "crooked_helmet", "name": "The Dented Helmet", "for": "gang", "text": "It worked once.", "rule": "This gang holds out longer and keeps its nerve.", "color": "#6b7348", "gives": {"health": 1.2, "steady": 1.4}},
+		{"id": "dented_bucket", "name": "The Dented Bucket", "for": "gang", "text": "Every dent was meant for a head.", "rule": "This gang holds out longer and keeps its nerve.", "color": "#8b979c", "gives": {"health": 1.2, "steady": 1.4}},
 		{"id": "loud_horn", "name": "The Horn Nobody May Blow", "for": "gang", "text": "He may. He will. He has.", "rule": "This gang hits faster than anybody can count.", "color": "#d9a441", "gives": {"every": 0.8, "throw_every": 0.8}},
 		{"id": "endless_pot", "name": "The Endless Pot", "for": "town", "text": "There is always some left. It is always turnip.", "rule": "New goblins turn up a third sooner.", "color": "#b5603c", "gives": {"grow": 1.35}},
 		{"id": "honest_axe", "name": "The Honest Axe", "for": "town", "text": "It does the work. You only have to hold on.", "rule": "Everybody gathers faster.", "color": "#7d6b3c", "gives": {"gather": 1.2}},

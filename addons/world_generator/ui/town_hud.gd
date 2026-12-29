@@ -41,6 +41,8 @@ var _models: SubViewport
 var _order: Array[String] = []
 var _note := ""
 var _note_left := 0.0
+## What still has to be told, one after the other.
+var _news: PackedStringArray = []
 ## Places where something happens to the player's people: { at, left, bad }.
 var _alarms: Array[Dictionary] = []
 var armies: WGArmies
@@ -82,6 +84,7 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	_says.clear()
 	_over = {}
 	_alarms.clear()
+	_news.clear()
 	towns.happened.connect(_on_happened)
 	towns.clash.connect(_on_clash)
 	if _models:
@@ -129,7 +132,12 @@ func _process(delta: float) -> void:
 		a.left -= delta
 		if a.left <= 0.0:
 			_alarms.erase(a)
-	_note_left = maxf(_note_left - delta, 0.0)
+	# News waits while a battle or a card hides it.
+	if not busy.call():
+		_note_left = maxf(_note_left - delta, 0.0)
+		if _note_left <= 0.0 and not _news.is_empty():
+			tell(_news[0])
+			_news.remove_at(0)
 	if _held_id >= 0 or _held_kind != "" or _held:
 		_carry()
 		# Held against the edge of the view, the hand pulls the land along.
@@ -188,27 +196,27 @@ func _on_news(who: int, them: int, what: String) -> void:
 	match what:
 		"ember":
 			if who == player:
-				tell("You carry home an ember of nation %d. %d of %d." % [them + 1, campaign.stands[who].taken, int(campaign.rules.embers_to_win)])
+				announce("You carry home an ember of nation %d. %d of %d." % [them + 1, campaign.stands[who].taken, int(campaign.rules.embers_to_win)])
 			elif them == player:
-				tell("%s took an ember from your hearth!" % nation)
+				announce("%s took an ember from your hearth!" % nation)
 			else:
-				tell("%s took an ember from nation %d." % [nation, them + 1])
+				announce("%s took an ember from nation %d." % [nation, them + 1])
 		"cold":
 			if them == player:
-				tell("Your hearth is cold. Storm somebody and bring a fire home.")
+				announce("Your hearth is cold. Storm somebody and bring a fire home.")
 		"city":
 			var short: bool = campaign.embers_for_city(who) > campaign.stands[who].taken
-			tell(("You are a city now." + (" Nobody believes it without somebody else's ember." if short else " Stay one for a while and the island is yours.")) if who == player else "%s calls itself a city." % nation)
-		"sits": tell("You have been king of the hill for half of the time it takes." if who == player else "%s has been king of the hill for half of the time it takes." % nation)
-		"ahead": tell("You are close to winning this island. They noticed." if who == player else "%s is close to winning this island!" % nation)
+			announce(("You are a city now." + (" Nobody believes it without somebody else's ember." if short else " Stay one for a while and the island is yours.")) if who == player else "%s calls itself a city." % nation)
+		"sits": announce("You have been king of the hill for half of the time it takes." if who == player else "%s has been king of the hill for half of the time it takes." % nation)
+		"ahead": announce("You are close to winning this island. They noticed." if who == player else "%s is close to winning this island!" % nation)
 
 
 func _on_awarded(one: Dictionary, how: String) -> void:
 	var title: String = campaign.items[one.id].name
 	if one.player == player:
-		tell("%s is yours! %s" % [title, one.story])
+		announce("%s is yours! %s" % [title, one.story])
 	elif how != "taken":
-		tell("Nation %d has found %s." % [one.player + 1, title])
+		announce("Nation %d has found %s." % [one.player + 1, title])
 
 
 func _army_name(id: int) -> String:
@@ -227,6 +235,11 @@ func say(id: int, kind: String) -> void:
 	_says.append({"id": id, "text": str(some[_said % some.size()]), "left": SAY_SECONDS})
 	if _says.size() > 4:
 		_says.pop_front()
+
+
+## Tells something that must not get lost behind something else.
+func announce(text: String) -> void:
+	_news.append(text)
 
 
 func tell(text: String) -> void:
