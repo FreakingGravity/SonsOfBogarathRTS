@@ -639,7 +639,7 @@ static func _free(towns: WGTowns, t: Dictionary, ways: Array[PackedVector2Array]
 	for i in 4:
 		if not towns._stands(t.home, cell + Vector2.from_angle(i * PI * 0.5) * r * 0.8 / m):
 			return false
-	var owner := towns.owner_at(cell)
+	var owner := towns.owner_at(cell, t.home)
 	if owner != t.player and (own or owner >= 0):
 		return false
 	if _in_building(towns, cell, r + 3.0) or _on_node(towns, cell, r + 9.0):

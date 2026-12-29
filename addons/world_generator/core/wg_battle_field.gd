@@ -20,6 +20,8 @@ const TALL: PackedStringArray = ["conifer", "broadleaf", "jungle", "acacia", "de
 var world: WGWorld
 ## "land" or "sea".
 var home := "land"
+## In the caves, where "land" is the floor of a hall and the hills around it are rock.
+var deep := false
 ## The middle of the fight. Usually close to the origin, unless the place is at the edge of the map.
 var middle := Vector2.ZERO
 ## Where the attacker and the defender line up.
@@ -43,7 +45,9 @@ var _grid := AStarGrid2D.new()
 ## some are buildings as WGTowns keeps them, with "radius" added.
 static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, some: Array = [], mound := 0.0) -> WGBattleField:
 	var f := WGBattleField.new()
-	f.home = home_of
+	f.deep = home_of == "deep"
+	f.home = "land" if f.deep else home_of
+	from = from.ground(home_of)
 	f._copy_land(from, cell, mound)
 	f._copy_plants(from)
 	for b: Dictionary in some:

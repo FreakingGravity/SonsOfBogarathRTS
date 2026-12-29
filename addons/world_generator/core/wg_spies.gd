@@ -155,7 +155,7 @@ func order_refusal(player: int, target: Dictionary) -> String:
 			return "They live where this spy can't breathe."
 	elif not towns._stands(t.home, target.cell):
 		return "Nobody can stand there."
-	return "There is no way to it." if towns.route(player, s.at, _goal(t, _job(target))).is_empty() else ""
+	return "There is no way to it." if towns.route(player, s.at, _goal(t, _job(target, t.home))).is_empty() else ""
 
 
 ## Sends the spy somewhere. target is { home: true }, { steal: player } to take one thing from their town, or
@@ -164,7 +164,7 @@ func order(player: int, target: Dictionary) -> String:
 	var why := order_refusal(player, target)
 	if why == "":
 		var s := spy(player)
-		s.job = _job(target)
+		s.job = _job(target, towns.towns[player].home)
 		_set_out(towns.towns[player], s)
 	return why
 
@@ -173,11 +173,11 @@ static func carries(s: Dictionary) -> bool:
 	return s.get("item", "") != "" or not s.get("load", {}).is_empty()
 
 
-func _job(target: Dictionary) -> Dictionary:
+func _job(target: Dictionary, home: String) -> Dictionary:
 	if target.has("steal"):
 		return {"do": "steal", "player": target.steal}
 	if target.has("cell"):
-		return {"do": "watch", "cell": target.cell, "player": towns.owner_at(target.cell)}
+		return {"do": "watch", "cell": target.cell, "player": towns.owner_at(target.cell, home)}
 	return {"do": "home"}
 
 
@@ -414,7 +414,7 @@ func noticed(who: int, player: int, at: Vector2, walks: bool) -> String:
 			return "beasts"
 	var home: Vector2 = towns.hearth(who).at
 	var far := home.distance_to(at) * m
-	var ours := towns.owner_at(at) == who
+	var ours := towns.owner_at(at, t.home) == who
 	if not ours:
 		return ""
 	var own: Dictionary = t.war.spy
@@ -428,7 +428,7 @@ func noticed(who: int, player: int, at: Vector2, walks: bool) -> String:
 		# Threads and floors only shake under somebody who walks.
 		if sense in ["web", "steps"] and walks and far < float(rules.web_reach) and attends(who, "web"):
 			return sense
-	if walks and _snow.has(_world.biome[_world.index(Vector2i(at.floor()))]) and t.buildings.any(func(b): return b.at.distance_to(at) * m < float(rules.snow_reach)):
+	if walks and _snow.has(_world.ground(t.home).biome[_world.index(Vector2i(at.floor()))]) and t.buildings.any(func(b): return b.at.distance_to(at) * m < float(rules.snow_reach)):
 		return "snow"
 	return ""
 

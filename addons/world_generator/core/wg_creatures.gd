@@ -11,8 +11,10 @@ extends RefCounted
 ## This knows nothing of fighting. Traits are plain numbers against 1 for the game to use as it likes.
 
 const SLOTS: PackedStringArray = ["size", "skin", "head", "back", "limbs", "tail", "element", "mind"]
-const SLOT_NAMES := {"size": "Size", "skin": "Skin", "head": "Head", "back": "Back", "limbs": "Limbs", "tail": "Tail", "element": "Element", "mind": "Behavior"}
-const EFFECTS: PackedStringArray = ["part", "shape", "most", "legs", "paint", "trait", "moves", "size", "herd", "element", "mind"]
+## The "slot" of cards that change nothing about the creature and take up no room.
+const FREE := "none"
+const SLOT_NAMES := {"size": "Size", "skin": "Skin", "head": "Head", "back": "Back", "limbs": "Limbs", "tail": "Tail", "element": "Element", "mind": "Behavior", "none": "No slot"}
+const EFFECTS: PackedStringArray = ["part", "shape", "most", "legs", "paint", "trait", "moves", "size", "herd", "element", "mind", "slot"]
 const PARTS: PackedStringArray = ["antlers", "ram_horns", "horn", "tusks", "whiskers", "lantern", "pot_helm", "mushroom_cap", "spikes", "plates",
 	"sail", "shell", "mushrooms", "growths", "shag", "plumage", "crystals", "flames", "rods", "warts", "armour", "hump", "swept_horns"]
 ## What hands can pull and squeeze on a finished creature, and how far. It only changes the looks.
@@ -20,7 +22,10 @@ const PULLS: PackedStringArray = ["head", "neck", "belly", "legs", "tail", "wing
 const PULL_LIMITS := Vector2(0.6, 1.6)
 const MINDS: PackedStringArray = ["graze", "shy", "guard", "roam", "hunt", "hide"]
 const HOMES: PackedStringArray = ["land", "sea", "cave", "flooded"]
-const MOVES: PackedStringArray = ["land", "sea", "air"]
+## "deep" is for bodies that only exist in the caves.
+const MOVES: PackedStringArray = ["land", "sea", "air", "deep"]
+## Where a nation starts, by the "spawn" of the body it chose.
+const SPAWNS := {"land": "Land", "sea": "Sea", "deep": "Deep Dark"}
 ## From this much "sight" on, a creature sees what nobody else can.
 const TRUE_SIGHT := 1.4
 const TRAITS: PackedStringArray = ["speed", "strength", "toughness", "sight", "stealth", "healing"]
@@ -34,7 +39,7 @@ var animals := {}
 var cards := {}
 ## Giants and the dragon (as "dragon"). They are made like animals, but don't live in herds.
 var large := {}
-## One for every nation: { body, cards (ids in the order played), hand (ids still held), drawn, done }.
+## One for every nation: { body, cards (ids in the order played), hand (ids still held), drawn, done, redrawn }.
 var nations: Array[Dictionary] = []
 ## Wild herds: { id, animal, layer, cell (Vector2), count, home, near (index of the resource marker) }.
 var herds: Array[Dictionary] = []
@@ -48,6 +53,8 @@ var lines := {}
 
 var _homes: PackedStringArray = []
 var _seed := 0
+## Whether the nations sit in the lobby and have no world yet.
+var _lobby := false
 var _size := 1
 
 
@@ -77,6 +84,58 @@ func nation(player: int) -> Dictionary:
 	return practice if player < 0 else nations[player]
 
 
+## Nations without a world, for the lobby: everybody chooses before there is an island. The body says where
+## its nation starts, see spawn_of().
+func gather(count: int, roll_seed: int) -> void:
+	_seed = roll_seed
+	_lobby = true
+	nations.clear()
+	_homes.clear()
+	for i in count:
+		add_nation()
+
+
+## One more nation sits down in the lobby.
+func add_nation() -> void:
+	_homes.append("")
+	nations.append({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}, "redrawn": false})
+
+
+## The last one gets up again.
+func drop_nation() -> void:
+	_homes.remove_at(_homes.size() - 1)
+	nations.pop_back()
+
+
+## A body for a nation that has nobody to choose, always the same for a seed. spawns says where it may start.
+func body_for(player: int, spawns: Array) -> String:
+	var ids := bodies.keys().filter(func(id): return spawn_of(id) in spawns)
+	ids = ids if not ids.is_empty() else bodies.keys()
+	return ids[int(WGHash.unit(_seed, 5510, player) * ids.size())]
+
+
+## The cards such a nation keeps when it draws again: those that make room, and one for each part of the body
+## until the room is full.
+func worth_keeping(player: int) -> Array:
+	var out: Array = []
+	var slots := {}
+	var left := room(player)
+	for id: String in nation(player).hand:
+		if is_free(id):
+			out.append(id)
+			left += makes_room(id)
+	for id: String in nation(player).hand:
+		if not is_free(id) and not slots.has(cards[id].slot) and slots.size() < left - 1:
+			slots[cards[id].slot] = true
+			out.append(id)
+	return out
+
+
+## Where nations with this body start: one of SPAWNS.
+func spawn_of(body: String) -> String:
+	return str(bodies.get(body, {}).get("spawn", "land"))
+
+
 ## Chooses a nation's body and draws its hand. The same nation on the same world always draws the same
 ## hand for a body, so looking at another body first gains nothing. False once the creature is finished.
 func choose_body(player: int, body: String) -> bool:
@@ -88,6 +147,30 @@ func choose_body(player: int, body: String) -> bool:
 	n.pulled = {}
 	n.hand = draw(draws_of(body), WGHash.combine(_seed, 5501, player, body.hash()) if player >= 0 else randi())
 	n.drawn = n.hand.size()
+	n.redrawn = false
+	if _lobby and player >= 0:
+		_homes[player] = spawn_of(body)
+	return true
+
+
+## Once for every nation: the cards of the hand that are not in keep go away for good, and as many new ones
+## come out of the deck. False if there is nothing to do or it was done before.
+func redraw(player: int, keep: Array) -> bool:
+	var n := nation(player)
+	if n.done or n.body == "" or n.get("redrawn", false):
+		return false
+	var held: Array = []
+	var left := keep.duplicate()
+	for id: String in n.hand:
+		if left.has(id):
+			left.erase(id)
+			held.append(id)
+	var away: int = n.hand.size() - held.size()
+	if away == 0:
+		return false
+	var fresh := draw(away, WGHash.combine(_seed, 5503, player, n.body.hash()) if player >= 0 else randi(), n.hand + n.cards)
+	n.hand = held + fresh
+	n.redrawn = true
 	return true
 
 
@@ -100,12 +183,43 @@ func plays_of(body: String) -> int:
 	return int(bodies.get(body, {}).get("play", 3))
 
 
-## Draws cards from a full, shuffled deck. "copies" says how often a card is in it.
-func draw(count: int, roll_seed: int) -> Array:
+## How many cards a nation may play: what its body allows, and one more for every card that makes room.
+func room(player: int) -> int:
+	var n := nation(player)
+	var out := plays_of(n.body)
+	for id: String in n.cards:
+		out += makes_room(id)
+	return out
+
+
+## How many more cards may be played because of this one.
+func makes_room(card: String) -> int:
+	var out := 0
+	for e: Dictionary in cards.get(card, {}).get("effects", []):
+		if e.do == "slot":
+			out += int(e.get("add", 1))
+	return out
+
+
+## Whether a card takes up none of the room.
+func is_free(card: String) -> bool:
+	return cards.get(card, {}).get("slot", "") == FREE
+
+
+## The cards of a nation that take up room.
+func filled(player: int) -> int:
+	return nation(player).cards.filter(func(id): return not is_free(id)).size()
+
+
+## Draws cards from a full, shuffled deck. "copies" says how often a card is in it. The cards in without are
+## taken out before.
+func draw(count: int, roll_seed: int, without: Array = []) -> Array:
 	var pile: Array = []
 	for id: String in cards:
 		for i in int(cards[id].get("copies", 1)):
 			pile.append(id)
+	for id: String in without:
+		pile.erase(id)
 	var out: Array = []
 	while out.size() < count and not pile.is_empty():
 		out.append(pile.pop_at(int(WGHash.unit(roll_seed, pile.size(), out.size()) * pile.size())))
@@ -115,7 +229,7 @@ func draw(count: int, roll_seed: int) -> Array:
 ## Cards a nation may still play.
 func plays_left(player: int) -> int:
 	var n := nation(player)
-	return 0 if n.done or n.body == "" else maxi(plays_of(n.body) - n.cards.size(), 0)
+	return 0 if n.done or n.body == "" else maxi(room(player) - filled(player), 0)
 
 
 ## Why a card can't be played now, or "" if it can. Two cards can't change the same part of a body.
@@ -125,6 +239,8 @@ func refusal(player: int, card: String) -> String:
 		return "This creature is finished."
 	if not n.hand.has(card):
 		return "That card is not in the hand."
+	if is_free(card):
+		return ""
 	if plays_left(player) == 0:
 		return "All %d cards are played. Take one back first." % n.cards.size()
 	for id: String in n.cards:
@@ -146,6 +262,9 @@ func take_back(player: int, card: String) -> bool:
 	var n := nation(player)
 	if n.done or not n.cards.has(card):
 		return false
+	# What makes room can't go while something fills it.
+	if room(player) - makes_room(card) < filled(player) - int(not is_free(card)):
+		return false
 	n.cards.erase(card)
 	n.hand.append(card)
 	return true
@@ -163,7 +282,7 @@ func finish(player: int) -> bool:
 
 ## Lets a nation start over.
 func reset(player: int) -> void:
-	nation(player).merge({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}}, true)
+	nation(player).merge({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}, "redrawn": false}, true)
 
 
 ## A nation's creature as it stands, or {} before it has a body.
@@ -266,8 +385,11 @@ func choose_for(player: int) -> void:
 		return
 	if nations[player].body == "":
 		choose_body(player, _own_choice(player))
-	for id: String in nations[player].hand.duplicate():
-		play(player, id)
+	# What makes room comes first.
+	for free: bool in [true, false]:
+		for id: String in nations[player].hand.duplicate():
+			if is_free(id) == free:
+				play(player, id)
 	finish(player)
 
 
@@ -275,7 +397,7 @@ func _own_choice(player: int) -> String:
 	var ids := bodies.keys()
 	# A swimmer would be lost on land, and the other way round.
 	var home := _homes[player]
-	var fit := ids.filter(func(id): return bodies[id].get("moves", ["land"]).has(home))
+	var fit := ids.filter(func(id): return bodies[id].get("moves", ["land"]).has(home) if home != "deep" else spawn_of(id) == "deep")
 	ids = fit if not fit.is_empty() else ids
 	return ids[int(WGHash.unit(_seed, 5502, player) * ids.size())] if not ids.is_empty() else ""
 
@@ -286,6 +408,8 @@ func _own_choice(player: int) -> String:
 ## shape, paint, parts, size (metres), herd ([least, most]), traits, moves, mind, element, home, key }.
 ## home is "land" or "sea" and only matters for bodies, which come in a form for each.
 func make(base: String, played: Array, home := "land", pulled := {}) -> Dictionary:
+	# Down in the deep dark there is floor to walk on, as on land.
+	home = "land" if home in ["deep", ""] else home
 	var animal: Dictionary = animals.get(base, large.get(base, {}))
 	var body: Dictionary = bodies.get(animal.get("body", base), {})
 	if body.is_empty():
@@ -468,9 +592,10 @@ func own_herds(world: WGWorld) -> Array[Dictionary]:
 			continue
 		var made := creature(i)
 		var pos: Vector2i = world.starts[i].pos
-		var spot := _spot_near(world, {"pos": pos, "layer": -1}, _homes[i])
-		out.append({"id": -1 - i, "animal": "", "player": i, "layer": -1, "cell": spot if spot != Vector2.INF else Vector2(pos) + Vector2(2.5, 2.5),
-			"count": roundi((made.herd[0] + made.herd[1]) * 0.5), "home": _homes[i], "near": -1})
+		var layer := WGWorld.layer_of(world.starts[i].home)
+		var spot := _spot_near(world, {"pos": pos, "layer": layer}, "cave" if layer >= 0 else _homes[i])
+		out.append({"id": -1 - i, "animal": "", "player": i, "layer": layer, "cell": spot if spot != Vector2.INF else Vector2(pos) + Vector2(2.5, 2.5),
+			"count": roundi((made.herd[0] + made.herd[1]) * 0.5), "home": "cave" if layer >= 0 else _homes[i], "near": -1})
 	return out
 
 

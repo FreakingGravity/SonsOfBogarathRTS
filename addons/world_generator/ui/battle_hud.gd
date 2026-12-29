@@ -147,6 +147,7 @@ func _begin() -> void:
 	scene.open(battle, _towns_view._many.near.mesh, _towns_view._many.far.mesh, _made[2])
 	view.visible = true
 	view.terrain.relief = null
+	view.in_cave = battle.field.deep
 	view.show_relief(_made[1])
 	view.landmarks.color = _armies.bogarite.rules.color if _armies.bogarite and _armies.bogarite.rules.has("color") else Color("#a45fe0")
 	view.landmarks.world = null

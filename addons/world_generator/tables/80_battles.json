@@ -29,6 +29,12 @@
 		"rest_seconds": 210,
 		"sit_seconds": 240,
 		"attack_after": 660,
+		"tempers": [
+			{"id": "steady", "name": "Steady", "text": "Does what everybody does, on time.", "after": 1.0, "rest": 1.0},
+			{"id": "sleepy", "name": "Sleepy", "text": "Will conquer you after the nap.", "after": 1.9, "rest": 1.7},
+			{"id": "grumpy", "name": "Grumpy", "text": "Comes early and comes often.", "after": 0.6, "rest": 0.6},
+			{"id": "greedy", "name": "Greedy", "text": "Would rather have your firewood than your hearth.", "after": 0.85, "rest": 0.9, "robs": 0.85}
+		],
 		"town_share": 0.5,
 		"town_most": 200,
 		"ambush_least": 25,

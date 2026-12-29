@@ -7,7 +7,7 @@ const SETTINGS := "user://settings.cfg"
 const SAVE_EVERY := 180.0
 const SIZES: Array[Array] = [["Small", 512], ["Normal", 1024], ["Large", 2048]]
 
-enum At { MENU, LOADING, WORLD }
+enum At { MENU, LOADING, WORLD, LOBBY }
 
 ## The saved campaign. The one from before a new game took its place is kept beside it, as <name>_before.
 var save_file := "user://campaign.bgw"
@@ -17,6 +17,8 @@ var nation: WGNation
 var at := At.MENU
 var tool: Control
 var menu: WGMainMenu
+## The table where everybody builds a creature before the match.
+var lobby: WGLobby
 ## Whether the world is a campaign started from the menu. Only those are saved by themselves.
 var campaign := false
 ## Where the settings are kept.
@@ -112,13 +114,43 @@ func _fresh_tool() -> void:
 	_apply_settings()
 
 
+## Everybody sits down and builds a creature. The island is made when the bell rings at the end.
+func open_lobby(island: Dictionary) -> void:
+	_leave_lobby()
+	_close_sheet()
+	at = At.LOBBY
+	menu.visible = false
+	lobby = WGLobby.new(island.get("player_count", 6), island.world_seed)
+	lobby.nation = nation
+	lobby.set_anchors_preset(PRESET_FULL_RECT)
+	add_child(lobby)
+	move_child(lobby, _curtain.get_index())
+	lobby.grab_focus()
+	lobby.started.connect(func(brought: Dictionary):
+		var all := island.merged(brought)
+		all.player_count = brought.homes.size()
+		start_game(all))
+
+
+func _leave_lobby() -> void:
+	if lobby:
+		lobby.queue_free()
+		lobby = null
+
+
+## changes are the fields of the World tab, and from the lobby also homes, tempers and creatures.
 func start_game(changes: Dictionary) -> void:
+	_leave_lobby()
 	_fresh_tool()
 	campaign = true
 	_new_save = true
 	for key: String in changes:
 		if key == "size":
 			tool._fields_size.select(tool._fields_size.get_item_index(changes.size))
+		elif key in ["homes", "tempers"]:
+			tool._config.set(key, changes[key])
+		elif key == "creatures":
+			tool.brought = changes[key]
 		else:
 			tool._fields[key].value = changes[key]
 	_wait("Raising an island from the sea")
@@ -178,6 +210,7 @@ func _on_shown(made: bool) -> void:
 
 func to_menu() -> void:
 	_close_sheet()
+	_leave_lobby()
 	get_tree().paused = false
 	if tool:
 		remove_child(tool)
@@ -236,6 +269,9 @@ func _input(event: InputEvent) -> void:
 			if _back.is_valid():
 				_back.call()
 			get_viewport().set_input_as_handled()
+		elif at == At.LOBBY:
+			_show_leave_lobby()
+			get_viewport().set_input_as_handled()
 		else:
 			# What this press is for, before anybody has answered it.
 			_busy_esc = at != At.WORLD or _uses_esc()
@@ -280,6 +316,8 @@ func toggle_handbook() -> bool:
 		return false
 	elif at == At.MENU:
 		_show_handbook(_close_sheet)
+	elif at == At.LOBBY:
+		_show_handbook(_back_to_lobby)
 	else:
 		# Not over a card that stops the world, and not with something in the hand.
 		if get_tree().paused or Input.get_mouse_button_mask() != 0:
@@ -427,7 +465,7 @@ func _say_sheet(title: String, text: String) -> void:
 ## chosen are the choices made so far, when the player comes back from the nation.
 func _show_new_game(chosen := {}) -> void:
 	var box := _open_sheet("new", "New Game", _close_sheet, 520.0)
-	chosen.merge({"world_seed": randi() & 0x7FFFFFFF, "size": 1024, "player_count": 6, "sea_player_count": 2})
+	chosen.merge({"world_seed": randi() & 0x7FFFFFFF, "size": 1024, "player_count": 6})
 	var row := _row(box, "Island seed")
 	var number := SpinBox.new()
 	number.max_value = 2147483647
@@ -451,11 +489,7 @@ func _show_new_game(chosen := {}) -> void:
 		b.pressed.connect(func(): chosen.size = s[1])
 		row.add_child(b)
 	var whole := func(v: float) -> String: return str(int(v))
-	var sea: Array[HSlider] = []
-	_slide(box, "Nations", 2, 12, 1, chosen.player_count, whole, func(v: float):
-		chosen.player_count = int(v)
-		sea[0].max_value = v - 1.0)
-	sea.append(_slide(box, "Of those, underwater", 0, 5, 1, chosen.sea_player_count, whole, func(v: float): chosen.sea_player_count = int(v)))
+	_slide(box, "Nations", 2, 12, 1, chosen.player_count, whole, func(v: float): chosen.player_count = int(v))
 	row = _row(box, "Your nation")
 	var flag := TextureRect.new()
 	flag.texture = nation.texture()
@@ -464,14 +498,27 @@ func _show_new_game(chosen := {}) -> void:
 	flag.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(flag)
 	_plate(row, "Flag, color and words", func(): _show_nation(_show_new_game.bind(chosen))).custom_minimum_size.y = 34
-	_words(box, "You lead nation 1. A campaign goes over five islands, and whoever wins three first has won.")
+	_words(box, "You lead nation 1. Next, everybody builds a creature, and its body decides where that nation starts. A campaign goes over five islands, and whoever wins three first has won.")
 	if FileAccess.file_exists(save_file):
 		_words(box, "Continue will lead to the new campaign from its first save on. The old one is kept as campaign_before.bgw.", WGStone.AMBER)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 12)
 	box.add_child(foot)
 	_plate(foot, "Back", _close_sheet)
-	_plate(foot, "Begin", func(): start_game(chosen)).grab_focus(true)
+	_plate(foot, "Begin", func(): open_lobby(chosen)).grab_focus(true)
+
+
+func _show_leave_lobby() -> void:
+	var box := _open_sheet("leave", "Leave the table?", _back_to_lobby)
+	_words(box, "The creatures you all began are forgotten.", WGStone.TEXT)
+	_plate(box, "Stay", _back_to_lobby).grab_focus(true)
+	_plate(box, "Handbook (H)", _show_handbook.bind(_back_to_lobby))
+	_plate(box, "Main menu", to_menu)
+
+
+func _back_to_lobby() -> void:
+	_close_sheet()
+	lobby.grab_focus()
 
 
 ## How to play. back is what Close and Esc do. It opens where it was closed.

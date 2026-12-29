@@ -52,6 +52,26 @@
 			"**Pixelated look** turns the large pixels on and off. Without them everything is drawn smoothly, which is more work for the graphics card. Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
 			"**Multiplayer** is not in the game yet. For now you play against nations that run themselves."
 		]},
+		{"id": "creatures", "group": "Playing", "title": "Your creature", "text": [
+			"Before a match, everybody sits down around a pot and builds the creature of their nation. You lead nation 1, and the seats at the left are the others.",
+			"## 1. The body",
+			"Scroll through the bodies in the bar at the top, with the arrows, the wheel or the arrow keys. The slab at the right shows what each one can do, how many cards it draws and how many it plays. **The body also decides where your nation starts:** on the land, on the seabed, or in the **Deep Dark**, the caves under the island. Ring the bell to take the body.",
+			"This is also the time to choose the other nations. Click a seat to change its mood, and use the plates below to add one or send one off. At least one other nation always starts in the same kind of place as you.",
+			"## 2. The cards",
+			"- Click the crate to take your cards. Click the ones you want to keep.",
+			"- Click the crate again to swap all the others for new ones. Everybody gets this **one redraw**. You can also drop cards into the pot before it.",
+			"- Drop a card into the pot to play it. After the redraw, a click is enough. Click a played card to take it back.",
+			"- A creature has eight places for cards, and one card fits in each: size, skin, head, back, limbs, tail, element and mind. **The Second Lunchbox** needs no place, takes no room, and lets you play one more card.",
+			"## 3. The reveal",
+			"All creatures stand side by side. Click your own to put it under a cloth or to show it, at any time. The others decide that for themselves, so some stay under theirs. The bell starts the match.",
+			"## What it does for you",
+			"Its habits decide how your city is laid out and which spies you notice. A creature with very sharp eyes gives your town true sight. It doesn't fight in battles yet. It lives beside your home base, and wild animals live near resources all over the map.",
+			"> With the dev tools (F1), **Practice** in the row **Creatures** opens the whole card book, to try any body and any card.",
+			"## Bodies",
+			{"cards": "bodies"},
+			"## Creature cards",
+			{"cards": "creature_cards"}
+		]},
 		{"id": "goblins", "group": "Playing", "title": "Goblins and goods", "text": [
 			"A goblin does the work you drop it on, and goes on with it until you say otherwise.",
 			{"table": [
@@ -86,7 +106,7 @@
 			{"list": "ranks"},
 			"Once more than {city.from} goblins live there, houses go up around your buildings by themselves, with streets, fields and later a wall. They cost nothing and are only looks. They make room for whatever you build. A city never shrinks, even when goblins are lost.",
 			"## Seven kinds of city",
-			"The habits of a nation's creature decide how its city is laid out, and some of them also help to notice spies. Your goblins build a Ring Town until you make a creature. For now that is done with the dev tools, see the chapter Creatures.",
+			"The habits of a nation's creature decide how its city is laid out, and some of them also help to notice spies. You build that creature before the match, see the chapter Your creature.",
 			{"list": "habits"}
 		]},
 		{"id": "armies", "group": "Fighting", "title": "Armies", "text": [
@@ -269,21 +289,8 @@
 		]},
 		{"id": "map", "group": "The campaign", "title": "The war map", "text": [
 			{"picture": "war_map"},
-			"Zoom far out, or press Home, and the world turns into an old map. It is live: flags stand for towns, inked blocks for armies, dots for the way they march, and purple balls for wild crystals. Giants and the dragon walk over it with their names.",
+			"Zoom far out, or press Home, and the world turns into an old map. It is live: flags stand for towns, inked blocks for armies, dots for the way they march, and purple balls for wild crystals. Giants and the dragon walk over it with their names. Nations in the Deep Dark are not on it, because it only shows what lies under the sky.",
 			"You can pick up your armies and send them from here. Every island has names of its own."
-		]},
-		{"id": "creatures", "group": "With the dev tools (F1)", "title": "Creatures", "text": [
-			"This part of the game still needs the dev tools. Press F1 and open **Creatures** in the top row.",
-			"Every nation can have a creature of its own. Pick a body, get some cards, and play up to three of them on it. A creature has eight places for cards, and one card fits in each: size, skin, head, back, limbs, tail, element and mind.",
-			"- Click a card or drop it on the creature to play it. Click a played card to take it back.",
-			"- Drag the creature to turn it, and pull its brass pins to change its shape.",
-			"- **Let it loose!** puts it beside your home base.",
-			"**What it does for you:** its habits decide how your city is laid out and which spies you notice. A creature with very sharp eyes gives your town true sight. It doesn't fight in battles yet.",
-			"**Practice** opens the whole card book, to try any body and any card. Wild animals live near resources all over the map and are only there to look at.",
-			"## Bodies",
-			{"cards": "bodies"},
-			"## Creature cards",
-			{"cards": "creature_cards"}
 		]},
 		{"id": "bogarite", "group": "With the dev tools (F1)", "title": "Bogarite and world cards", "text": [
 			"Crystals of bogarite hold power that grows back. In the campaign you win power in battles over crystals. Everything you can do with it is still in the dev tools: press F1 and open **World deck**.",

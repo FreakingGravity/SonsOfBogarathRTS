@@ -122,7 +122,7 @@ func _on_distill() -> void:
 		# From the front, but past the shrine if that stands in the way.
 		var way := angle_difference(0.0, atan2(shrine.x - spot.x, shrine.y - spot.y))
 		var yaw := 0.0 if absf(way) > 0.75 else way - 0.75 * (1.0 if way >= 0.0 else -1.0)
-		look_at.emit(-1, spot, 130.0, yaw)
+		look_at.emit(world.shrines[p].get("layer", -1), spot, 130.0, yaw)
 	_watch(bogarite.nations[p].distilling)
 
 
@@ -146,7 +146,7 @@ func _on_carry() -> void:
 
 func _see_shrine() -> void:
 	if _nation.selected < world.shrines.size():
-		look_at.emit(-1, Vector2(world.shrines[_nation.selected].pos) + Vector2(0.5, 0.5), 260.0, INF)
+		look_at.emit(world.shrines[_nation.selected].get("layer", -1), Vector2(world.shrines[_nation.selected].pos) + Vector2(0.5, 0.5), 260.0, INF)
 
 
 func _on_draw_due(player: int) -> void:

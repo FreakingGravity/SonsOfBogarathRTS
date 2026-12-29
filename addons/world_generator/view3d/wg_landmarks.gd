@@ -156,8 +156,10 @@ func refresh(sketch: bool) -> void:
 			var tier: int = mini(bogarite.towers[c.id].tier, _towers.size() - 1)
 			working = working or far < ALIVE
 			_put_tower(c.id, tier, at, r / BALL, full, [towers[tier], hoops, tanks, balls, glows])
-	if layer < 0:
+	if layer <= 0:
 		for s in world.shrines:
+			if s.get("layer", -1) != layer:
+				continue
 			var at := _ground(s.pos)
 			var far := terrain.camera.position.distance_to(at)
 			var tall := SHRINE * _growth(far)
@@ -170,7 +172,7 @@ func refresh(sketch: bool) -> void:
 				_put(glows, at, off, SOCKET_BALL * tall * 3.6, Vector4(off.x, off.z, 0.55, 0), color)
 			if bogarite and s.player < bogarite.nations.size():
 				_put_workshop(s, [refineries, assemblies, storages, claws, tanks, balls, glows])
-		if dragon and dragon.exists() and not dragon.nations.is_empty():
+		if layer < 0 and dragon and dragon.exists() and not dragon.nations.is_empty():
 			_put_lair([hoards, balls, glows])
 	var pairs: Array[Array] = [[_shrines, shrines], [_beds, beds], [_balls, balls], [_glows, glows], [_tanks, tanks], [_hoops, hoops],
 			[_hoards, hoards], [_claws, claws], [_refineries, refineries], [_assemblies, assemblies], [_storages, storages]]

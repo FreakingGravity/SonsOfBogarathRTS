@@ -38,6 +38,8 @@ var visitors: WGVisitors
 var towns: WGTowns3D
 ## Takes over from far away, once it has a world. See WGWarMap.
 var war_map: WGWarMap
+## A battle in the caves has its own small map, which only looks like land. This puts the dark back over it.
+var in_cave := false
 ## How many times taller than life the land is drawn.
 var tallness := 2.0:
 	set(v):
@@ -255,7 +257,7 @@ static func smoothen(node: Node, strokes: float) -> void:
 func _color_air() -> void:
 	if terrain.relief == null:
 		return
-	var dark := terrain.relief.layer >= 0
+	var dark := terrain.relief.layer >= 0 or in_cave
 	# Late afternoon for the drawn look, a clear day for the plain one.
 	terrain.haze = Color("#e6cf9f") if sketch else Color("#b8c7c2")
 	var air := [Color("#0f1112"), Color("#08090a"), Color("#08090a")] if dark \

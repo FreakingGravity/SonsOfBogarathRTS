@@ -108,10 +108,11 @@ closes. **Save world** keeps them for good, together with the world as it was ge
 
 ## Play it
 
-Press F5. **New Game** makes an island and puts you in your town. **Continue** goes on with the saved campaign. Esc
+Press F5. **New Game** asks for the island, then opens the lobby, where everybody builds a creature, and
+puts you in your town. **Continue** goes on with the saved campaign. Esc
 pauses, and F1 shows and hides the dev tools, which are the panel and the toolbar described above. **Dev stuff** in
 the main menu opens the world generator on its own. The town, armies, battles and campaign are played without the
-toolbar. Creatures, the World deck, driving and editing still need it.
+toolbar. The World deck, driving and editing still need it.
 
 **Pixelated look** in Settings turns the large pixels off and draws everything smoothly in full resolution.
 
@@ -193,6 +194,14 @@ Cards go in the same files, in a `"cards"` list. The built-in ones are in
 - `scene` picks the cutscene: `meteor`, `volcano`, `rift`, `island`, `quake`, `rain`, `drought`, `frost`,
   `snow`, `fire`, `spores`, `golden_rain`, `moon` or `growth`.
   Without it, the card gets one that fits its effects.
+
+## The lobby
+
+`ui/lobby.gd` is the table before a match. Bodies say in `spawn` where their nation starts: `land`, `sea` or `deep`,
+which is the cave layer under the island. The lobby ends with `started`, and what it brings goes to
+`WGGameShell.start_game()`: `homes` and `tempers` by nation, for `WGConfig`, and `creatures`. With `homes`, the number
+of nations and of those underwater is not used. The moods of the others are `tempers` under `army` in
+`tables/80_battles.json`. A seat that no person sits on is played by `_others_play()`.
 
 ## Add bodies, animals and creature cards
 

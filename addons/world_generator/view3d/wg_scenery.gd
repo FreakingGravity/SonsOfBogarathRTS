@@ -237,13 +237,13 @@ func _fill(key: Vector4i) -> Dictionary:
 	var cave: Dictionary = world.underground[layer] if layer >= 0 else {}
 	var room := Rect2(Vector2(key.y, key.z) * spacing * ACROSS, Vector2.ONE * spacing * ACROSS).grow(CLEARING)
 	var clearings: Array[Vector2] = []
-	for c in world.crystals + (world.shrines if layer < 0 else []):
+	for c in world.crystals + world.shrines:
 		var spot := (Vector2(c.pos) + Vector2(0.5, 0.5)) / n * side
 		if c.get("layer", -1) == layer and room.has_point(spot):
 			clearings.append(spot)
-	if layer < 0:
+	if layer <= 0:
 		for s in world.shrines:
-			if not room.grow(WGBogarite.WORKSHOP_METERS.max()).has_point((Vector2(s.pos) + Vector2(0.5, 0.5)) / n * side):
+			if s.get("layer", -1) != layer or not room.grow(WGBogarite.WORKSHOP_METERS.max()).has_point((Vector2(s.pos) + Vector2(0.5, 0.5)) / n * side):
 				continue
 			for cell in WGBogarite.workshop_spots(world, s):
 				var spot := cell / n * side

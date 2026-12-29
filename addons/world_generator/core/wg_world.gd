@@ -6,6 +6,8 @@ extends RefCounted
 
 const FORMAT := 6
 const MAGIC := "BOGWORLD"
+## How far the rock between caves rises over their floor in ground(), in metres.
+const ROCK := 26.0
 enum Water { NONE, OCEAN, LAKE, RIVER, FORD }
 
 var config: WGConfig
@@ -30,7 +32,7 @@ var resource_types: Array = []
 ## One per layer: { open, floor, ceiling, biome, flooded, water_level }. Open cells are dry unless
 ## flooded is 1, and the dry part of each layer is always one connected space.
 var underground: Array[Dictionary] = []
-## { pos: Vector2i, player: int, home: "land" or "sea", scores... }
+## { pos: Vector2i, player: int, home: "land", "sea" or "deep" (the first cave layer), scores... }
 var starts: Array[Dictionary] = []
 ## { pos: Vector2i, size: String, home: "land" or "sea" }, always opening into layer 0.
 var entrances: Array[Dictionary] = []
@@ -41,7 +43,7 @@ var resources: Array[Dictionary] = []
 ## Bogarite: { id: int, pos: Vector2i, layer: int, kind: "home", "wild" or "deep", power: float,
 ## regrow: float (a minute), near: int }. near is the player it was laid out for, -1 in the caves.
 var crystals: Array[Dictionary] = []
-## One in every home base: { player: int, pos: Vector2i }.
+## One in every home base: { player: int, pos: Vector2i }, and layer: 0 if it is in the caves.
 var shrines: Array[Dictionary] = []
 ## { land, resources, rivals, entrances, total, bogarite }, each 0 to 1. 1 means every player is equal.
 ## total leaves bogarite out, which is placed after the starts are chosen.
@@ -65,9 +67,69 @@ var towns := {}
 ## Islands won, rare items and the state of this round, as WGCampaign.to_dict() made it.
 var campaign := {}
 
+var _deep: WGWorld
+
 const _SAVED: PackedStringArray = ["final_seed", "attempts", "size", "height", "water",
 	"water_level", "cliff", "passable", "sea_passable", "biome", "ice", "biomes", "resource_types", "underground",
 	"starts", "entrances", "shafts", "resources", "crystals", "shrines", "fairness"]
+
+
+## The layer the nations of a home live on.
+static func layer_of(home: String) -> int:
+	return 0 if home == "deep" else -1
+
+
+## The ground the nations of a home live on. For "deep" that is the first cave layer, shown as if it were
+## land under the sky: rock is a cliff, dry floor can be walked on. Everything that works on land works on it.
+func ground(home: String) -> WGWorld:
+	if home != "deep" or underground.is_empty():
+		return self
+	if _deep == null:
+		_deep = _as_land(underground[0])
+	return _deep
+
+
+## Call this after a cave was changed.
+func forget_ground() -> void:
+	_deep = null
+
+
+func _as_land(cave: Dictionary) -> WGWorld:
+	var w := WGWorld.new()
+	w.config = config
+	w.final_seed = final_seed
+	w.size = size
+	w.biomes = biomes
+	w.resource_types = resource_types
+	w.starts = starts
+	w.biome = cave.biome
+	var open: PackedByteArray = cave.open
+	var flooded: PackedByteArray = cave.flooded
+	var floors: PackedFloat32Array = cave.floor
+	var level: PackedFloat32Array = cave.water_level
+	# The caves lie far below the sea. Here they start a little above it.
+	var low := INF
+	for i in range(0, open.size(), 7):
+		if open[i]:
+			low = minf(low, floors[i])
+	var up := 40.0 - low if low < INF else 0.0
+	w.height.resize(open.size())
+	w.water_level.resize(open.size())
+	for grid: String in ["water", "cliff", "passable", "sea_passable"]:
+		var bytes := PackedByteArray()
+		bytes.resize(open.size())
+		w.set(grid, bytes)
+	for i in open.size():
+		w.height[i] = floors[i] + up
+		if open[i] == 0:
+			w.cliff[i] = 1
+			w.height[i] += ROCK
+		elif flooded[i]:
+			w.water[i] = Water.LAKE
+			w.water_level[i] = level[i] + up
+		else:
+			w.passable[i] = 1
+	return w
 
 
 func index(p: Vector2i) -> int:

@@ -218,7 +218,7 @@ func _speak(kind: String) -> void:
 
 ## The place on the body for a slot, as a key of _spots.
 func _place_for(slot: String) -> String:
-	for key: String in PLACES[slot]:
+	for key: String in PLACES.get(slot, ["middle"]):
 		if _spots.has(key):
 			return key
 	return "middle"
@@ -467,7 +467,10 @@ func press(what: String, id := "") -> void:
 				_lively = 1.0
 			_message = refusal
 		"played":
-			creatures.take_back(player, id)
+			if not creatures.take_back(player, id) and not _reads():
+				_message = "Something else sits in the room it makes."
+				_refresh()
+				return
 			if _reads():
 				_n().hand.erase(id)
 			_speak("take_back")
@@ -771,7 +774,7 @@ func _wrapped(text: String, font: Font, letters: int, at: Vector2, wide: float, 
 func _draw_played() -> void:
 	var box := _table()
 	var n := _n()
-	var plays: int = mini(n.cards.size() + 1, WGCreatures.SLOTS.size()) if _reads() else maxi(creatures.plays_of(n.body), n.cards.size())
+	var plays: int = mini(n.cards.size() + 1, WGCreatures.SLOTS.size()) if _reads() else maxi(creatures.room(player) + n.cards.size() - creatures.filled(player), n.cards.size())
 	var room := Vector2(box.position.x - 36.0, box.size.y)
 	var px := minf(room.x / CARD.x, room.y / (CARD.y * (1.0 + 0.42 * (plays - 1))) if plays > 1 else room.y / CARD.y)
 	for i in plays:

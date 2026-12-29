@@ -418,7 +418,7 @@ func _goal(t: Dictionary, a: Dictionary, job: Dictionary) -> Vector2:
 			return job.cell
 		"hold":
 			for c in _world.crystals:
-				if c.id == job.crystal and c.layer < 0:
+				if c.id == job.crystal and c.layer == WGWorld.layer_of(t.home):
 					return _open_spot(t, Vector2(c.pos) + Vector2(0.5, 0.5), 34.0)
 		"storm":
 			return _open_spot(t, towns.hearth(job.player).at, 46.0)
@@ -562,7 +562,7 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 		a.runs = false
 		if not a.cards.is_empty():
 			happened.emit(t.player, "home", a.id)
-	if not a.known and a.job.has("player") and towns.owner_at(a.at) == a.job.player:
+	if not a.known and a.job.has("player") and towns.owner_at(a.at, t.home) == a.job.player:
 		a.known = true
 		towns.clash.emit(a.job.player, t.player, "army", a.at)
 
@@ -588,7 +588,7 @@ func _meet() -> void:
 			var attacker: Array = out[first]
 			var defender: Array = out[j if first == i else i]
 			var spot: Vector2 = (a.at + b.at) * 0.5
-			var c := _crystal_near(spot, 260.0)
+			var c := _crystal_near(spot, 260.0, out[i][0].home)
 			if c:
 				_declare("bogarite", attacker, defender, Vector2(c.pos) + Vector2(0.5, 0.5), {"crystal": c.id})
 			else:
@@ -604,9 +604,9 @@ func _meet() -> void:
 			_declare("ambush", one, [them, _defender(them, a.at)], a.at, {"building": a.job.id})
 
 
-func _crystal_near(at: Vector2, meters: float) -> Dictionary:
+func _crystal_near(at: Vector2, meters: float, home: String) -> Dictionary:
 	for c in _world.crystals:
-		if c.layer < 0 and at.distance_to(Vector2(c.pos) + Vector2(0.5, 0.5)) * _world.cell_meters() < meters:
+		if c.layer == WGWorld.layer_of(home) and at.distance_to(Vector2(c.pos) + Vector2(0.5, 0.5)) * _world.cell_meters() < meters:
 			return c
 	return {}
 
@@ -672,6 +672,8 @@ func setup_of(war: Dictionary) -> Dictionary:
 func _land_of(war: Dictionary) -> Dictionary:
 	var some := []
 	for t in towns.towns:
+		if t.home != towns.towns[war.sides[0].player].home:
+			continue
 		for b: Dictionary in t.buildings:
 			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < 600.0:
 				some.append({"kind": b.kind, "at": b.at, "turn": b.turn, "radius": float(towns.kinds[b.kind].radius), "player": t.player,
@@ -769,6 +771,16 @@ func _share_out(war: Dictionary, winner: int, report: Dictionary) -> void:
 
 # --- Nations that run themselves -----------------------------------------------------------
 
+## What a nation that runs itself is like: when it attacks first ("after"), how long it rests ("rest"), and how
+## often it is after camps and crystals instead of the hearth ("robs"). Empty for the usual kind.
+func temper(player: int) -> Dictionary:
+	var ids: Array = _world.config.tempers
+	for one: Dictionary in rules.get("tempers", []):
+		if player < ids.size() and one.id == ids[player]:
+			return one
+	return {}
+
+
 func _think(t: Dictionary) -> void:
 	var p: int = t.player
 	if t.buildings.any(func(b): return b.done < 1.0):
@@ -803,7 +815,7 @@ func _think(t: Dictionary) -> void:
 				return
 			# The first army comes before the second.
 			break
-	if towns.clock < float(rules.attack_after) or t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
+	if towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)) or t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
 		return
 	for a: Dictionary in t.war.armies:
 		if is_home(p, a) and fit(a).size() == a.cards.size() and not a.cards.is_empty() and _next_card(p, a, plan) == "" and strength(a) > 0.8:
@@ -828,20 +840,22 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	var others := towns.towns.filter(func(o): return o.player != t.player and o.home == t.home)
 	others.sort_custom(func(x, y): return home.distance_squared_to(x.buildings[0].at) < home.distance_squared_to(y.buildings[0].at))
 	var roll := WGHash.unit(t.player, 9301, int(towns.clock))
-	t.war.rest = float(rules.rest_seconds)
+	t.war.rest = float(rules.rest_seconds) * float(temper(t.player).get("rest", 1.0))
 	if grudges.has(t.player) and roll < 0.75 and order(t.player, a.id, grudges[t.player]) == "":
 		happened.emit(t.player, "left", a.id)
 		return
+	# From 0 to the first number it robs a camp, from the second one up it takes a crystal.
+	var robs := float(temper(t.player).get("robs", 0.65))
 	for o in others.slice(0, 2):
 		var target := {"player": o.player, "town": true}
 		var camps: Array = o.buildings.filter(func(b): return b.done >= 1.0 and towns.kinds[b.kind].get("line", false))
-		if roll < 0.35 and not camps.is_empty():
+		if roll < robs - 0.3 and not camps.is_empty():
 			target = {"player": o.player, "camp": camps[0].id}
-		elif roll > 0.7:
+		elif roll > 1.35 - robs:
 			var best := {}
 			for c in _world.crystals:
 				var spot := Vector2(c.pos)
-				if c.layer < 0 and c.kind == "wild" and (best.is_empty() or home.distance_to(spot) < home.distance_to(Vector2(best.pos))):
+				if c.layer == WGWorld.layer_of(t.home) and c.kind == "wild" and (best.is_empty() or home.distance_to(spot) < home.distance_to(Vector2(best.pos))):
 					best = c
 			if best:
 				target = {"crystal": best.id}
