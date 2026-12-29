@@ -1,0 +1,299 @@
+{
+	"chapters": [
+		{"id": "start", "group": "Playing", "title": "First steps", "text": [
+			"You lead a small tribe of goblins on an island full of other tribes. Gather, build, raise armies and win the island before the world ends. Whoever wins {campaign.needs} of the {campaign.islands} islands wins the campaign.",
+			"There are no buttons to play with. Your pointer is a hand. **Pick things up, carry them, and drop them where they should go.** Before you let go, a small sign beside the hand says what will happen, or why it can't.",
+			"## Your first ten minutes",
+			"1. Pick up a goblin with a question mark over it and drop it on a berry bush. Send others to trees and stone. Two on each is a good start.",
+			"2. Take a **{buildings.hut.name}** from the shelf at the bottom and set it down inside your border. The nearest free goblin comes to build it.",
+			"3. Keep a bed free and food in stock, and new goblins turn up by themselves. Give each of them something to do.",
+			"4. When the walk to the trees gets long, set down a **{buildings.camp.name}** beside them and drop one goblin on it, to haul the goods home.",
+			"5. Set down a **{buildings.yard.name}** early. The other nations begin to march after about {army.attack_after|min} minutes.",
+			"6. Drag unit cards from the book at the right onto your first army. Three gangs that suit each other are a good beginning.",
+			"7. Set down a **{buildings.rock.name}** and drop an idea on the land, to get more card slots and better orders.",
+			"8. Click the rolled up chart at the top left to see who is winning.",
+			"> The line at the top of the screen suggests what to do next, as long as your town needs telling."
+		]},
+		{"id": "screen", "group": "Playing", "title": "The screen", "text": [
+			{"picture": "town", "marks": [[0.224, 0.09], [0.224, 0.225], [0.63, 0.04], [0.163, 0.955], [0.775, 0.17], [0.775, 0.40], [0.775, 0.60], [0.49, 0.575]]},
+			"1. **Your town**: what it may call itself, the age, your food, wood and stone, and how many goblins, beds and idle hands you have.",
+			"2. **The sea chart**. Click it to see how far every nation is. The candle on it burns down until the world ends.",
+			"3. **News and advice**.",
+			"4. **The shelf** with everything you can build. The price hangs below, in red if you are short of something.",
+			"5. **Your armies**, each with its flag and its card slots.",
+			"6. **The slot of your spy**.",
+			"7. **The book**. Its pages are Units, Ideas and Finds. Point at a card to read all of it.",
+			"8. **A question mark** over a goblin means it has nothing to do.",
+			"A red mark with a **!** shows where something of yours is in trouble. Click it to go there."
+		]},
+		{"id": "controls", "group": "Playing", "title": "Controls and saving", "text": [
+			{"table": [
+				["Left button", "Pick up, carry and drop. On open land, drag to move the view."],
+				["Right button", "Drag to turn and tilt the view."],
+				["Wheel", "Zoom. All the way out, the world turns into the war map."],
+				["Double-click", "Go closer to that spot."],
+				["W A S D, arrows", "Fly over the land. Hold Shift to go faster."],
+				["Q and E", "Turn the view."],
+				["Home", "Show the whole island."],
+				["Space", "In a battle, stop the time and start it again."],
+				["Esc", "Let go of what you hold. With an empty hand, pause the game."],
+				["H", "Open and close this handbook. The game waits."],
+				["F1", "Show and hide the dev tools. See the last chapters."]
+			]},
+			"Carry something to the edge of the screen, and the hand pulls the view along.",
+			"## Saving",
+			"The campaign saves itself every {shell.save_every|min} minutes and when you leave. Esc has a Save button too. The game can't save during a battle or while a world card is out.",
+			"There is one saved campaign, and **Continue** in the main menu goes on with it. When a new game saves for the first time, the old campaign is kept as campaign_before.bgw in the game's user data folder.",
+			"## Settings",
+			"Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
+			"**Multiplayer** is not in the game yet. For now you play against nations that run themselves."
+		]},
+		{"id": "goblins", "group": "Playing", "title": "Goblins and goods", "text": [
+			"A goblin does the work you drop it on, and goes on with it until you say otherwise.",
+			{"table": [
+				["Berries, trees, stone", "Gathers there and carries it to the hearth, or to a Storage Camp if that is closer. Under water, kelp counts as wood and coral as stone."],
+				["Something half built", "Builds it. More goblins build faster."],
+				["A Storage Camp", "Hauls what lies there to the hearth."],
+				["A Mushroom Patch", "Tends it for food that never runs out."],
+				["Bare ground", "Stands there and waits."]
+			]},
+			"Goods only count once they lie at the **hearth**. A goblin carries {town.carry} at a time, and a hauler up to {town.haul}, so camps pay off when the way is long.",
+			"When a place runs empty, the goblin looks for the next one of the same kind nearby. If there is none, it waits with a question mark.",
+			"Inside your border you can carry a goblin to its work, which saves the walk. If you drop it outside, it walks there from where it stood.",
+			"## Food",
+			"Everybody eats {town.eat} food a minute, and that includes the gangs in your armies and your spy. **When the food runs out**, your goblins walk and work at half speed, and no new ones come.",
+			"## More goblins",
+			"With a bed free and at least {town.birth_food} food, a new goblin turns up every {town.birth_seconds} seconds and eats those {town.birth_food}. A nation can have up to {town.most_folk}. Every gang and the spy take up a bed as well.",
+			"Goblins of the town never fight. That is what armies are for."
+		]},
+		{"id": "buildings", "group": "Playing", "title": "Buildings and borders", "text": [
+			"Drag a building from the shelf and set it down inside your border. The price is paid at once. The ground has to be good, with room around it and a way to it. It can't lie on something you could still gather.",
+			"Every finished building claims a circle of land, so each one pushes your border out. Where the land of two nations meets, it goes to the one that is deeper inside its own.",
+			"Buildings are never destroyed, and you can't take them down again, so think before you let go.",
+			{"list": "buildings"},
+			"> A Storage Camp far from home has a long supply line, and enemy armies can ambush the sledges on it."
+		]},
+		{"id": "city", "group": "Playing", "title": "From camp to city", "text": [
+			"What your town may call itself goes by its number of goblins, armies included.",
+			{"list": "ranks"},
+			"Once more than {city.from} goblins live there, houses go up around your buildings by themselves, with streets, fields and later a wall. They cost nothing and are only looks. They make room for whatever you build. A city never shrinks, even when goblins are lost.",
+			"## Seven kinds of city",
+			"The habits of a nation's creature decide how its city is laid out, and some of them also help to notice spies. Your goblins build a Ring Town until you make a creature. For now that is done with the dev tools, see the chapter Creatures.",
+			{"list": "habits"}
+		]},
+		{"id": "armies", "group": "Fighting", "title": "Armies", "text": [
+			"Only armies fight. You begin with {army.armies} of them, with {army.slots} card slots each. Ideas give you more.",
+			"## Filling an army",
+			"- You need a finished **{buildings.yard.name}**.",
+			"- Drag a unit card from the Units page onto an army that is at home. It costs goods and one goblin of your town, who leads the new gang.",
+			"- Gangs train one after the other, while the picture on the card fills up.",
+			"- Drag a card from one army to another to move it. Both have to be at home.",
+			"- Drop a card on the land to dissolve the gang. Its goblin goes back to work, but the price is gone.",
+			"- You always keep at least {army.keep_folk} goblins in the town.",
+			"## Sending an army",
+			"Pick it up by its flag, in the book or on the map, and drop it:",
+			{"table": [
+				["On another town", "Storms it. Winning takes half of each good they have, up to {army.town_most} of each, and an ember from their hearth."],
+				["On their Storage Camp", "Ambushes the sledges on the way to their hearth. Winning takes what lies at the camp, up to {army.ambush_most} of each good."],
+				["On a crystal", "Marches there and holds it. Holding wild crystals is one way to win an island."],
+				["On another army", "Hunts it."],
+				["On a spy you noticed", "Goes to catch it."],
+				["On your own town", "Comes home."],
+				["Anywhere else", "Marches there and stands guard."]
+			]},
+			"Armies of two nations that come close to each other on the map fight. An army that sits at home is left alone, unless somebody comes for the town.",
+			"## Defending",
+			"When somebody storms your town or ambushes your sledges, your strongest army nearby defends. If all of them are away, only the neighbours come out to defend the town. **Keep one army at home** when others are out.",
+			"## Losses",
+			"A gang that is wiped out is gone for good. One that ran away limps home hurt. Hurt gangs get well at home only, in at most {army.heal_seconds} seconds. The bar under a card shows how much of the gang is left, and yellow dots count its victories.",
+			"Nations on land and nations under water can't reach each other."
+		]},
+		{"id": "units", "group": "Fighting", "title": "Unit cards", "text": [
+			"One card is one gang. Each kind fights in its own way, so what you mix matters more than how much you have.",
+			{"list": "units", "notes": {
+				"clubs": "Send them against slingers and drummers, or let them stand beside anybody. They need no looking after.",
+				"slings": "Put them on high ground, where they throw further and hit more often. Only about half as many stones hit somebody in the woods, and shells in front stop most of them. Big beasts are hard to miss.",
+				"shields": "From the front they shrug off {gangs.shields.block|pct} of the stones and {gangs.shields.parry|pct} of the blows. From behind they don't. They will not chase, so give them something to guard or hold.",
+				"sneaks": "In the woods nobody sees them until they are very close. The first blow nearly always lands. They are thin, so keep them away from shells, ragers and beasts.",
+				"ragers": "They can fight for about {gangs.ragers.rage_seconds} seconds, then they gasp for {gangs.ragers.gasp_seconds}. Hold out that long and hit back. They often ignore orders, except to attack somebody. A hive mind makes them listen.",
+				"drums": "Gangs near them hit half as often again, walk faster and get their courage back sooner. With the idea Talking Drums, your orders are heard around them too.",
+				"tuskers": "They need a run-up, so they are best on open ground. Slingers wear them down. Below {gangs.tuskers.wild_below|pct} of their strength they go wild and trample friend and foe. Nations under water ride another beast that fights the same."
+			}},
+			"> Three plans to try: Slingers behind Shellbacks with Drummers. Ragers with a pair of Rusthides. Sneaks in the woods while Clubbers keep everybody busy.",
+			"## Others on the field",
+			{"list": "others"}
+		]},
+		{"id": "ideas", "group": "Fighting", "title": "Ideas", "text": [
+			"Set down a **{buildings.rock.name}**, open the Ideas page of the book and drop an idea anywhere on the land. The price is paid at once, and one idea is thought about at a time.",
+			{"list": "ideas"},
+			"Ideas stay on the island where you had them. On the next one, everybody starts thinking again."
+		]},
+		{"id": "battles", "group": "Fighting", "title": "Battles", "text": [
+			{"picture": "battle", "marks": [[0.105, 0.04], [0.35, 0.025], [0.285, 0.93], [0.84, 0.73]]},
+			"1. **Your gangs**. A gang can be picked up here or on the field.",
+			"2. **What it is about**, and the time that is left.",
+			"3. **Battle cards**.",
+			"4. **Horn and hammock**. The horn starts the fight. The hammock leaves everything to your chief.",
+			"Once the horn has blown, an **hourglass** and a **white rag** hang there too. The hourglass stops the time, and you can still give orders. Drop the rag on the field to give up.",
+			"A battle takes place on a field cut from the land where the armies meet: its hills, woods, fords and houses. The rest of the world waits.",
+			"First set your gangs down where you want them, inside the ring. Then **blow the horn**. They fight by themselves from there, and you step in where it matters.",
+			"## Four kinds of battle",
+			{"list": "battle_types", "notes": {
+				"kingdom": "When two armies meet in the open. If time runs out, nobody wins. The winner takes some food and stays where it is.",
+				"town": "The attackers need more than three times as many goblins around the hearth as the defenders. If time runs out, the defenders win. Angry neighbours help them.",
+				"bogarite": "Time only counts while you have more than three times as many goblins at the crystal as they do. If the clock runs out first, whoever held it longer wins. The winner stays and holds the crystal, and takes some of its power.",
+				"ambush": "Two sledges have to cross the field, and the raiders start hidden along the way. If only one sledge gets across, or time runs out, nobody wins."
+			}},
+			"## Giving orders",
+			"Pick up a gang and drop it:",
+			{"table": [
+				["On the ground", "Go there and take on whoever comes close."],
+				["On an enemy", "Attack them."],
+				["On a friend", "Guard them. Needs Talking Drums."],
+				["Where you started", "Fall back. Needs Talking Drums."],
+				["On itself", "Forget the order and do as you like."],
+				["Nowhere: keep holding it", "Steer it with your hand. Needs a Hive Mind."]
+			]},
+			"Orders come from your **chief** and only carry as far as the ring around it. How well you communicate decides the rest:",
+			{"list": "talk"},
+			"## Courage",
+			"The bar under the sign of a gang is its courage. Every goblin that falls costs some, and at nothing the gang runs. It can turn around again near its chief. Courage comes back slowly, and faster beside the chief or drummers.",
+			"If your **chief** falls, everybody loses heart. With a hive mind, all of them also stand around stunned for {talk.hive.shock} seconds.",
+			"## Ground",
+			"- **High ground**: blows and stones hit more often, and stones fly further.",
+			"- **Woods**: only about half as many stones hit somebody in there, and Sneaks can't be seen.",
+			"- **Fords**: everybody wades slowly.",
+			"- **From behind**: no shell and no parry helps."
+		]},
+		{"id": "battle_cards", "group": "Fighting", "title": "Battle cards", "text": [
+			"You start a battle with {battle.hand} cards and draw another every {battle.card_seconds} seconds, up to {battle.most_cards} in your hand. Drop a card on the field where it should work. After that you wait {battle.card_rest} seconds for the next.",
+			"The ring shows whom it will reach. Cards **on everybody** hit your own gangs too.",
+			"Which cards are in the deck depends on the land and the kind of battle. Those that say **Only here** need the right place, such as woods, cold land or a town.",
+			{"cards": "battle_cards"}
+		]},
+		{"id": "spies", "group": "Fighting", "title": "Spies", "text": [
+			"Your spy has a slot of its own under the armies. Drop the card of the spy there. It takes a {buildings.yard.name}, {spy.cost.food} food, {spy.cost.wood} wood, one goblin and {spy.seconds} seconds. You can have one at a time.",
+			{"table": [
+				["Drop it on another town", "It sneaks in and takes one rare item. If they have nothing rare, it takes a sack of up to {spy.sack} of what they have most of. You get it when the spy is home."],
+				["Drop it anywhere else", "It hides there and watches. On somebody's land, point at its slot to read what they have, where their armies are going, what they think about and whether their spy is out."],
+				["Drop it on your own town", "It comes home. Already at home, it goes back to work as a goblin."]
+			]},
+			"Items that a gang carries can only be stolen while that gang is at home.",
+			"## Being noticed",
+			"Nobody can see a spy, but it can be noticed. The eye over it is shut while it is safe and wide open once somebody has noticed it. **A noticed spy can't take anything**, and an army that gets close enough catches it. A caught spy is lost, and what it carried goes back.",
+			{"table": [
+				["True sight", "Sees around the hearth, but blinks. It comes from the idea {ideas.third_eye.name}, from a tower town, or from a creature with very sharp eyes."],
+				["Smell", "Farmstead and spiral towns smell a spy near their hearth when the wind blows from it to them."],
+				["Webs and floors", "Web and burrow towns feel somebody who walks around their hearth, now and then."],
+				["Snow", "Leaves tracks near any building."],
+				["Beasts", "An army with Rusthides notices a spy that comes close, wherever it is."],
+				["Another spy", "A spy at home keeps a lookout for others."]
+			]},
+			"The others send spies too. When you notice one, drop an army on it. It never comes to a battle."
+		]},
+		{"id": "winning", "group": "The campaign", "title": "Winning an island", "text": [
+			{"picture": "sea_chart"},
+			"There are three ways to win an island. The first nation to manage one of them has it.",
+			"## Embers",
+			"Every hearth begins with {campaign.embers} embers. Storm a town and win, and you carry one home. **{campaign.embers_to_win} stolen embers win the island.** Others can take them back from you.",
+			"A hearth without any embers is cold. Its goblins gather {campaign.cold_gather|less} slower until they bring a fire home.",
+			"## City",
+			"Have **{campaign.city_folk} goblins for {campaign.city_seconds|min} minutes**, with at least {campaign.city_embers} stolen ember in your fire. Goblins in armies count, and so does the spy. If you drop below, the time runs backwards.",
+			"## King of the hill",
+			"Let your armies sit on wild crystals for **{campaign.hold_seconds|min} minutes** in all. Two armies on two crystals are twice as fast, and time you have is never lost. Crystals close to a nation's home don't count.",
+			"## When the candle burns down",
+			"After {campaign.doom_seconds|min} minutes the world ends. Before that come three omens, after about {calc.omens} minutes. Each plays a world card on the island, and they tell you what the end will look like.",
+			"If the world ends, whoever is **clearly ahead** wins the island. If nobody is, it counts for nobody.",
+			"> When one nation is close to winning, the others go for it. That includes you."
+		]},
+		{"id": "sailing", "group": "The campaign", "title": "Sailing on", "text": [
+			"When an island is over, drag the boat on the chart to the next one. A campaign has {campaign.islands} islands, and whoever wins {campaign.needs} first has won it. If nobody gets that far, the most islands count, and then rare items.",
+			"**What comes along:** your creature, your rare items, and gangs that carry one. Everything else stays behind, so every island begins with a new camp.",
+			"## Ages",
+			"Each island lies in the next age, for everybody.",
+			{"cards": "ages"},
+			"## How islands end",
+			"The next islands remember how the last ones ended, for better or worse.",
+			{"cards": "endings"}
+		]},
+		{"id": "items", "group": "The campaign", "title": "Rare items", "text": [
+			"There is only one of each in the whole campaign. They are on the **Finds** page of the book.",
+			"## How to get one",
+			"- **Glory:** win a battle in which one gang beat {campaign.feats.hero_kills} foes, or with a gang that has beaten {campaign.feats.career_kills} in its life. Up to {campaign.feats.glory_most} are found this way on each island, by all nations together.",
+			"- **Luck:** win with about half as many gangs as they had, or with hardly anybody left standing. Very rarely, a goblin finds one while gathering, or is born holding it. Up to {campaign.feats.luck_most} on each island, also by all nations together.",
+			"- **Taking it:** wipe out a gang that carries one and win, or send your spy.",
+			"Items for the town work by themselves. Drop an item for a gang onto one of your gangs at home. A gang can carry one, and wears a star. You can hand it on to another gang while both are at home.",
+			{"cards": "items"}
+		]},
+		{"id": "others", "group": "The campaign", "title": "The other nations", "text": [
+			"They gather, build, train, think and march by the same rules as you. They need no more or less than you do.",
+			"- They stay at home for the first {army.attack_after|min} minutes. After that they go for their nearest neighbours: a town, a supply line or a wild crystal.",
+			"- Each has its own favourite army, so learn what your neighbour likes and bring what beats it.",
+			"- After a battle they rest for a few minutes. That is a good time to visit.",
+			"- They begin to send spies after about {spy.after|min} minutes.",
+			"- Battles between two of them are fought without you.",
+			"A line at the top of the screen tells you when an army comes onto your land."
+		]},
+		{"id": "map", "group": "The campaign", "title": "The war map", "text": [
+			{"picture": "war_map"},
+			"Zoom far out, or press Home, and the world turns into an old map. It is live: flags stand for towns, inked blocks for armies, dots for the way they march, and purple balls for wild crystals. Giants and the dragon walk over it with their names.",
+			"You can pick up your armies and send them from here. Every island has names of its own."
+		]},
+		{"id": "creatures", "group": "With the dev tools (F1)", "title": "Creatures", "text": [
+			"This part of the game still needs the dev tools. Press F1 and open **Creatures** in the top row.",
+			"Every nation can have a creature of its own. Pick a body, get some cards, and play up to three of them on it. A creature has eight places for cards, and one card fits in each: size, skin, head, back, limbs, tail, element and mind.",
+			"- Click a card or drop it on the creature to play it. Click a played card to take it back.",
+			"- Drag the creature to turn it, and pull its brass pins to change its shape.",
+			"- **Let it loose!** puts it beside your home base.",
+			"**What it does for you:** its habits decide how your city is laid out and which spies you notice. A creature with very sharp eyes gives your town true sight. It doesn't fight in battles yet.",
+			"**Practice** opens the whole card book, to try any body and any card. Wild animals live near resources all over the map and are only there to look at.",
+			"## Bodies",
+			{"cards": "bodies"},
+			"## Creature cards",
+			{"cards": "creature_cards"}
+		]},
+		{"id": "bogarite", "group": "With the dev tools (F1)", "title": "Bogarite and world cards", "text": [
+			"Crystals of bogarite hold power that grows back. In the campaign you win power in battles over crystals. Everything you can do with it is still in the dev tools: press F1 and open **World deck**.",
+			"1. **Gather power** from a crystal by hand, or **Build tower** to have it gathered.",
+			"2. **Distill sphere** turns {bogarite.sphere_power} power into a magic sphere, in {bogarite.distill_seconds} seconds.",
+			"3. **Take to shrine** lays the spheres into your shrine.",
+			"4. With {bogarite.spheres_per_draw} spheres in it, the world draws three cards. Then the deck rests for {bogarite.rest_seconds|min} minutes.",
+			{"list": "towers"},
+			"## World cards",
+			"They change the island for everybody. With **Choose places** on, you click where each one lands. Enter lets the world pick, and Esc lets it pick all of them. Omens and the end of the world play these cards too.",
+			{"cards": "world_cards"}
+		]},
+		{"id": "visitors", "group": "With the dev tools (F1)", "title": "Giants and the dragon", "text": [
+			"**Giants** walk over the island now and then, and leave again. They keep away from home bases and harm nobody.",
+			"**{dragon.name}** lives on high ground, far from everybody. It has an opinion of each nation. When it is furious, it flies over and takes bogarite power and magic spheres. It leaves your food, wood, stone and goblins alone.",
+			"To talk to it, press F1, open **Creatures** and press **Talk to the dragon**.",
+			{"table": [
+				["Greet it", "It likes that a little, but not twice in a row."],
+				["Gifts, paying up", "It likes a magic sphere best."],
+				["Refusing, insults", "It remembers those. Not answering a demand is worse than refusing."],
+				["Peace pact", "It signs once it has warmed to you. Then it doesn't raid you."],
+				["Alliance", "Only for one nation, and only if it is fond of you. Then you can ask for power, or send it to raid somebody."],
+				["Breaking a treaty", "The worst thing you can do."]
+			]},
+			"## Who walks by",
+			{"list": "giants"}
+		]},
+		{"id": "driving", "group": "With the dev tools (F1)", "title": "Driving and shaping", "text": [
+			"## Drive",
+			"Press F1 and then **Drive**, and a car stands where you are looking.",
+			{"table": [
+				["W A S D", "Drive and steer."],
+				["Shift", "Boost."],
+				["Space", "Brake. At speed, hold it and steer to drift, then let go for a push."],
+				["2", "Wings. Get up to speed, then hold gas and Space to take off. Space climbs and C goes down."],
+				["3", "Floaties, fast on water."],
+				["4", "Submarine. Drive into deep water. Space goes up and C goes down."],
+				["Esc", "Get out."]
+			]},
+			"The same number key folds the gear back in.",
+			"## Edit",
+			"**Edit** turns the left button into a brush that shapes the ground and paints the land. The keys [lb] and [rb] change its size, and Ctrl+Z and Ctrl+Y undo and redo. Ground below the sea floods.",
+			"**Dev stuff** in the main menu opens the world generator on its own, without a campaign."
+		]}
+	]
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A handbook** in the game: 21 chapters on how to play and on everything there is, from the first goblin to the end
+  of the world, with pictures and all the cards. It opens from the main menu, the pause menu and with H, and the
+  game stands still while you read. Its numbers come from the roll tables, so they stay right when those change.
 - **Towns grow into cities** with houses, streets, fields and walls. Seven layouts follow the habits of your nation's
   creature: ring, farmstead, tower, spiral, canal, web and burrow towns. They look different in each of the five ages.
 - **Only armies fight now.** Single goblins with clubs, their raids and patrols are gone. Fighters in older saves go

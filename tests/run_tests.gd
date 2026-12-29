@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, menu. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, war_map, cities, city_screen, spies, spy_screen, menu, handbook. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "menu"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "city_screen", "spies", "spy_screen", "menu", "handbook"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -3424,6 +3424,134 @@ func menu() -> void:
 	await arrive.call()
 	ok(game.tool.dev and not game.campaign and not game.tool._show_town.button_pressed, "F1 in the main menu opens the world generator")
 	ok(not await game.save_game(), "its worlds never replace the campaign")
+	game.queue_free()
+	auto_accept_quit = true
+	root.size = small
+	await process_frame
+
+
+func handbook() -> void:
+	var small := root.size
+	root.size = Vector2i(1280, 800)
+	var t := WGTables.load_default()
+	var words := func(book: WGHandbook) -> String:
+		var out := ""
+		for l in book._text.find_children("*", "RichTextLabel", true, false):
+			out += l.get_parsed_text() + "\n"
+		for l in book._text.find_children("*", "Label", true, false):
+			out += l.text + "\n"
+		return out
+	var book := WGHandbook.new(t)
+	root.add_child(book)
+	await process_frame
+	ok(book.chapters.size() > 15 and book.chapter == "start", "the handbook opens at its first chapter")
+	var all := ""
+	var texts := {}
+	for c: Dictionary in book.chapters:
+		book.turn_to(c.id)
+		await process_frame
+		texts[c.id] = words.call(book)
+		all += texts[c.id]
+		ok(book.chapter == c.id and texts[c.id].length() > 100, "%s has something to say" % c.title)
+		ok(not "{" in texts[c.id] and not "**" in texts[c.id] and not "<null>" in texts[c.id], "every number of %s is in the tables" % c.title)
+		for block: Variant in c.text:
+			if block is Dictionary and block.has("picture"):
+				ok(WGHandbook.picture(block.picture + ".webp") != null, "the picture %s is there" % block.picture)
+			if block is Dictionary and block.has("cards"):
+				ok(not book._faces(block.cards).is_empty(), "there are cards of the kind %s" % block.cards)
+	for list: Array in [t.town_buildings, t.gangs, t.ideas, t.habits, t.giants]:
+		for one: Dictionary in list:
+			ok(one.name in all, "%s is in the handbook" % one.name)
+	var cards := {"battle_cards": t.battle_cards, "items": t.items, "ages": t.ages, "endings": t.endings, "bodies": t.bodies, "creature_cards": t.creature_cards, "world_cards": t.cards}
+	for kind: String in cards:
+		var faces: Array = book._faces(kind)
+		var used: bool = book.chapters.any(func(c): return c.text.any(func(b): return b is Dictionary and b.get("cards", "") == kind))
+		ok(used and faces.size() == cards[kind].size(), "every one of the %s is shown" % kind)
+		ok(faces.all(func(f): return ["name", "text", "rule", "color", "label", "corner"].all(func(k): return f[0].has(k)) and WGDeckHud.picture(f[1]) != null), "with words and a picture")
+	for g in t.gangs:
+		ok(g.has("animal") or g.id in WGHandbook.SHEETS.units[1], "%s has its picture" % g.name)
+	for b in t.town_buildings:
+		ok(b.id in WGHandbook.SHEETS.models[1], "%s has its picture" % b.name)
+	# The numbers follow the tables.
+	t.campaign.city_folk = 77
+	t.campaign.doom_seconds = 1200.0
+	var other := WGHandbook.new(t, "winning")
+	root.add_child(other)
+	var said: String = words.call(other)
+	ok(other.chapter == "winning" and "77 goblins" in said and "20 minutes" in said, "it reads the numbers from the tables")
+	ok(other.fill("a {no.such} {campaign.city_folk}") == "a {no.such} 77", "what it does not know stays as it is")
+	other.queue_free()
+	for shape in [Vector2(640, 400), Vector2(1280, 720), Vector2(1920, 1080), Vector2(3440, 1440)]:
+		book.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		book.size = shape
+		for id in ["screen", "buildings", "units", "battle_cards"]:
+			book.turn_to(id)
+			for i in 4:
+				await process_frame
+			var page := book._page.get_global_rect().grow(1)
+			ok(Rect2(Vector2.ZERO, shape).encloses(book._slab.get_global_rect()), "the slab fits on %s with %s" % [shape, id])
+			if id == "screen":
+				var shown: Control = book._text.get_child(1).get_child(0)
+				ok(absf(shown.size.aspect() - 16.0 / 9.0) < 0.05 and shown.size.x > book._text.size.x * 0.6, "its picture keeps its shape on %s" % shape)
+			ok(book._text.get_global_rect().end.x <= page.end.x and book._text.size.x > 200.0, "%s is not cut off at the side on %s" % [id, shape])
+	book.queue_free()
+	await process_frame
+
+	var game := WGGameShell.new()
+	game.save_file = "user://test_campaign.bgw"
+	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw"]:
+		if FileAccess.file_exists(file):
+			DirAccess.remove_absolute(file)
+	root.add_child(game)
+	await process_frame
+	var key := func(code: Key) -> void:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.pressed = true
+		root.push_input(e)
+	game.menu.buttons.book.pressed.emit()
+	ok(game._sheet is WGHandbook and not paused, "the main menu opens it")
+	key.call(KEY_RIGHT)
+	ok(game._sheet.chapter == "screen", "an arrow turns the page")
+	key.call(KEY_ESCAPE)
+	ok(game._kind == "" and game.menu.visible, "Esc closes it")
+	key.call(KEY_H)
+	ok(game._kind == "handbook" and game._sheet.chapter == "screen", "H opens it where it was closed")
+	key.call(KEY_H)
+	ok(game._kind == "", "and H closes it")
+	game.menu.buttons.new.pressed.emit()
+	key.call(KEY_H)
+	ok(game._kind == "new", "it stays shut over another sheet")
+	key.call(KEY_ESCAPE)
+	game.start_game({"world_seed": 5, "size": 256, "player_count": 2, "sea_player_count": 0})
+	key.call(KEY_H)
+	ok(game._kind == "", "and while an island is made")
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok("handbook" in game._toast.text and game._toast.modulate.a > 1.0, "a new campaign tells where the handbook is")
+	key.call(KEY_H)
+	ok(paused and game._kind == "handbook", "H stops the game and opens it")
+	var clock: float = game.tool._towns.clock
+	for i in 10:
+		await process_frame
+	ok(game.tool._towns.clock == clock, "nothing happens while reading")
+	key.call(KEY_ESCAPE)
+	ok(not paused and game._kind == "", "closing it goes on with the game")
+	key.call(KEY_ESCAPE)
+	game._sheet.find_children("*", "Button", true, false).filter(func(b): return b.text == "Handbook (H)")[0].pressed.emit()
+	ok(game._kind == "handbook", "the pause menu has it")
+	game._sheet.closed.emit()
+	ok(paused and game._kind == "pause", "and closing it leads back there")
+	key.call(KEY_ESCAPE)
+	ok(not paused, "and from there to the game")
+	paused = true
+	key.call(KEY_H)
+	ok(game._kind == "", "a card that stops the world is not covered")
+	paused = false
+	key.call(KEY_F1)
+	game.tool._fields.world_seed.get_line_edit().grab_focus()
+	key.call(KEY_H)
+	ok(game._kind == "", "H can be written into a field")
 	game.queue_free()
 	auto_accept_quit = true
 	root.size = small

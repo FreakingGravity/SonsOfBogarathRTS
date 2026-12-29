@@ -30,6 +30,8 @@ var _new_save := false
 var _saving := false
 var _busy_esc := false
 var _toast: Label
+## Where the handbook was closed.
+var _chapter := ""
 
 
 func _init() -> void:
@@ -49,6 +51,7 @@ func _ready() -> void:
 	menu.resume_save.connect(continue_game)
 	menu.quit_game.connect(quit_game)
 	menu.dev_stuff.connect(open_dev)
+	menu.handbook.connect(_show_handbook.bind(_close_sheet))
 	_build_loading()
 	_curtain = ColorRect.new()
 	_curtain.color = Color(0.03, 0.04, 0.03, 0.62)
@@ -162,6 +165,8 @@ func _on_shown(made: bool) -> void:
 	_saved = 0.0
 	tool.dev = not campaign
 	tool._space.overlay.grab_focus()
+	if campaign and _new_save:
+		_tell("Press H for the handbook", 5.0)
 
 
 func to_menu() -> void:
@@ -201,9 +206,9 @@ func save_game() -> bool:
 	return err == OK
 
 
-func _tell(text: String) -> void:
+func _tell(text: String, seen := 1.3) -> void:
 	_toast.text = text
-	_toast.modulate.a = 1.3
+	_toast.modulate.a = seen
 
 
 # --- Keys --------------------------------------------------------------------------------------
@@ -214,6 +219,9 @@ func _input(event: InputEvent) -> void:
 	if event.keycode == KEY_F1:
 		toggle_dev()
 		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_H and not _writes():
+		if toggle_handbook():
+			get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE:
 		if _sheet:
 			if _back.is_valid():
@@ -231,6 +239,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## Whether the keys go into a field of letters or numbers.
+func _writes() -> bool:
+	var field := get_viewport().gui_get_focus_owner()
+	return (field is LineEdit or field is TextEdit) and field.is_visible_in_tree()
+
+
 func _uses_esc() -> bool:
 	return tool._space.driving or tool._space.directed or tool._town_hud._pressed or tool._hud.visible or tool._creature_hud.visible \
 			or tool._dragon_hud.visible or tool._voyage_hud.visible or tool._creature_tools._placing \
@@ -245,6 +259,25 @@ func toggle_dev() -> void:
 			_close_sheet()
 			tool.dev = not tool.dev
 			tool._space.overlay.grab_focus()
+
+
+## H opens the handbook and closes it again. False if this is no moment for it.
+func toggle_handbook() -> bool:
+	if _kind == "handbook":
+		_back.call()
+	elif _kind == "pause":
+		_show_handbook(_show_pause)
+	elif _sheet or at == At.LOADING:
+		return false
+	elif at == At.MENU:
+		_show_handbook(_close_sheet)
+	else:
+		# Not over a card that stops the world, and not with something in the hand.
+		if get_tree().paused or Input.get_mouse_button_mask() != 0:
+			return false
+		get_tree().paused = true
+		_show_handbook(_resume)
+	return true
 
 
 # --- Sheets of stone -----------------------------------------------------------------------------
@@ -304,6 +337,8 @@ func _open_sheet(kind: String, title: String, back: Callable, wide := 420.0) -> 
 
 func _close_sheet() -> void:
 	if _sheet:
+		if _sheet is WGHandbook:
+			_chapter = _sheet.chapter
 		_sheet.queue_free()
 		_sheet = null
 	_kind = ""
@@ -421,12 +456,24 @@ func _show_new_game() -> void:
 	_plate(foot, "Begin", func(): start_game(chosen)).grab_focus(true)
 
 
+## How to play. back is what Close and Esc do. It opens where it was closed.
+func _show_handbook(back: Callable) -> void:
+	_close_sheet()
+	_kind = "handbook"
+	_back = back
+	_curtain.visible = true
+	_sheet = WGHandbook.new(null, _chapter)
+	_sheet.closed.connect(back)
+	add_child(_sheet)
+
+
 func _show_pause() -> void:
 	get_tree().paused = true
 	var box := _open_sheet("pause", "Paused", _resume, 360.0)
 	_plate(box, "Resume", _resume).grab_focus(true)
 	if campaign:
 		_plate(box, "Save", save_game, not tool.can_save())
+	_plate(box, "Handbook (H)", _show_handbook.bind(_show_pause))
 	_plate(box, "Settings", _show_settings.bind(_show_pause))
 	_plate(box, "Hide dev tools (F1)" if tool.dev else "Dev tools (F1)", func(): _resume(); toggle_dev())
 	_plate(box, "Main menu", _leave)
