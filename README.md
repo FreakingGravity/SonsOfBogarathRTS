@@ -76,14 +76,15 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	wall, laid out by the habits of your nation's creature and built in the way of the age. They are only looks and
 	cost nothing. The row on top is for testing: which nation you play, speed and
 	pause. Time only passes for towns while **Town** is on.
-13. **Armies** are cards in the book at the right side of the town view. Drag a unit card onto one of your three
-	armies to train it. That takes a Clubbing Ground, goods, one goblin and a commander. An army has three slots, and large units
-	take two. Drag the head of an army onto the map to send it: onto a hearth to storm the town, onto a Storage
+13. **Armies** are cards in the book at the right side of the town view. A nation starts without any. Every
+	commander you pick makes one, up to three. Drag a unit card onto an army to train it. That takes a Clubbing Ground,
+	goods and one goblin. An army has three slots, all of them for gangs, and large units take two. Drag the head of an army onto the map to send it: onto a hearth to storm the town, onto a Storage
 	Camp to ambush its sledges, onto a crystal to hold it, onto another army to fight it, or onto your own hearth to
 	come home. The second page of the book holds ideas. They take a **Thinking Rock** and give more slots, a
 	fourth army, and better ways to give orders.
 	**Commanders** come from your own goblins. Set down a **Guild Hall** and click it, or click any goblin, to see
-	everybody by name and skill, to rename them, and to pick who leads an army. Gangs grow loyal to their commander.
+	everybody by name and skill, to rename them, and to pick commanders. You can also drop a goblin on the line for a new army in
+	the book. A commander takes no slot, and an army with neither a commander nor gangs is gone. Gangs grow loyal to their commander.
 	Before you put one off duty or retire them, you see how likely it is that they found a rival nation with the loyal
 	gangs, that part of the army leaves, or that nothing happens.
 	Under the armies is the slot of your **spy**. Drop its card there, then drag the spy onto somebody's town to
@@ -533,7 +534,8 @@ campaign.pass_time(delta)                        # Instead of armies.pass_time()
 `WGBattle` needs no screen. The same orders at the same time give the same battle on every computer. `result()` also
 says which gang did best.
 
-Commanders are in `armies.guild`: `guild.appoint(0, army_id, goblin_id)` picks one, `guild.outlook(0, army_id, "retire")`
+Commanders are in `armies.guild`: `guild.raise(0, goblin_id)` picks one and makes an army for them,
+`guild.appoint(0, army_id, goblin_id)` gives one to an army that has none, `guild.outlook(0, army_id, "retire")`
 lists what can happen and how likely it is, and `guild.relieve(0, army_id, "retire")` does it (`"rest"` for off duty).
 `guild.rename(0, goblin_id, "Potato")` names a goblin. Rebels are added at the end of `towns.towns`, with `rebel` for
 the nation they left, and `guild.split` tells when that happens.

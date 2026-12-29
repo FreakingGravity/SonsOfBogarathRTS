@@ -10,6 +10,8 @@ const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "s
 const WIDE := 262.0
 ## The height of an army in the book, with the line of its commander.
 const ROW := 98.0
+## The height of the line under them that makes one more.
+const MORE := 34.0
 
 var armies: WGArmies
 var campaign: WGCampaign
@@ -19,7 +21,7 @@ var art: WGUnitArt
 var make_art: WGMakeArt
 ## What was drawn where: { box, what }. what holds "page", "unit", "idea", "army", "item", "novice" (the card of a
 ## spy), "spy" (its slot), "army" and "card", or
-## "army" and "chief" (the line of its commander). On the page of the makes "base", "piece" (cards) and "make" (the
+## "army" and "chief" (the line of its commander), or "raise" (the line for one more army). On the page of the makes "base", "piece" (cards) and "make" (the
 ## row of a kind).
 var spots: Array[Dictionary] = []
 var _box := Rect2()
@@ -40,13 +42,18 @@ static func face(kind: Dictionary) -> Dictionary:
 		"label": "One goblin" if kind.folk == 1 else "%d %s" % [int(kind.folk), "beasts" if kind.has("animal") else "goblins"], "corner": "Own slot" if kind.id == "spy" else "" if n == 0 else ("1 slot" if n == 1 else "%d slots" % n)}
 
 
+## What an army is called, such as "First army". It keeps that name when another one is gone.
+static func army_name(a: Dictionary) -> String:
+	return NAMES[clampi(a.get("n", 0), 0, NAMES.size() - 1)]
+
+
 static func state(armies_of: WGArmies, who: int, a: Dictionary) -> String:
 	if a.busy >= 0:
 		return "In a battle"
 	if a.runs:
 		return "Running home"
 	if a.cards.is_empty():
-		return "Nobody in it"
+		return "No gangs"
 	if not a.path.is_empty():
 		return {"home": "On the way home", "stand": "On the march", "hold": "Off to a crystal", "storm": "Off to nation %d" % (a.job.get("player", 0) + 1),
 			"rob": "Off to rob nation %d" % (a.job.get("player", 0) + 1), "hunt": "Hunting nation %d" % (a.job.get("player", 0) + 1), "catch": "After a spy"}[a.job.do]
@@ -75,14 +82,18 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	if has_spies():
 		units.append(spy_kind())
 	var rows := ceili(units.size() / 4.0)
-	var high := mine.size() * ROW + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 306.0) + 8.0
+	var more: bool = armies.guild.exists() and mine.size() < armies.most_armies(player)
+	var high := mine.size() * ROW + (MORE if more else 0.0) + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 306.0) + 8.0
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
 	var y := _box.position.y + 4.0 * k
-	for i in mine.size():
-		_paint_army(hud, mine[i], NAMES[mini(i, NAMES.size() - 1)], Vector2(_box.position.x + 8.0 * k, y), k, over, held)
+	for a: Dictionary in mine:
+		_paint_army(hud, a, army_name(a), Vector2(_box.position.x + 8.0 * k, y), k, over, held)
 		y += ROW * k
+	if more:
+		_paint_raise(hud, Rect2(_box.position.x + 8.0 * k, y, (WIDE - 16.0) * k, (MORE - 5.0) * k), k, over, held)
+		y += MORE * k
 	if has_spies():
 		_paint_spy(hud, Rect2(_box.position.x + 8.0 * k, y, (WIDE - 16.0) * k, 58.0 * k), k, over, held)
 		y += 62.0 * k
@@ -113,7 +124,7 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 	var color: Color = hud.view.towns.colors[player % hud.view.towns.colors.size()]
 	var row := Rect2(at, Vector2((WIDE - 16.0) * k, (ROW - 4.0) * k))
 	var here: bool = over.get("army", -1) == a.id and not over.has("card")
-	if here and (held.has("unit") or held.has("card")):
+	if here and (held.has("unit") or held.has("card") or (held.has("goblin") and a.chief.is_empty())):
 		hud.draw_rect(row.grow(2.0 * k), Color(WGStone.AMBER, 0.28))
 	spots.append({"box": row, "what": {"army": a.id}})
 	# The flag to pick the army up by.
@@ -143,6 +154,18 @@ func _paint_army(hud: WGTownHud, a: Dictionary, title: String, at: Vector2, k: f
 	while x < most * each - 1.0:
 		_empty(hud, Rect2(at + Vector2(x, 38.0) * k, Vector2(each - 4.0, 54.0) * k), k)
 		x += each
+
+
+## The line for one more army. It takes a goblin to command it.
+func _paint_raise(hud: WGTownHud, row: Rect2, k: float, over: Dictionary, held: Dictionary) -> void:
+	var lit: bool = over.has("raise") and (held.is_empty() or held.has("goblin"))
+	var ready := not armies.guild.hall(player).is_empty()
+	WGStone.plate(hud, row, lit, not ready)
+	if held.has("goblin") and ready:
+		hud.draw_rect(row.grow(1.0), Color(WGStone.AMBER, 0.4 if lit else 0.16))
+	hud._line(row.position + Vector2(8.0, 20.0) * k, "New army: pick a commander" if ready else "New army: needs a Guild Hall", int(16 * k), WGStone.TEXT if ready else WGStone.OFF)
+	hud._line(row.position + Vector2(0, 20.0 * k), "%d of %d" % [armies.armies(player).size(), armies.most_armies(player)], int(16 * k), WGStone.MUTED, row.size.x - 8.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
+	spots.append({"box": row, "what": {"raise": true}})
 
 
 ## Who leads an army, and how loyal it is.
@@ -211,11 +234,10 @@ func report() -> PackedStringArray:
 		return out
 	var t := armies.towns.towns[them]
 	out.append("%d goblins, %d food, %d wood, %d stone" % [armies.towns.people(them), int(t.goods.food), int(t.goods.wood), int(t.goods.stone)])
-	for i in t.war.armies.size():
-		var a: Dictionary = t.war.armies[i]
+	for a: Dictionary in t.war.armies:
 		if a.cards.is_empty():
 			continue
-		out.append("%s: %s. %s" % [NAMES[mini(i, NAMES.size() - 1)], ", ".join(a.cards.map(func(c): return armies.kinds[c.kind].name)), state(armies, them, a).replace("nation %d" % (player + 1), "you")])
+		out.append("%s: %s. %s" % [army_name(a), ", ".join(a.cards.map(func(c): return armies.kinds[c.kind].name)), state(armies, them, a).replace("nation %d" % (player + 1), "you")])
 	if t.war.study != "":
 		out.append("They think about %s" % armies.idea(t.war.study).name)
 	var some: Array = campaign.items_of(them) if campaign else []
