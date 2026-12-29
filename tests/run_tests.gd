@@ -4921,7 +4921,7 @@ func runs_itself() -> void:
 	await process_frame
 
 
-## Bases and pieces for homes, tools and weapons, what the world does to towns, and the vote.
+## Bases and pieces for homes, tools and weapons, what the world does to towns, and world cards.
 func makes() -> void:
 	var tables := WGTables.load_default()
 	ok(tables.errors.is_empty(), "the tables of the makes are right %s" % [tables.errors])
@@ -4937,7 +4937,7 @@ func makes() -> void:
 		ok(k.bases.values().filter(func(b): return b.for == p.for and p.slot in b.slots).size() >= 2, "%s fits at least two bases" % p.name)
 		for card in p.from:
 			seen[card] = true
-	ok(k.rules.vote_cards.all(func(id): return seen.has(id)), "every card that can be voted for brings pieces")
+	ok(k.rules.world_cards.all(func(id): return seen.has(id)), "every world card of the players brings pieces")
 
 	# Bases.
 	me.goods = {"food": 0.0, "wood": 0.0, "stone": 0.0}
@@ -5068,28 +5068,32 @@ func makes() -> void:
 	ok(them.all(func(o): return o.makes.tool.base != "" and not o.makes.own.is_empty()), "nations that run themselves choose tools and pieces")
 	ok(them.map(func(o): return str(o.makes)).all(func(one): return one != "") and _unlike(them.map(func(o): return str([o.makes.home, o.makes.tool, o.makes.weapon]))) > 1, "and not all the same")
 
-	# The vote.
-	var cards := k.ballot(deck, 1)
-	ok(cards.size() == 3 and cards == k.ballot(deck, 1) and _unlike(Array(cards)) == 3, "three different cards are up for the vote")
-	var r := k.count(cards, [{"player": 0, "card": cards[1], "votes": 2}, {"player": 1, "card": cards[0], "votes": 1}], 1)
-	ok(r.card == cards[1] and r.by == 0 and not r.tied, "most votes win, and who gave them picks the place")
-	deck.plays.append({"card": cards[0], "layer": -1})
-	ok(not cards[0] in k.ballot(deck, 1) and k.ballot(deck, 1).size() == 3, "what came last is not up again")
+	# The world cards of the two players.
+	var hands := k.deal(deck, 1)
+	ok(k.players() == PackedInt32Array([0, 1]) and hands.size() == 2 and hands[0].player == 0 and hands[1].player == 1, "only the two players get world cards")
+	ok(hands.all(func(h): return h.cards.size() == 1) and k._lesson(hands[0].cards[0]) != k._lesson(hands[1].cards[0]) and str(hands) == str(k.deal(deck, 1)), "one each, and they teach different things")
+	ok(k.deal(deck, 2)[0].player == 1, "they take turns with going first")
+	var before_now := {}
+	for n in range(1, 13):
+		for h in k.deal(deck, n):
+			before_now[k._lesson(h.cards[0])] = true
+	ok(before_now.size() == 4, "floods, snow, blight and drought all come up")
+	deck.plays.append({"card": hands[0].cards[0], "layer": -1})
+	ok(range(1, 13).all(func(n): return k.deal(deck, n).all(func(h): return h.cards[0] != hands[0].cards[0])), "what is still going on can wait")
 	deck.plays.clear()
-	r = k.count(cards, [{"player": 0, "card": cards[1], "votes": 1}, {"player": 1, "card": cards[0], "votes": 1}], 1)
-	ok(r.tied and r.card != cards[2] and r == k.count(cards, [{"player": 0, "card": cards[1], "votes": 1}, {"player": 1, "card": cards[0], "votes": 1}], 1), "the world settles a tie, the same way every time")
-	ok(k.choice(1, cards, 1) in cards, "nations that run themselves vote")
-	t.towns[0].boons = {"votes": 1.0}
-	ok(k.votes(0) == 2 and k.votes(1) == 1, "a rare item gives a second vote")
+	t.towns[0].boons = {"picks": 2.0}
+	hands = k.deal(deck, 1)
+	ok(k.picks(0) == 3 and k.picks(1) == 1 and hands[0].cards.size() == 3 and hands[1].cards.size() == 1 and _unlike(Array(hands[0].cards).map(k._lesson)) == 3, "rare items give more cards to choose from")
+	ok(k.choice(0, hands[0].cards, 1) in hands[0].cards, "nations that run themselves choose one")
 	var armies := WGArmies.new(t, tables)
 	var c := WGCampaign.new(tables)
 	c.open(armies, w.config)
 	var called: Array = []
-	c.vote.connect(func(n): called.append(n))
+	c.cards_due.connect(func(n): called.append(n))
 	while c.clock < float(c.rules.doom_seconds) - 5.0 and c.over.is_empty():
 		c.clock += 1.0
-		c._call_vote(c.rules.omens)
-	ok(called.size() >= 5 and called.size() <= 8, "the nations vote %d times on an island" % called.size())
+		c._deal_cards(c.rules.omens)
+	ok(called.size() >= 5 and called.size() <= 8, "there are %d rounds of world cards on an island" % called.size())
 
 	var broken := WGTables.load_default()
 	broken.make_parts.append({"id": "bad", "for": "home", "slot": "head", "from": ["nothing"], "cost": {}, "gives": {"hurt": 2}})
@@ -5098,7 +5102,7 @@ func makes() -> void:
 	ok(broken.errors.size() == 3, "mistakes in the tables are found %s" % [broken.errors])
 
 
-## The Makes page of the book, the voting table, and a card that hits a town.
+## The Makes page of the book, the table with the world cards, and a card that hits a town.
 func makes_screen() -> void:
 	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
 	ui._config.size = 512
@@ -5145,28 +5149,33 @@ func makes_screen() -> void:
 		await process_frame
 	ui._space.show_all(true)
 
-	# The vote. Two pebbles on a flood, and the computer nations drop theirs.
+	# A round of world cards: a flood of the player, and then one of nation 2.
 	var deck: WGDeck = ui._deck
 	var number := 0
-	for n in range(1, 60):
-		if number == 0 and "weeping_cap" in t.makes.ballot(deck, n):
+	me.boons = {"picks": 1.0}
+	for n in range(1, 60, 2):
+		if number == 0 and "weeping_cap" in t.makes.deal(deck, n)[0].cards:
 			number = n
-	me.boons = {"votes": 5.0}
 	ui._hud.reading_seconds = 0.01
 	ui._deck_tools._scenes.button_pressed = false
-	ui._campaign.vote.emit(number)
+	var plays_before := deck.plays.size()
+	ui._campaign.cards_due.emit(number)
 	for i in 5:
 		await process_frame
 	var table: WGVoteHud = ui._vote_hud
-	ok(table.visible and hud.busy.call() and table._left == 6, "the vote stops the game and gives a pebble for every vote")
-	ok(table._cards.all(func(c): return c.rule != deck.cards[c.id].rule or c.id in ["golden_rain"]), "the cards say what they do to towns")
-	ok(not table.vote("angry_goose"), "only the cards on the table count")
-	while table._stage == "choose":
-		ok(table.vote("weeping_cap"), "a pebble falls")
-	while table._stage != "read":
-		await process_frame
-	ok(table._result.card == "weeping_cap" and table._result.by == 0, "six pebbles beat the rest")
-	table._since = 100.0
+	ok(table.visible and hud.busy.call() and table._cards.size() == 3 and table._hands[0].own and not table._hands[1].own, "the game waits while the cards of both players lie on the table")
+	ok(table._cards.all(func(c): return c.card.rule != deck.cards[c.card.id].rule or c.card.id in ["golden_rain"]), "the cards say what they do to towns")
+	ok(not table.take("angry_goose") and not table.take(table._cards[2].card.id), "only your own cards can be taken")
+	var theirs: String = table._cards[2].card.id
+	table._time = 5.0
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	for i in 2:
+		if table._cards[i].card.id == "weeping_cap":
+			press.position = table._place(i).get_center()
+	table._gui_input(press)
+	ok(table._taken == "weeping_cap" and table._stage == "leave", "a card is picked up")
 	while ui._deck_tools._placing.is_empty():
 		await process_frame
 	var home: Vector2 = t.hearth(0).at
@@ -5175,23 +5184,24 @@ func makes_screen() -> void:
 		var c: Vector2 = home + Vector2.from_angle(i * 2.4) * sqrt(i) * 4.0
 		if place == Vector2.INF and Rect2(0, 0, ui.world.size, ui.world.size).has_point(c) and deck.refusal(ui._deck_tools._placing, ui.world, c) == "":
 			place = c
-	ok(place != Vector2.INF and place.distance_to(home) * ui.world.cell_meters() < 2600.0, "the winner may put it on a town (%.0f m away)" % (place.distance_to(home) * ui.world.cell_meters()))
+	ok(place != Vector2.INF and place.distance_to(home) * ui.world.cell_meters() < 2600.0, "it may land on a town (%.0f m away)" % (place.distance_to(home) * ui.world.cell_meters()))
 	ui._deck_tools._placed.emit(place)
 	while ui._showing:
 		await process_frame
+	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == theirs and deck.plays[-1].age == deck.plays[-2].age, "then nation 2 plays theirs, and time passes only once")
 	ok(deck.plays.any(func(p): return p.card == "weeping_cap" and p.has("spare")) and deck.spare_starts, "it lands there, and the next omen spares towns again")
 	ok(t._stands("land", home), "the hearth is dry")
-	ok(me.makes.offers.size() == 1 and t.towns.all(func(n): return n.makes.offers.size() == 1), "every nation is offered pieces for it")
+	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 6), "every nation is offered the pieces of both, to take one")
 	hud.book.page = 3
 	await drag.call("piece", "stilt_feet", "home")
 	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")
 	# The nation runs itself: nobody asks the player.
 	me.auto = true
-	ui._campaign.vote.emit(number + 1)
+	ui._campaign.cards_due.emit(number + 1)
 	for i in 300:
 		if not table.visible:
 			await process_frame
-	ok(table.visible and table._left == 0 and table._others.size() + table._cast.size() >= t.towns.size() - 1, "a nation that runs itself votes alone")
+	ok(table.visible and table._cards.size() == 2 and table._stage == "read", "a nation that runs itself chooses alone")
 	var waited := 0
 	while (ui._showing or not ui._shows.is_empty()) and waited < 6000:
 		if table.visible and table._stage == "read":

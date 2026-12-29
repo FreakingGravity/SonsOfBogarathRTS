@@ -4,9 +4,9 @@
 		"think": 6,
 		"spare_metres": 260,
 		"ruin_share": 0.5,
-		"vote_seconds": 240,
-		"vote_clear": 45,
-		"vote_cards": ["weeping_cap", "pale_helm", "violet_cough", "long_thirst", "low_moon", "white_feathers", "golden_rain"],
+		"card_seconds": 240,
+		"card_clear": 45,
+		"world_cards": ["weeping_cap", "pale_helm", "violet_cough", "long_thirst", "low_moon", "white_feathers", "golden_rain"],
 		"flood_text": "Whatever stands in the water falls apart.",
 		"woes": {
 			"cold": {"cards": ["pale_helm", "white_feathers"], "biomes": ["snowfield", "snowy_peaks", "tundra"], "gather": 0.65, "farm": 0.5, "grow": 0.6, "text": "Snow on your land. Everybody works slower."},
@@ -45,7 +45,7 @@
 		{"id": "dust_cloth", "for": "weapon", "slot": "charm", "name": "Dust Cloth", "from": ["long_thirst", "golden_rain"], "text": "He looks dangerous. He just can't see.", "rule": "Gangs run 5% faster, and 20% faster on dry land.", "cost": {"food": 20, "wood": 20}, "gives": {"pace": 1.05}, "on": {"dry": {"pace": 1.2}}, "color": "#d9b56a"}
 	],
 	"items": [
-		{"id": "second_pebble", "name": "The Second Pebble", "for": "town", "text": "It was in his other hand the whole time.", "rule": "One more vote on how the world changes.", "color": "#a45fe0", "gives": {"votes": 1}},
-		{"id": "loud_opinion", "name": "A Loud Opinion", "for": "town", "text": "It is mostly volume.", "rule": "One more vote on how the world changes.", "color": "#d9782c", "gives": {"votes": 1}}
+		{"id": "second_pebble", "name": "The Second Pebble", "for": "town", "text": "It was in his other hand the whole time.", "rule": "One more world card to choose from.", "color": "#a45fe0", "gives": {"picks": 1}},
+		{"id": "loud_opinion", "name": "A Loud Opinion", "for": "town", "text": "It is mostly volume.", "rule": "One more world card to choose from.", "color": "#d9782c", "gives": {"picks": 1}}
 	]
 }
