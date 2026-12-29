@@ -209,6 +209,9 @@ func _box() -> Vector4:
 
 
 func _draw_signs() -> void:
+	if _survey == null:
+		# Another world came in between. Its own map is on the way.
+		return
 	var font := WGDeckHud.title_font()
 	_draw_sea()
 	for s in _survey.signs:
