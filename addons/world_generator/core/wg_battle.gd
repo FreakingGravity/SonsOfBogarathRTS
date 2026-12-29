@@ -276,9 +276,9 @@ func place(side: int, id: int, at: Vector2) -> String:
 	if type == "ambush" and side == 0:
 		close = at.distance_to(field.starts[1]) > 150.0
 	if not close:
-		return "Too far from the others."
+		return "Outside the deployment area."
 	if not field.stands(at):
-		return "Nobody can stand there."
+		return "Units can't stand there."
 	_set_down(g, at, (field.starts[1 - side] - at).normalized())
 	return ""
 
@@ -319,27 +319,27 @@ func refusal(side: int, id: int, what: String, target: Variant = null) -> String
 	if stage != "fight":
 		return "Not now."
 	if id < 0 or id >= groups.size() or groups[id].side != side or groups[id].out != "":
-		return "Nobody there."
+		return "No unit there."
 	var g := groups[id]
 	if what != "free" and not what in sides[side].talk.orders:
-		return {"guard": "Shouting is not enough to explain that. Drums would do.", "back": "Shouting is not enough to explain that. Drums would do."}.get(what, "That takes a hive mind.")
+		return {"guard": "Requires Talking Drums.", "back": "Requires Talking Drums."}.get(what, "Requires a Hive Mind.")
 	if sides[side].stunned > 0.0:
-		return "Nobody can think straight."
+		return "Your gangs are stunned."
 	if g.mode == "flee":
-		return "They are running. They hear nothing."
+		return "This gang is fleeing."
 	if g.mode == "wild":
-		return "Nobody tells that one anything now."
+		return "These beasts are out of control."
 	if g.kind in ["sledges", "mob"] and what != "free":
-		return "They are not soldiers."
+		return "These units can't be given orders."
 	if g.kind != "chief" and not heard_at(side, g.at):
-		return "Too far away to hear you."
+		return "Out of earshot of the chief."
 	if what in ["hit", "guard"]:
 		if not target is int or target < 0 or target >= groups.size() or groups[target].out != "" or target == id:
-			return "Nobody there."
+			return "No unit there."
 		if (what == "hit") == (groups[target].side == side):
-			return "That makes no sense."
+			return "Invalid target."
 	elif what in ["go", "steer"] and not target is Vector2:
-		return "Where?"
+		return "Choose a place."
 	return ""
 
 
@@ -351,9 +351,9 @@ func play_refusal(side: int, card: String, at: Vector2) -> String:
 	if not card in sides[side].hand:
 		return "That card is not in your hand."
 	if sides[side].rest > 0.0:
-		return "One thing at a time. %d seconds." % ceili(sides[side].rest)
+		return "The next card is ready in %d seconds." % ceili(sides[side].rest)
 	if at.distance_to(field.middle) > WGBattleField.ARENA:
-		return "Too far away."
+		return "Out of range."
 	return ""
 
 

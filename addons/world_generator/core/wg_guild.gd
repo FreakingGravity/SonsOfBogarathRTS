@@ -172,14 +172,14 @@ func rename(player: int, id: int, name: String) -> String:
 func appoint_refusal(player: int, army: int, id: int, instead := false) -> String:
 	var a := armies.army(player, army)
 	if a.is_empty() or not exists():
-		return "Nobody knows how."
+		return "Unavailable."
 	if hall(player).is_empty():
-		return "That takes a Guild Hall."
+		return "Requires a Guild Hall."
 	if not armies.is_home(player, a):
 		return "That army is not at home."
 	var why := _taken(player, id, army)
 	if why == "" and not instead and not a.chief.is_empty():
-		return "%s leads them already." % a.chief.name
+		return "%s already commands this army." % a.chief.name
 	return why
 
 
@@ -187,23 +187,23 @@ func appoint_refusal(player: int, army: int, id: int, instead := false) -> Strin
 func _taken(player: int, id: int, army := -1) -> String:
 	var one := find(player, id)
 	if one.is_empty():
-		return "Nobody there."
+		return "No goblin there."
 	match one.post:
-		"chief": return "They lead this army." if one.army == army else "They lead another army."
-		"gang": return "They lead a gang. Send the gang home first."
-		"spy": return "Officially, they do not exist."
+		"chief": return "Already commands this army." if one.army == army else "Already commands another army."
+		"gang": return "Leads a gang. Disband the gang first."
+		"spy": return "Spies can't command an army."
 		"folk":
 			if towns.towns[player].folk.size() <= int(armies.rules.keep_folk):
-				return "Too few goblins to spare one."
+				return "Not enough goblins in your town."
 	return ""
 
 
 ## Why a nation can't have one more army, or "". With id, also why that goblin can't command it.
 func raise_refusal(player: int, id := -1) -> String:
 	if not exists():
-		return "Nobody knows how."
+		return "Unavailable."
 	if hall(player).is_empty():
-		return "That takes a Guild Hall."
+		return "Requires a Guild Hall."
 	if armies.armies(player).size() >= armies.most_armies(player):
 		return "You can't have more than %d armies." % armies.most_armies(player) if armies.most_armies(player) > 1 else "You can't have more than one army."
 	return _taken(player, id) if id >= 0 else ""
@@ -212,7 +212,7 @@ func raise_refusal(player: int, id := -1) -> String:
 ## Makes a goblin of the town, or a commander off duty, the commander of a new army. All of its slots are free. It is the
 ## last one in WGArmies.armies(). Returns why not, or "".
 func raise(player: int, id: int) -> String:
-	var why := raise_refusal(player, id) if id >= 0 else "Nobody there."
+	var why := raise_refusal(player, id) if id >= 0 else "No goblin there."
 	if why == "":
 		armies._add_army(towns.towns[player], _call(player, id))
 	return why
@@ -241,16 +241,16 @@ func _call(player: int, id: int) -> Dictionary:
 func relieve_refusal(player: int, army: int, how: String, next := -1) -> String:
 	var a := armies.army(player, army)
 	if a.is_empty() or a.chief.is_empty():
-		return "Nobody leads this army."
+		return "This army has no commander."
 	if hall(player).is_empty():
-		return "That takes a Guild Hall."
+		return "Requires a Guild Hall."
 	if not armies.is_home(player, a):
 		return "That army is not at home."
 	for f: Dictionary in followers(player, a.chief.id):
 		if not armies.is_home(player, f.army):
-			return "Some gangs that follow %s are not at home." % a.chief.name
+			return "Some gangs loyal to %s are not at home." % a.chief.name
 	if how == "rest" and bench(player).size() - int(find(player, next).get("post", "") == "bench") >= int(rules.bench):
-		return "%d off duty are enough. Somebody has to work." % int(rules.bench)
+		return "Only %d commanders can be off duty at once." % int(rules.bench)
 	return appoint_refusal(player, army, next, true) if next >= 0 else ""
 
 
@@ -346,7 +346,7 @@ func tidy(t: Dictionary) -> void:
 func send_to_work(player: int, id: int) -> String:
 	var one := find(player, id)
 	if one.get("post", "") != "bench":
-		return "Nobody there."
+		return "No goblin there."
 	var t := towns.towns[player]
 	t.war.bench.erase(one.who)
 	towns._add_villager(t, t.folk.size(), one.who)

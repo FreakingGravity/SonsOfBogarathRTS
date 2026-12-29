@@ -20,7 +20,7 @@ const SHEETS := {
 	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
-const SENSES := {"eyes": "True sight", "nose": "Smells spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
+const SENSES := {"eyes": "True sight", "nose": "Scents spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
 const HOW := {"embers": "Embers", "city": "City", "crown": "King of the hill", "doom": "World's end"}
 
 var chapter := ""
@@ -466,11 +466,11 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					facts.append("gathering %d%% faster" % roundi((b.gather - 1.0) * 100.0))
 				facts.append("land for %s m around it" % number(b.get("border", 0)))
 				if b.has("most"):
-					facts.append("only one" if b.most == 1 else "%s at most" % number(b.most))
+					facts.append("one per nation" if b.most == 1 else "%s at most" % number(b.most))
 				var face := _canvas(Vector2(84, 84), func(on: Control):
 					WGStone.plate(on, Rect2(2, 2, 80, 80))
 					small(on, "models", b.id, Rect2(4, 4, 76, 76)))
-				var rule := str(b.get("rule", "The heart of your town. You begin with it, and everything has to be brought here."))
+				var rule := str(b.get("rule", "The heart of your town. You begin with it, and all goods are brought here."))
 				_add_row(face, [_name(b.name), _prose(rule), _price(b.get("cost", {}), ", ".join(facts))])
 		"home", "tool", "weapon":
 			if _makes == null:
@@ -486,7 +486,7 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					_makes.draw(on, b.id, Rect2(3, 3, 118, 72))), [_name(b.name), _prose(b.rule), _price(b.cost, "a base" if from.is_empty() else "%s, comes with %s" % [b.slot, " or ".join(from)])])
 		"ranks":
 			for r: Dictionary in t.town.get("ranks", []):
-				_add_row(_plate(r.name), [_prose("From the start" if r.folk == 0 else "From %s goblins on" % number(r.folk))])
+				_add_row(_plate(r.name), [_prose("From the start" if r.folk == 0 else "Requires %s goblins" % number(r.folk))])
 		"habits":
 			for h in t.habits:
 				var from: Array = h.get("bodies", []).map(func(b): return _title_of(t.bodies + t.animals, b)) + h.get("cards", []).map(func(c): return "\"%s\"" % _title_of(t.creature_cards, c))
@@ -499,19 +499,19 @@ func _add_list(id: String, notes: Dictionary) -> void:
 			for i in t.ideas:
 				var words := [_name(i.name, "%s seconds" % number(i.seconds)), _prose(i.rule), _price(i.cost)]
 				if i.get("needs", "") != "":
-					words.append(_prose("First comes **%s**." % _title_of(t.ideas, i.needs), WGStone.MUTED, 14))
+					words.append(_prose("Requires **%s**." % _title_of(t.ideas, i.needs), WGStone.MUTED, 14))
 				_add_row(_canvas(Vector2(124, 78), func(on: Control):
 					on.draw_rect(Rect2(0, 0, 124, 78), WGStone.DARK)
 					WGPaper.sign(on, i.id, Color("#8a5fb0"), Rect2(3, 3, 118, 72))), words)
 		"battle_types":
 			for key: String in t.battle.types:
 				var kind: Dictionary = t.battle.types[key]
-				_add_row(_plate(kind.name), [_prose("**%s** %d:%02d on the clock." % [kind.goal, int(kind.seconds) / 60, int(kind.seconds) % 60]), _prose(str(notes.get(key, "")))])
+				_add_row(_plate(kind.name), [_prose("**%s** Time limit %d:%02d." % [kind.goal, int(kind.seconds) / 60, int(kind.seconds) % 60]), _prose(str(notes.get(key, "")))])
 		"talk":
 			for k: Dictionary in t.battle.talk:
-				var facts := "Heard everywhere, at once." if k.reach > 5000 else "The chief is heard %s m away. It takes %s seconds to sink in, and they stick to it for about %s." % [number(k.reach), number(k.wait), number(k.keep)]
+				var facts := "Orders reach every gang instantly." if k.reach > 5000 else "Orders reach %s m from the chief. Gangs respond after %s seconds and follow an order for about %s." % [number(k.reach), number(k.wait), number(k.keep)]
 				if k.misheard > 0.0:
-					facts += " About one order in %d is misheard, and they go somewhere else." % roundi(1.0 / k.misheard)
+					facts += " About one order in %d is misheard, and the gang goes to the wrong place." % roundi(1.0 / k.misheard)
 				_add_row(_plate(k.name), [_prose(k.text), _prose(facts, WGStone.MUTED, 14)])
 		"towers":
 			for k: Dictionary in t.bogarite.towers:
@@ -560,10 +560,10 @@ func _faces(id: String) -> Array:
 	var t := _tables
 	match id:
 		"battle_cards":
-			return t.battle_cards.map(func(c): return [{"label": {"own": "On your gangs", "foe": "On foes", "all": "On everybody"}[c.on],
-				"corner": "Only here" if c.has("place") else ("Only then" if c.has("types") else "")}.merged(c), c.id])
+			return t.battle_cards.map(func(c): return [{"label": {"own": "Your gangs", "foe": "Enemy gangs", "all": "All gangs"}[c.on],
+				"corner": "Terrain card" if c.has("place") else ("Special battle" if c.has("types") else "")}.merged(c), c.id])
 		"items":
-			return t.items.map(func(i): return [{"label": "Rare item", "corner": "For a gang" if i.for == "gang" else "For the town"}.merged(i), i.id])
+			return t.items.map(func(i): return [{"label": "Relic", "corner": "For a gang" if i.for == "gang" else "For the town"}.merged(i), i.id])
 		"ages":
 			var out := []
 			for i in t.ages.size():

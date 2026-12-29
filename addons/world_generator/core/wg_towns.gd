@@ -193,7 +193,7 @@ func settle_refusal(player: int, cell: Vector2) -> String:
 	var m := _world.cell_meters()
 	var from := hearth(player)
 	if from.at.distance_to(cell) * m > float(rules.get("settle", 0.0)):
-		return "Too far for something this heavy."
+		return "Too far to carry the hearth."
 	var why := _ground_refusal(t, from.kind, cell, from)
 	if why != "":
 		return why
@@ -204,8 +204,8 @@ func settle_refusal(player: int, cell: Vector2) -> String:
 	var there := around(player, from.at)
 	for good: String in ["food", "wood"]:
 		if here[good] < mini(there[good], 2):
-			return "Not enough %s around here." % good
-	return "There is no way to it." if route(player, from.at, cell).is_empty() else ""
+			return "Not enough %s nearby." % good
+	return "No path to that place." if route(player, from.at, cell).is_empty() else ""
 
 
 ## How many places to gather each of the goods lie within a short walk.
@@ -221,7 +221,7 @@ func around(player: int, cell: Vector2) -> Dictionary:
 ## The town of a nation starts here. Everybody comes along. Returns why not, or "".
 func settle(player: int, cell: Vector2) -> String:
 	if not unsettled(player):
-		return "The fire is burning already."
+		return "The hearth is already lit."
 	var why := settle_refusal(player, cell)
 	if why != "":
 		return why
@@ -505,7 +505,7 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 	var t := towns[player]
 	var v := villager(player, id)
 	if v.is_empty():
-		return "Nobody there."
+		return "No goblin there."
 	var carried: bool = target.has("from") and owner_at(target.from, t.home) == player and _stands(t.home, target.from)
 	if carried:
 		v.at = target.from
@@ -516,13 +516,13 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 	if target.has("node"):
 		var n := node(target.node)
 		if n.is_empty() or n.left <= 0:
-			return "Nothing left there."
+			return "Nothing left to gather there."
 		job = {"do": "gather", "node": target.node}
 		goal = Vector2(target.node) + Vector2(0.5, 0.5)
 	elif target.has("id"):
 		var b := building(player, target.id)
 		if b.is_empty():
-			return "Nothing to do there."
+			return "No work to do there."
 		var kind: Dictionary = kinds[b.kind]
 		goal = b.at
 		if b.done < 1.0:
@@ -532,16 +532,16 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 			job = {"do": "build", "id": b.id}
 		elif kind.has("farm"):
 			if workers(player, b.id) >= int(kind.get("workers", 1)) and v.job.get("id", -1) != b.id:
-				return "Too many hands there already."
+				return "No room for more workers."
 			job = {"do": "farm", "id": b.id}
 		elif kind.get("line", false):
 			job = {"do": "haul", "id": b.id}
 	else:
 		goal = target.cell
 		if not _stands(t.home, goal):
-			return "Nobody can stand there."
+			return "Goblins can't stand there."
 	if route(player, v.at, goal).is_empty():
-		return "There is no way to it."
+		return "No path to that place."
 	v.then = {}
 	_new_trip(v)
 	if carried:
@@ -596,7 +596,7 @@ func build(player: int, kind: String, cell: Vector2, plot := {}) -> String:
 ## Why a building can't go up at a place, or "".
 func refusal(player: int, kind: String, cell: Vector2) -> String:
 	if not kinds.has(kind) or kinds[kind].get("start", false):
-		return "Nobody knows how to build that."
+		return "Unavailable."
 	var short := lacks(player, kind)
 	if short != "":
 		return short
@@ -605,8 +605,8 @@ func refusal(player: int, kind: String, cell: Vector2) -> String:
 	if why != "":
 		return why
 	if owner_at(cell, t.home) != player:
-		return "That is outside the border."
-	return "There is no way to it." if route(player, hearth(player).at, cell).is_empty() else ""
+		return "Outside your border."
+	return "No path to that place." if route(player, hearth(player).at, cell).is_empty() else ""
 
 
 ## The places a building of this kind belongs to by the way the nation's towns grow, the nearest first: { at (cell),
@@ -694,11 +694,11 @@ func _store_places(t: Dictionary, kind: String, most: int) -> Array[Dictionary]:
 func lacks(player: int, kind: String) -> String:
 	var k: Dictionary = kinds[kind]
 	if k.has("most") and towns[player].buildings.filter(func(b): return b.kind == kind).size() >= int(k.most):
-		return "One is enough."
+		return "You can build only one."
 	for good in GOODS:
 		var missing: float = float(cost_of(player, kind).get(good, 0)) - towns[player].goods[good]
 		if missing > 0.0:
-			return "%d %s short." % [ceili(missing), good]
+			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
 	return ""
 
 
@@ -709,21 +709,21 @@ func _ground_refusal(t: Dictionary, kind: String, cell: Vector2, moves := {}) ->
 	for i in 9:
 		var spot := cell + (Vector2.from_angle(i * TAU / 8.0) * r * 0.8 / m if i < 8 else Vector2.ZERO)
 		if not _stands(t.home, spot):
-			return "The ground is no good there."
+			return "The ground is not suitable for building."
 	for p in _blocked:
 		if cell.distance_to(Vector2(p.x, p.y)) * m < p.z + r:
-			return "Something stands there already."
+			return "Something is in the way."
 	for other in towns:
 		for b: Dictionary in other.buildings:
 			if cell.distance_to(b.at) * m < float(kinds[b.kind].radius) + r + 4.0 and not is_same(b, moves):
-				return "Something stands there already."
+				return "Something is in the way."
 	var reach := ceili((NODE_ROOM + r) / m)
 	var here := Vector2i(cell.floor())
 	for y in range(-reach, reach + 1):
 		for x in range(-reach, reach + 1):
 			var c := here + Vector2i(x, y)
 			if _nodes.has(c) and node(c).left > 0 and cell.distance_to(Vector2(c) + Vector2(0.5, 0.5)) * m < NODE_ROOM + r:
-				return "That would bury the %s." % _nodes[c].id
+				return "This would block the %s." % _nodes[c].id
 	return ""
 
 

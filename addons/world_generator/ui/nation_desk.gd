@@ -7,7 +7,7 @@ signal changed
 signal closed
 
 const WIDEST := Vector2(1120, 800)
-const PAGES: Array[String] = ["Flag and color", "What they say"]
+const PAGES: Array[String] = ["Flag and color", "Speech"]
 
 var nation: WGNation
 var page := 0
@@ -72,7 +72,7 @@ func _build() -> void:
 	var gap := Control.new()
 	gap.size_flags_vertical = SIZE_EXPAND_FILL
 	left.add_child(gap)
-	_plate(left, "Surprise me", surprise)
+	_plate(left, "Randomize", surprise)
 	_plate(left, "Done", closed.emit)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -146,7 +146,7 @@ func _stands_out(c: Color) -> float:
 # --- Flag and color --------------------------------------------------------------------------
 
 func _flag_page(box: VBoxContainer) -> void:
-	_dyes(box, "Color of your nation", "color", "Your goblins' headbands, borders and maps have it too.")
+	_dyes(box, "Color of your nation", "color", "Shown on headbands, borders and maps.")
 	_head(box, "Pattern")
 	_choices(box, WGNation.PATTERNS.map(func(p): return [p[0], p[1]]), "pattern")
 	_dyes(box, "Second color", "second")
@@ -236,7 +236,7 @@ func _words_page(box: VBoxContainer) -> void:
 		var l := _words(row, v.text)
 		l.size_flags_horizontal = SIZE_EXPAND_FILL
 	_head(box, "Your own lines")
-	_words(box, "One line on each row. Your people pick from them. Leave it empty to go back to the way of speaking above.")
+	_words(box, "Write one line per row. Your goblins choose between them. Leave this empty to use the chosen way of speaking.")
 	var pick := OptionButton.new()
 	for m in WGNation.MOMENTS:
 		pick.add_item(m[2])
@@ -272,13 +272,13 @@ func _on_written() -> void:
 
 func _say_source() -> void:
 	var m: Array = WGNation.MOMENTS[_moment]
-	var text := "These are the lines of the way of speaking."
+	var text := "These lines come from the chosen way of speaking."
 	if nation.own.has(m[0] + "/" + m[1]):
 		text = "These are your own lines."
 		if _field.text.split("\n").size() > WGNation.MOST_LINES or Array(_field.text.split("\n")).any(func(l): return l.strip_edges().length() > WGNation.LONGEST):
 			text += " Only %d letters of a line and %d lines are used." % [WGNation.LONGEST, WGNation.MOST_LINES]
 	elif _field.text.strip_edges() == "":
-		text = "Empty, so they say what the way of speaking has."
+		text = "Empty. The chosen way of speaking is used."
 	_source.text = text
 
 

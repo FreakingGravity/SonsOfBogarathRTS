@@ -468,7 +468,7 @@ func press(what: String, id := "") -> void:
 			_message = refusal
 		"played":
 			if not creatures.take_back(player, id) and not _reads():
-				_message = "Something else sits in the room it makes."
+				_message = "Take back the card that uses the extra room first."
 				_refresh()
 				return
 			if _reads():
@@ -786,7 +786,7 @@ func _draw_played() -> void:
 			WGStone.hole(self, hole)
 			draw_rect(hole, Color(WGStone.RIM, 0.8), false, 2.0)
 	if player < 0 or creatures.plays_left(player) == 0 or n.hand.all(func(id): return creatures.refusal(player, id) != ""):
-		_sign("go", "", "Set it loose!" if player < 0 else "Let it loose!", Vector2(box.end.x - 12.0, box.end.y - 50.0), true, true)
+		_sign("go", "", "Release" if player < 0 else "Release", Vector2(box.end.x - 12.0, box.end.y - 50.0), true, true)
 	var x := 16.0
 	x += _sign("other", "", "Another body", Vector2(x, 10.0))
 	if player < 0:
@@ -797,9 +797,9 @@ func _draw_played() -> void:
 			_sign("give", "", "Give to nation %d" % (heir + 1), Vector2(size.x - 160.0, 10.0), true)
 	var low := Vector2(box.position.x + 12.0, box.end.y - 40.0)
 	if _reads():
-		low.x += _sign("surprise", "", "Surprise me", low)
+		low.x += _sign("surprise", "", "Randomize", low)
 	if not n.get("pulled", {}).is_empty():
-		_sign("straighten", "", "Straighten out", low)
+		_sign("straighten", "", "Reset pose", low)
 
 
 func _draw_hand() -> void:

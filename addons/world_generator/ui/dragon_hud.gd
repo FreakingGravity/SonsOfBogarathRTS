@@ -146,7 +146,7 @@ func _draw_standing(at: Rect2, letters: int) -> float:
 	var stock: Dictionary = dragon._stock(player)
 	var line := "You have %d power and %d sphere%s" % [stock.power, stock.spheres, "" if stock.spheres == 1 else "s"]
 	if not n.demand.is_empty():
-		line += ".  It waits %d s for its money" % ceili(n.demand.ends - dragon.clock)
+		line += ".  Tribute due in %d s" % ceili(n.demand.ends - dragon.clock)
 	WGStone.line(self, Vector2(at.position.x, y), line, letters, WGStone.MUTED, at.size.x)
 	return y + 4.0
 

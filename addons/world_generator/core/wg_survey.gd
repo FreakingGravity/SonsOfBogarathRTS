@@ -7,25 +7,25 @@ extends RefCounted
 
 ## Cells along one side of the pictures.
 const GRID := 512
-const ISLANDS: PackedStringArray = ["Wet Socks", "Second Helpings", "Lost Buckets", "the Long Sulk", "Cold Porridge",
-	"Nobody's Aunt", "the Crooked Tooth", "Good Intentions", "Borrowed Boots", "the Loud Goose", "Bad Knees",
-	"the Missing Spoon", "Slightly Too Late", "Old Turnips", "the Big Yawn", "Muddy Hats", "Three Elbows",
-	"the Sour Pickle", "Unpaid Debts", "the Itchy Beard", "Warm Stones", "the Broken Ladder", "Mild Regret",
-	"the Hungry Door"]
+const ISLANDS: PackedStringArray = ["Gray Tides", "Plenty", "Lost Anchors", "the Long Night", "Cold Ashes",
+	"the Old Mother", "the Crooked Tooth", "Broken Oaths", "Black Sails", "the Wild Geese", "Giants' Bones",
+	"the Missing King", "the Last Light", "Old Roots", "the Deep Maw", "Red Clay", "Three Rivers",
+	"the Bitter Root", "Blood Debts", "the Graybeard", "Standing Stones", "the Broken Crown", "Sorrow",
+	"the Hungry Gate"]
 const LANDS: PackedStringArray = ["The Isle of", "The Land of", "The Rock of", "The Island of"]
-const SEAS: PackedStringArray = ["The Damp Sea", "The Sea of No Refunds", "The Grumbling Sea", "The Sea Nobody Ordered",
-	"The Cold Soup", "The Sea of Lost Hats"]
-const PEAKS: PackedStringArray = ["Mount Ouch", "The Snorer", "Granny's Knuckle", "Mount Nope", "The Bad Tooth",
-	"Big Uncle", "Mount Whose Idea", "The Lump"]
-const WOODS: PackedStringArray = ["The Mumblewood", "Lost Boot Forest", "The Beard", "Itchwood", "The Wrong Forest",
-	"Owl Complaints", "Splinter Hall", "The Dark Bit"]
-const LAKES: PackedStringArray = ["Lake Spoon", "Soup Bowl", "Lake Oops", "The Drip", "Lake Still Here", "Frog Office",
-	"The Bathtub", "Lake Lukewarm"]
-const WASTES: PackedStringArray = ["The Big Nothing", "Sandy Pockets", "The Dry Mouth", "Regret Flats", "Dust Kitchen",
+const SEAS: PackedStringArray = ["The Gray Sea", "The Sea of No Return", "The Thundering Sea", "The Unknown Sea",
+	"The Cold Deep", "The Sea of Lost Ships"]
+const PEAKS: PackedStringArray = ["Mount Skarn", "The Sleeper", "Crone's Knuckle", "Mount Dread", "The Black Tooth",
+	"Old Father", "Mount Thorn", "The Anvil"]
+const WOODS: PackedStringArray = ["The Whisperwood", "Lostway Forest", "The Mossbeard", "Thornwood", "The Crooked Forest",
+	"Owlwood", "Splinterwood", "The Darkwood"]
+const LAKES: PackedStringArray = ["Silver Lake", "The Cauldron", "Lake Hollow", "The Tear", "Stillwater", "Frogmere",
+	"The Basin", "Mistmere"]
+const WASTES: PackedStringArray = ["The Great Waste", "The Shifting Sands", "The Dry Mouth", "The Bone Flats", "The Dust Bowl",
 	"The Cracked Heel"]
-const MARSHES: PackedStringArray = ["Shoe Eater", "The Squelch", "Warm Puddles", "Burp Marsh", "The Soft Floor"]
-const NOTES: PackedStringArray = ["Drawn by somebody who was there once.", "Not to scale. Not to eat.",
-	"The mapmaker got lost twice.", "North is up. Probably.", "Please return to the mapmaker. He is also lost.",
+const MARSHES: PackedStringArray = ["The Mire", "Blackmire", "The Warm Fens", "Croaker's Marsh", "The Sinking Ground"]
+const NOTES: PackedStringArray = ["Drawn from the accounts of sailors.", "Distances are not to scale.",
+	"Many of these roads are unmarked.", "North lies at the top.", "Beware the waters beyond the edge.",
 	"Mountains are larger than shown."]
 
 ## Red is the way to the coast, positive on land. Green is the way to the shore of a lake and blue to the bank of

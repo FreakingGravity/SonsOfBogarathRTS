@@ -44,7 +44,7 @@ func setup(view: WGView3D, hud: WGTownHud) -> void:
 	add_child(home)
 	_auto = CheckBox.new()
 	_auto.text = "Runs itself"
-	_auto.tooltip_text = "This nation decides for itself, like the others do"
+	_auto.tooltip_text = "This nation is controlled by the AI"
 	_auto.toggled.connect(func(on: bool): towns.towns[_nation.selected].auto = on)
 	add_child(_auto)
 	_speed = OptionButton.new()

@@ -17,7 +17,7 @@ signal treaty_changed(player: int, treaty: String)
 signal raided(player: int, loot: Dictionary)
 
 const MOODS: PackedStringArray = ["furious", "sour", "bored", "warm", "fond"]
-const MOOD_NAMES := {"furious": "Furious", "sour": "Sour", "bored": "Bored", "warm": "Warm", "fond": "Fond"}
+const MOOD_NAMES := {"furious": "Furious", "sour": "Displeased", "bored": "Indifferent", "warm": "Friendly", "fond": "Loyal"}
 const TREATY_NAMES := {"": "No treaty", "pact": "Peace pact", "alliance": "Alliance"}
 ## How high it flies, and how long it takes to get up there, in metres and seconds.
 const HIGH := 170.0
@@ -98,10 +98,10 @@ func options(player: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if not n.demand.is_empty():
 		var can: bool = stock.spheres >= n.demand.spheres and stock.power >= n.demand.power
-		out.append(_option("pay", "Pay: " + _bill(n.demand), can, "You don't have that much"))
+		out.append(_option("pay", "Pay: " + _bill(n.demand), can, "You can't afford this"))
 		out.append(_option("refuse", "Refuse to pay"))
 	else:
-		out.append(_option("greet", "Greet it politely"))
+		out.append(_option("greet", "Greet the dragon"))
 	if n.offer != "":
 		out.append(_option("accept", "Sign the " + TREATY_NAMES[n.offer].to_lower()))
 	out.append(_option("gift_sphere", "Give a magic sphere", stock.spheres >= 1, "No finished spheres in store"))
@@ -114,8 +114,8 @@ func options(player: int) -> Array[Dictionary]:
 		out.append(_option("ask_favour", "Ask for power from its hoard"))
 		for i in nations.size():
 			if i != player:
-				out.append(_option("raid_%d" % i, "Send it to nation %d" % (i + 1)))
-	out.append(_option("insult", "Insult it"))
+				out.append(_option("raid_%d" % i, "Send it to attack nation %d" % (i + 1)))
+	out.append(_option("insult", "Insult the dragon"))
 	if n.treaty != "":
 		out.append(_option("break", "Break the " + TREATY_NAMES[n.treaty].to_lower()))
 	return out

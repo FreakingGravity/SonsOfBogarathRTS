@@ -150,7 +150,7 @@ func _place(i: int) -> Rect2:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.035, 0.05, 0.80 * minf(_time / 0.3, 1.0)))
-	WGStone.heading(self, Vector2(0, 42), "One world card each", 30, WGStone.AMBER, size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	WGStone.heading(self, Vector2(0, 42), "World cards", 30, WGStone.AMBER, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var s := _scale()
 	var over := _under(_mouse) if _stage == "choose" and _time > DEAL and _mouse != Vector2.INF else -1
 	for i in _cards.size():
@@ -170,7 +170,7 @@ func _draw() -> void:
 		_draw_owner(i, s)
 	if _stage == "choose" and _time > DEAL:
 		var many: bool = _hands.any(func(h): return h.own and h.cards.size() > 1)
-		WGStone.line(self, Vector2(0, size.y - 34.0), "Take one of your cards, then choose where it lands" if many else "Take your card, then choose where it lands", 20, WGStone.TEXT, size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		WGStone.line(self, Vector2(0, size.y - 34.0), "Choose one of your cards, then choose where it lands" if many else "Take your card, then choose where it lands", 20, WGStone.TEXT, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if _mouse != Vector2.INF:
 		WGTownHud.paint_hand(self, _mouse, _stage == "leave" and _taken != "", over >= 0)
 

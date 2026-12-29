@@ -239,7 +239,7 @@ func _on_happened(who: int, what: String, id: int) -> void:
 					say(v.id, what)
 					break
 		"rank":
-			tell("You may call it a %s now." % towns.rank(player).to_lower())
+			tell("Your settlement has grown into a %s." % towns.rank(player).to_lower())
 
 
 func _on_make(who: int, what: String, id: Variant) -> void:
@@ -251,11 +251,11 @@ func _on_make(who: int, what: String, id: Variant) -> void:
 		"base":
 			if towns.makes.bases[id].for == "home":
 				show_models()
-		"offer": tell("%s taught you something. Look at Makes in the book." % book.hud_cards.get(id, {}).get("name", "The world"))
+		"offer": tell("%s: new pieces are available. Open Crafting in the book." % book.hud_cards.get(id, {}).get("name", "The world"))
 		"ruin":
 			var b := towns.building(player, id)
 			_alarms.append({"at": b.at, "left": 12.0, "bad": true})
-			tell("The water took a %s. It can be rebuilt once the ground is dry." % describe_building(player, id).trim_prefix("Ruins of a ").get_slice(".", 0))
+			tell("Flooding destroyed a %s. It can be rebuilt once the ground is dry." % describe_building(player, id).trim_prefix("Ruins of a ").get_slice(".", 0))
 
 
 func _on_war(who: int, what: String, id: int) -> void:
@@ -265,8 +265,8 @@ func _on_war(who: int, what: String, id: int) -> void:
 		"trained":
 			if armies.army(who, id).cards.all(func(c): return c.done >= 1.0):
 				tell("%s is ready." % _army_name(id))
-		"learned": tell("Something occurred to somebody. Look at your ideas.")
-		"home": tell("%s is back home." % _army_name(id))
+		"learned": tell("Research complete. Open Research in the book.")
+		"home": tell("%s has returned home." % _army_name(id))
 
 
 ## Tells how a battle went that was fought without the player, because their nation runs itself.
@@ -277,7 +277,7 @@ func _on_far_battle(report: Dictionary) -> void:
 	for i in 2:
 		if war.sides[i].player != player:
 			continue
-		var how := "Nobody won your battle with nation %d." if report.winner < 0 else ("You won a battle with nation %d." if report.winner == i else "You lost a battle with nation %d.")
+		var how := "Your battle with nation %d ended in a draw." if report.winner < 0 else ("Victory in battle with nation %d." if report.winner == i else "Defeat in battle with nation %d.")
 		var gone: int = report.lost[i].size()
 		announce(how % (war.sides[1 - i].player + 1) + (" %d gang%s wiped out." % [gone, " was" if gone == 1 else "s were"] if gone else ""))
 
@@ -289,25 +289,25 @@ func _on_spy(who: int, what: String, them: int, item: String, at: Vector2) -> vo
 	var thing: String = campaign.items[item].name if campaign and campaign.items.has(item) else item
 	var how: String = WGSpies.MARKS.get(item, "")
 	match what:
-		"trained": tell("Your spy is ready. Take it from its slot and drop it on somebody else's town.")
-		"taking": tell("Your spy looks around in the town of %s." % nation)
-		"stole": tell("Your spy has %s. Now it only has to get home." % thing)
+		"trained": tell("Your spy is ready. Drop it on another nation's town.")
+		"taking": tell("Your spy is searching the town of %s." % nation)
+		"stole": tell("Your spy has taken %s and is returning home." % thing)
 		"home":
 			if campaign == null or not campaign.items.has(item):
-				tell("Your spy came home with %s." % thing)
-		"empty": tell("Your spy came home with nothing.")
-		"watching": tell("Your spy has found a good bush. Point at its slot to see what it sees." if them >= 0 else "Your spy has found a good bush.")
+				tell("Your spy has returned with %s." % thing)
+		"empty": tell("Your spy has returned empty-handed.")
+		"watching": tell("Your spy is in position. Point at its slot to read the report." if them >= 0 else "Your spy is in position.")
 		"noticed":
-			tell("%s has noticed your spy. Given away by %s." % [nation.capitalize(), how])
+			tell("%s has discovered your spy, betrayed by %s." % [nation.capitalize(), how])
 			_alarm(at, true)
-		"caught": announce("%s caught your spy. It lives there now." % nation.capitalize())
+		"caught": announce("%s has captured your spy." % nation.capitalize())
 		"spotted":
-			tell("Somebody is sneaking around! The spy of %s, given away by %s." % [nation, how])
+			tell("Enemy spy! A spy of %s was betrayed by %s." % [nation, how])
 			_alarm(at, true)
 		"gone":
-			announce("%s is gone. Nobody saw anything." % thing)
+			announce("%s has been stolen!" % thing)
 			_alarm(at, true)
-		"got": announce("Your army caught the spy of %s.%s" % [nation, " %s is back." % thing if item != "" else ""])
+		"got": announce("Your army captured the spy of %s.%s" % [nation, " %s has been recovered." % thing if item != "" else ""])
 
 
 func _on_guild(who: int, what: String, them: int, gangs: int, at: Vector2) -> void:
@@ -316,9 +316,9 @@ func _on_guild(who: int, what: String, them: int, gangs: int, at: Vector2) -> vo
 	view.towns.dirty = true
 	match what:
 		"rebels":
-			announce("%d gang%s left with %s. They call themselves nation %d now." % [gangs, "" if gangs == 1 else "s", armies.armies(them)[0].chief.name, them + 1])
+			announce("Rebellion! %d gang%s left with %s and founded nation %d." % [gangs, "" if gangs == 1 else "s", armies.armies(them)[0].chief.name, them + 1])
 			_alarm(at, true)
-		"left": announce("%d gang%s walked out." % [gangs, "" if gangs == 1 else "s"])
+		"left": announce("%d gang%s deserted." % [gangs, "" if gangs == 1 else "s"])
 
 
 func _on_news(who: int, them: int, what: String) -> void:
@@ -326,19 +326,19 @@ func _on_news(who: int, them: int, what: String) -> void:
 	match what:
 		"ember":
 			if who == player:
-				announce("You carry home an ember of nation %d. %d of %d." % [them + 1, campaign.stands[who].taken, int(campaign.rules.embers_to_win)])
+				announce("You captured an ember from nation %d. %d of %d." % [them + 1, campaign.stands[who].taken, int(campaign.rules.embers_to_win)])
 			elif them == player:
-				announce("%s took an ember from your hearth!" % nation)
+				announce("%s has stolen an ember from your hearth!" % nation)
 			else:
-				announce("%s took an ember from nation %d." % [nation, them + 1])
+				announce("%s has stolen an ember from nation %d." % [nation, them + 1])
 		"cold":
 			if them == player:
-				announce("Your hearth is cold. Storm somebody and bring a fire home.")
+				announce("Your hearth has gone cold. Storm a town and bring back an ember.")
 		"city":
 			var short: bool = campaign.embers_for_city(who) > campaign.stands[who].taken
-			announce(("You are a city now." + (" Nobody believes it without somebody else's ember." if short else " Stay one for a while and the island is yours.")) if who == player else "%s calls itself a city." % nation)
-		"sits": announce("You have been king of the hill for half of the time it takes." if who == player else "%s has been king of the hill for half of the time it takes." % nation)
-		"ahead": announce("You are close to winning this island. They noticed." if who == player else "%s is close to winning this island!" % nation)
+			announce(("Your town has become a city." + (" Capture an ember to claim victory with it." if short else " Hold it to win the island.")) if who == player else "%s has built a city." % nation)
+		"sits": announce("You have held the crystals for half of the time needed to win." if who == player else "%s has held the crystals for half of the time needed to win." % nation)
+		"ahead": announce("You are close to winning the island. The other nations are turning on you." if who == player else "%s is close to winning the island!" % nation)
 
 
 func _on_awarded(one: Dictionary, how: String) -> void:
@@ -437,7 +437,7 @@ func _set_hearth() -> void:
 		tell(why)
 		return
 	_stop_settling()
-	tell("The fire is lit. Everybody looks at you.")
+	tell("Your hearth is lit. Give your goblins work.")
 	view.look_at_cell(towns.hearth(player).at, 430.0)
 
 
@@ -472,7 +472,7 @@ func _on_input(event: InputEvent) -> void:
 				# The land can still be pulled along. Only a click sets the hearth down.
 				_click = {"at": _mouse, "settle": true}
 			elif settling() and _over.has("kind"):
-				tell("First the fire. Set your hearth down.")
+				tell("Place your hearth first.")
 			else:
 				_grab(_mouse)
 		elif not _click.is_empty() and _click.at.distance_to(_mouse) < 6.0:
@@ -600,7 +600,7 @@ func _grab(at: Vector2) -> void:
 		elif on.book.has("unit") or on.book.has("idea"):
 			var why := armies.lacks(player, armies.kinds[on.book.unit].cost) if on.book.has("unit") else armies.study_refusal(player, on.book.idea)
 			if on.book.has("unit") and armies._house(player, "train").is_empty():
-				why = "That takes a Clubbing Ground."
+				why = "Requires a Training Ground."
 			if why != "":
 				tell(why)
 			else:
@@ -615,7 +615,7 @@ func _grab(at: Vector2) -> void:
 		elif on.book.has("novice"):
 			var why := armies.lacks(player, armies.spies.rules.cost)
 			if armies._house(player, "train").is_empty():
-				why = "That takes a Clubbing Ground."
+				why = "Requires a Training Ground."
 			if why != "":
 				tell(why)
 			else:
@@ -628,10 +628,10 @@ func _grab(at: Vector2) -> void:
 			if campaign.items[on.book.item].for == "gang":
 				_held = {"item": on.book.item}
 			else:
-				tell("That is for the whole town. It works already.")
+				tell("This relic already serves your whole town.")
 	elif on.has("spy"):
 		if on.spy != player:
-			tell("That is the spy of nation %d. Send an army." % (on.spy + 1))
+			tell("A spy of nation %d. Send an army to catch it." % (on.spy + 1))
 		else:
 			_grab_spy()
 	elif on.has("army"):
@@ -647,7 +647,7 @@ func _grab(at: Vector2) -> void:
 			_held_kind = on.kind
 	elif on.has("villager"):
 		if on.player != player:
-			tell("That one works for nation %d." % (on.player + 1))
+			tell("That goblin belongs to nation %d." % (on.player + 1))
 		else:
 			_held_id = on.villager
 			if armies and armies.guild.exists():
@@ -665,7 +665,7 @@ func _grab(at: Vector2) -> void:
 ## Lets the nation decide for itself, like the others do, or takes it back.
 func run_itself(on: bool) -> void:
 	towns.towns[player].auto = on
-	tell("Your goblins decide for themselves now. You can still step in." if on else "Back to you. Everybody goes on with what they were doing.")
+	tell("Your nation now runs itself. You can still give orders." if on else "You have taken control. Current tasks continue.")
 	queue_redraw()
 
 
@@ -680,7 +680,7 @@ func _is_hall(on: Dictionary) -> bool:
 func _grab_spy() -> void:
 	var s := armies.spies.spy(player)
 	if s.is_empty():
-		tell("No spy yet. Drop the card of a spy on this slot.")
+		tell("No spy. Drop the spy card on this slot.")
 	elif s.done < 1.0:
 		tell("Still in training.")
 	else:
@@ -695,7 +695,7 @@ func _grab_army(what: Dictionary) -> void:
 		else:
 			tell("That army is not at home.")
 	elif armies.fit(a).is_empty():
-		tell("This army has no gangs yet. Drop unit cards on its slots." if a.cards.is_empty() else "They are still in training.")
+		tell("This army has no gangs yet. Drop unit cards on its slots." if a.cards.is_empty() else "This army is still in training.")
 	elif a.busy >= 0 or a.runs:
 		tell("%s: %s." % [_army_name(a.id), WGWarBook.state(armies, player, a).to_lower()])
 	else:
@@ -750,7 +750,7 @@ func _carry_held(cell: Vector2) -> void:
 
 ## Why gangs can't go where there is no army yet.
 func _no_army() -> String:
-	return "An army begins with a commander. " + ("First set down a Guild Hall." if armies.guild.hall(player).is_empty() else "Pick one first.")
+	return "Every army needs a commander. " + ("Build a Guild Hall first." if armies.guild.hall(player).is_empty() else "Appoint one first.")
 
 
 ## What the spy would do at a place.
@@ -824,42 +824,42 @@ func _held_text() -> String:
 		return "Train them for %s" % _army_name(_target.army).to_lower() if _target else "Drop it on a slot"
 	if _held.has("base"):
 		var b: Dictionary = towns.makes.bases[_held.base]
-		return ("Build %ss from now on" % b.name if b.for == "home" else "Give everybody a %s" % b.name) if _target else "Drop it on the %s" % b.for
+		return ("Use the %s for all homes" % b.name if b.for == "home" else "Equip the %s" % b.name) if _target else "Drop it on the %s" % b.for
 	if _held.has("piece"):
 		var p: Dictionary = towns.makes.parts[_held.piece]
 		var there: String = towns.makes.of(player)[p.for].parts.get(p.slot, "")
-		return ("Put it on" if there == "" else "Put it on instead of the %s" % towns.makes.parts[there].name) if _target else "Drop it on the %s" % p.for
+		return ("Equip" if there == "" else "Replace the %s" % towns.makes.parts[there].name) if _target else "Drop it on the %s" % p.for
 	if _held.has("novice"):
 		return "Train a spy" if _target else "Drop it on the slot of the spy"
 	if _held.has("spy"):
 		if _target.is_empty():
 			return ""
 		if _target.has("leave"):
-			return "Back to work in the town"
+			return "Return to work in the town"
 		if _target.has("home"):
-			return "Come home"
+			return "Return home"
 		if _target.has("steal"):
-			return "Steal one thing from nation %d" % (_target.steal + 1)
+			return "Steal from nation %d" % (_target.steal + 1)
 		var land := towns.owner_at(_target.cell)
 		return "Watch nation %d from here" % (land + 1) if land >= 0 and land != player else "Hide here"
 	if _held.has("item"):
 		return "Give it to them" if _target else "Drop it on a gang"
 	if _held.has("card"):
-		return "" if _target.is_empty() else ("Join %s" % _army_name(_target.army).to_lower() if _target.has("army") else "Back to work in the town")
+		return "" if _target.is_empty() else ("Join %s" % _army_name(_target.army).to_lower() if _target.has("army") else "Return to work in the town")
 	if _held.has("idea"):
-		return "Think about it" if _target else ""
+		return "Begin research" if _target else ""
 	if _target.is_empty():
 		return ""
 	if _target.has("home"):
-		return "Go home"
+		return "Return home"
 	if _target.has("crystal"):
 		return "Hold this crystal"
 	if _target.has("camp"):
-		return "Rob the sledges of nation %d" % (_target.player + 1)
+		return "Raid the sledges of nation %d" % (_target.player + 1)
 	if _target.has("spy"):
 		return "Catch this spy of nation %d" % (_target.spy + 1)
 	if _target.has("army"):
-		return "Hunt this army of nation %d" % (_target.player + 1)
+		return "Attack this army of nation %d" % (_target.player + 1)
 	if _target.has("town"):
 		return "Storm the town of nation %d" % (_target.player + 1)
 	return "March here"
@@ -960,7 +960,7 @@ func _drop() -> void:
 			var who: String = towns.villager(player, _held_id).who.name
 			why = armies.guild.raise(player, _held_id) if _target.has("raise") else armies.guild.appoint(player, _target.army, _held_id)
 			if why == "":
-				tell("%s commands the %s now." % [who, _army_name(armies.armies(player)[-1].id if _target.has("raise") else _target.army).to_lower()])
+				tell("%s now commands the %s." % [who, _army_name(armies.armies(player)[-1].id if _target.has("raise") else _target.army).to_lower()])
 				_let_go()
 				return
 		elif why == "" and _target:
@@ -1206,7 +1206,7 @@ static func _rate_color(much: float) -> Color:
 ## The lines of the table beside the stock: { name, food, wood, stone }. Lines that are all nothing are left out.
 func flow_lines(flow: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for one: Array in [["Brought home", "income", 1.0], ["Eaten", "eaten", -1.0], ["New goblins", "born", -1.0], ["Every minute", "net", 1.0]]:
+	for one: Array in [["Brought home", "income", 1.0], ["Eaten", "eaten", -1.0], ["New goblins", "born", -1.0], ["Net per minute", "net", 1.0]]:
 		var l := {"name": one[0]}
 		for good in WGTowns.GOODS:
 			l[good] = flow[good][one[1]] * one[2]
@@ -1221,11 +1221,11 @@ func food_left(flow: Dictionary) -> String:
 	var need: float = flow.food.eaten - flow.food.income
 	# New goblins only take from what is there, so nobody starves because of them.
 	if stock <= 0.0:
-		return "Nothing left to eat"
+		return "Out of food"
 	if need < 0.5:
 		return ""
 	var minutes := stock / need
-	return "The food lasts less than a minute" if minutes < 1.0 else "The food lasts about %d minute%s" % [roundi(minutes), "" if roundi(minutes) == 1 else "s"]
+	return "Food for less than a minute" if minutes < 1.0 else "Food for about %d minute%s" % [roundi(minutes), "" if roundi(minutes) == 1 else "s"]
 
 
 ## Where the goods come from and go to, beside the stock while the hand is over it.
@@ -1258,7 +1258,7 @@ func _draw_flow() -> void:
 		_line(Vector2(box.position.x + 12, y), hunger, 18, BAD)
 		y += 22.0
 	if people:
-		_line(Vector2(box.position.x + 12, y), "Click to see everybody by name", 18, WGStone.MUTED)
+		_line(Vector2(box.position.x + 12, y), "Click to see all goblins", 18, WGStone.MUTED)
 
 
 ## The rolled up chart of the campaign, with a candle on it that burns down until the world ends.
@@ -1454,46 +1454,46 @@ func advice() -> String:
 	if t.auto:
 		return ""
 	if _settling:
-		return "Carry your hearth to where your town should start. Click to set it down."
+		return "Choose where to found your town. Click to place your hearth."
 	if _held_kind != "" and towns.kinds[_held_kind].get("plot", "") in ["home", "work"]:
 		var kind: Dictionary = towns.habits.get(towns.habit(player), {})
 		if kind.get("grows", "") != "":
 			return "%s: %s" % [kind.name, kind.grows]
 	if not does.has("gather") and not does.has("farm"):
-		return "Pick up a goblin and drop it on a berry bush, some trees or a pile of stone."
+		return "Pick up a goblin and drop it on berries, trees or stone to gather them."
 	if t.hungry:
-		return "Nothing left to eat. Drop a few goblins on berry bushes."
+		return "Your goblins are starving. Send some to gather berries."
 	if t.buildings.size() == 1 and t.goods.wood >= 40.0:
-		return "Take a hut from the shelf and set it down inside the border stones."
+		return "Drag a hut from the shelf and place it inside your border."
 	for b: Dictionary in t.buildings:
 		if b.get("ruin", false):
 			var wet := towns.makes.drowned(t, b) and not towns.makes.does(player, "floats")
 			if not wet:
-				return "The water left ruins behind. Drop a goblin on one to put it up again."
+				return "The flood has passed. Drop a goblin on a ruin to rebuild it."
 			continue
 		if b.done < 1.0 and towns.workers(player, b.id) == 0:
-			return "Something is only half built. Drop a goblin on it."
+			return "A building is unfinished. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
-			return "Drop a goblin on the Storage Camp to haul its goods to the hearth."
+			return "Your Storage Camp needs a hauler. Drop a goblin on it."
 	if towns.makes.exists() and armies:
 		if towns.makes.of(player).offers.any(func(o): return towns.clock - float(o.get("at", 0.0)) < 90.0):
-			return "The world changed. Turn the book to Makes and take one new piece."
+			return "The world has changed. Open Crafting in the book and choose a new piece."
 		if towns.makes.base(player, "tool").is_empty() and t.buildings.size() > 1:
-			return "Turn the book to Makes and choose a tool for everybody."
+			return "Open Crafting in the book and choose a tool for your goblins."
 	if armies and armies.guild.exists() and armies.guild.hall(player).is_empty() and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("muster", false)):
-		return "The others are raising armies. Set down a Guild Hall."
+		return "Rival nations are raising armies. Build a Guild Hall."
 	if armies and armies.guild.exists() and not armies.guild.hall(player).is_empty() and armies.armies(player).all(func(a): return a.chief.is_empty()):
-		return "Click the Guild Hall and pick a commander. That makes your first army."
+		return "Click the Guild Hall and appoint a commander to raise your first army."
 	if armies and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("train", false)):
-		return "Gangs need somewhere to train. Set down a Clubbing Ground."
+		return "Build a Training Ground to train gangs."
 	if armies and not armies._house(player, "train").is_empty() and not armies.armies(player).is_empty() and armies.armies(player).all(func(a): return a.cards.is_empty()):
-		return "Take a unit card from the book and drop it on a slot of your army."
+		return "Drag a unit card from the book onto a slot of your army."
 	if armies and towns.clock > float(armies.rules.attack_after) and armies.armies(player).any(func(a): return armies.is_home(player, a) and armies.fit(a).size() >= 3 and armies.strength(a) > 0.9):
-		return "Pick up an army by its flag and drop it on a crystal, a camp or another town."
+		return "Your army is ready. Pick it up by its flag and drop it on a crystal, a camp or an enemy town."
 	if armies and armies.spies.exists() and towns.clock > float(armies.spies.rules.after) and not armies._house(player, "train").is_empty() and armies.spies.spy(player).is_empty():
-		return "The slot under your armies is for a spy. Drop its card there."
+		return "You can train a spy. Drop the spy card on the slot under your armies."
 	if towns.people(player) >= towns.beds(player):
-		return "Every bed is taken. More huts bring more goblins."
+		return "Your town is full. Build more huts to grow."
 	return ""
 
 
@@ -1542,19 +1542,19 @@ func _war_text(war: Dictionary) -> String:
 	var them: int = war.sides[1 if mine else 0].player + 1
 	match war.type:
 		"town": return "You storm the town of nation %d" % them if mine else "Nation %d storms your town!" % them
-		"ambush": return "You rob the sledges of nation %d" % them if mine else "Nation %d robs your sledges!" % them
+		"ambush": return "You raid the sledges of nation %d" % them if mine else "Nation %d raids your sledges!" % them
 		"bogarite": return "You fight nation %d for a crystal" % them
 	return "You fight nation %d" % them
 
 
 func _place_text() -> String:
 	if _target.plot.is_empty():
-		return "Set it down. The marked places fit your town" if view.towns.guide.places else "Set it down"
+		return "Place building. Marked plots suit your town" if view.towns.guide.places else "Place building"
 	match _target.plot.role:
-		"home": return "A good place to live"
-		"work": return "A good place to work"
-		"store": return "Close to many things to carry"
-	return "Beside the road out of town"
+		"home": return "Good plot for a home"
+		"work": return "Good plot for a workshop"
+		"store": return "Good plot for storage, close to resources"
+	return "Good plot beside the road"
 
 
 ## What the hand is over, or what would happen if it opened.
@@ -1580,18 +1580,18 @@ func _draw_tag() -> void:
 		return
 	elif _over.get("book", {}).has("chief"):
 		var chief: Dictionary = armies.army(player, _over.book.army).get("chief", {})
-		text = "Pick a commander" if chief.is_empty() else "%s leads them. Click for the Guild Hall" % chief.name
+		text = "Appoint a commander" if chief.is_empty() else "Commander: %s. Click to open the Guild Hall" % chief.name
 	elif _over.get("book", {}).has("raise"):
-		text = "A goblin of yours becomes its commander and takes no slot. Click, or drop one here" if armies.guild.hall(player) else "Set down a Guild Hall first. Commanders are picked there"
+		text = "Appoint a commander to raise a new army. Click, or drop a goblin here" if armies.guild.hall(player) else "Requires a Guild Hall"
 	elif _over.has("war"):
-		text = "Go and watch. Your chief is in charge"
+		text = "Watch this battle. Your chief is in command"
 	elif _over.has("switch"):
-		text = "Take your nation back" if towns.towns[player].auto else "Let your goblins gather, build and fight for themselves"
+		text = "Take control of your nation" if towns.towns[player].auto else "Let your nation gather, build and fight on its own"
 	elif _over.has("chart"):
-		text = "The sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "The boat is waiting"
+		text = "Sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "Your boat is ready to sail"
 	elif _over.has("spy"):
 		var s := armies.spies.spy(_over.spy)
-		text = "Your spy. %s%s" % [WGWarBook.spy_state(s), ". Noticed, given away by " + WGSpies.MARKS.get(s.how, "") if not s.seen.is_empty() else ""] if _over.spy == player else "The spy of nation %d, given away by %s" % [_over.spy + 1, WGSpies.MARKS.get(s.get("how", ""), "luck")]
+		text = "Your spy. %s%s" % [WGWarBook.spy_state(s), ". Discovered, betrayed by " + WGSpies.MARKS.get(s.how, "") if not s.seen.is_empty() else ""] if _over.spy == player else "Spy of nation %d, betrayed by %s" % [_over.spy + 1, WGSpies.MARKS.get(s.get("how", ""), "luck")]
 	elif _over.has("army"):
 		var a := armies.army(_over.player, _over.army)
 		text = ("%s%s. %s" % [_army_name(a.id), " under " + a.chief.name if not a.chief.is_empty() else "", WGWarBook.state(armies, player, a)] if _over.player == player else "Army of nation %d" % (_over.player + 1)) + ", %d gangs" % armies.fit(a).size()
@@ -1639,7 +1639,7 @@ func describe(who: int, id: int) -> String:
 	var v := towns.villager(who, id)
 	if v.is_empty():
 		return ""
-	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth"}.get(v.job.get("do", ""), "Has nothing to do")
+	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth"}.get(v.job.get("do", ""), "Idle")
 	if v.job.get("do", "") == "gather":
 		text += " " + str(towns.node(v.job.node).get("id", ""))
 	var parts: PackedStringArray = []
@@ -1689,7 +1689,7 @@ func describe_building(who: int, id: int) -> String:
 				parts.append("%d %s" % [b.store[good], good])
 		text += ", empty" if parts.is_empty() else ", holds " + ", ".join(parts)
 		var hands := towns.workers(who, id)
-		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". Nobody hauls"
+		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". No haulers"
 		if who == player:
 			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id))
 	elif k.get("muster", false) and who == player:

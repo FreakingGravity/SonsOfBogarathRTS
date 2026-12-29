@@ -37,18 +37,18 @@ func setup(view: WGView3D, hud: WGDragonHud, nations: WGCreatureTools) -> void:
 	add_theme_constant_override("h_separation", 6)
 	_lives = CheckBox.new()
 	_lives.text = "Giants roam"
-	_lives.tooltip_text = "Giants come and go, and the dragon does as it likes"
+	_lives.tooltip_text = "Giants visit the map and the dragon acts on its own"
 	_lives.button_pressed = true
 	add_child(_lives)
 	_which = OptionButton.new()
 	_which.tooltip_text = "The giant to call"
 	add_child(_which)
-	_call = _button("Call it", "Brings this giant to the map now and goes along with it", _on_call)
+	_call = _button("Call", "Brings this giant to the map now and goes along with it", _on_call)
 	_follow = _button("Follow", "Goes along with the nearest giant. Drag the map to let go.", _on_follow)
 	_follow.toggle_mode = true
 	_talk = _button("Talk to the dragon", "For the nation picked in the row above", _on_talk)
 	_lair = _button("Lair", "Go to where the dragon lives", func(): look_at.emit(-1, dragon.lair, 420.0, INF))
-	_stir = _button("Wake it up", "The dragon thinks of something to do right away, and you go along", _on_stir)
+	_stir = _button("Wake the dragon", "The dragon thinks of something to do right away, and you go along", _on_stir)
 	_state = Label.new()
 	_state.size_flags_vertical = SIZE_SHRINK_CENTER
 	_state.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -86,7 +86,7 @@ func open(roaming: WGGiants, with: WGDragon) -> void:
 	var none := not dragon.exists() or dragon.nations.is_empty()
 	for b: Button in [_talk, _lair, _stir]:
 		b.disabled = none
-	_say("Nothing large in sight yet")
+	_say("No giants on the map")
 
 
 func _say(text: String) -> void:
@@ -112,7 +112,7 @@ func _on_call() -> void:
 	var id: Variant = _which.get_selected_metadata()
 	var v := giants.call_one(id if id != null else "")
 	if v.is_empty():
-		_say("It finds no way onto this map")
+		_say("No path onto this map for this giant")
 	else:
 		_go_along(v.giant)
 
@@ -134,7 +134,7 @@ func _on_follow() -> void:
 		best = "dragon"
 	if best == "":
 		_follow.set_pressed_no_signal(false)
-		_say("Nobody to follow. Call a giant first.")
+		_say("No giant to follow. Call one first.")
 	else:
 		_go_along(best)
 

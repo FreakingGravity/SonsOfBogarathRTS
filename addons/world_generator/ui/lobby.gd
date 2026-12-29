@@ -31,8 +31,8 @@ const STAGE := Rect2(500, 196, 440, 330)
 const GUY := Vector2(865, 240)
 const TABLE := 590.0
 const SPAWN_COLORS := {"land": Color("#9cc04f"), "sea": Color("#5fb8d8"), "deep": Color("#b98ae8")}
-const SPAWN_WORDS := {"land": "Starts on the land, under the open sky.", "sea": "Starts on the seabed, deep under water.",
-	"deep": "Starts in the Deep Dark, the caves under the island."}
+const SPAWN_WORDS := {"land": "Starts on land.", "sea": "Starts on the seabed.",
+	"deep": "Starts in the Deep Dark, the caves beneath the island."}
 const STEPS: PackedStringArray = ["1  Body", "2  Cards", "3  Name", "4  Reveal"]
 const DEALT := 0.45
 ## The name goes on a tag that hangs on the pot.
@@ -233,7 +233,7 @@ func press(what: String, id := "") -> void:
 			drop_seat()
 		"share":
 			seats[0].shows = not seats[0].shows
-			_say("Everybody can look at your creature." if seats[0].shows else "Yours stays under a cloth. The others only see that there is something.")
+			_say("Your creature is visible to all players." if seats[0].shows else "Your creature is hidden from the other players.")
 		"crate":
 			_use_crate()
 		"card":
@@ -251,7 +251,7 @@ func press(what: String, id := "") -> void:
 					keeps.append(id)
 					_came.append(_step_time - 10.0)
 				else:
-					_say("Something else sits in the room it makes.")
+					_say("Take back the card that uses the extra room first.")
 		"back":
 			if step == Step.NAME:
 				_go(Step.CARDS)
@@ -283,7 +283,7 @@ func play(id: String) -> bool:
 func _use_crate() -> void:
 	var n := creatures.nations[0]
 	if step == Step.BODY:
-		_say("First a body. Then the cards.")
+		_say("Choose a body before you draw cards.")
 	elif step == Step.CARDS and _dealt < 0.0:
 		_dealt = _step_time
 		_came = range(n.hand.size()).map(func(i): return _step_time + i * BETWEEN)
@@ -293,11 +293,11 @@ func _use_crate() -> void:
 			_came = range(n.hand.size()).map(func(i): return _step_time + (i - held) * BETWEEN if i >= held else _step_time - 10.0)
 			keeps.clear()
 			_from = clampi(held - 2, 0, maxi(n.hand.size() - CELLS, 0))
-			_say("That was the redraw. Everybody gets one.")
+			_say("You have already used your redraw.")
 		else:
-			_say("You keep all of them, so there is nothing to draw.")
+			_say("You are keeping every card. Unmark the ones you want to redraw.")
 	elif step == Step.CARDS:
-		_say("The crate is shut. One redraw for everybody, also for you.")
+		_say("You have no redraws left.")
 
 
 ## The bell ends a step.
@@ -321,12 +321,12 @@ func _ring() -> void:
 				_choose(last, ["land", "sea", "deep"] if met else [home])
 				_stands[last].show_creature(creatures.creature(last))
 			_go(Step.CARDS)
-			_say("Take your cards out of the crate.")
+			_say("Click the crate to draw your cards.")
 		Step.CARDS:
 			if _dealt < 0.0:
-				_say("Your cards are still in the crate.")
+				_say("Draw your cards from the crate first.")
 			elif not creatures.is_full(0):
-				_say("There is room for %d more. Drop a card into the pot." % creatures.plays_left(0))
+				_say("You can play %d more. Drop a card into the cauldron." % creatures.plays_left(0))
 			else:
 				_name.placeholder_text = creatures.creature(0).kind
 				_go(Step.NAME)
@@ -726,7 +726,7 @@ func _draw_stage() -> void:
 
 ## Everybody at the table, two by two down the left side.
 func _draw_seats() -> void:
-	_line(Vector2(20, 206), "At the table", 21, WGStone.MUTED)
+	_line(Vector2(20, 206), "Players", 21, WGStone.MUTED)
 	for i in seats.size():
 		var box := Rect2(16 + (i % 2) * 146, 216 + (i / 2) * 104, 140, 98)
 		draw_set_transform(Vector2.ZERO)
@@ -759,7 +759,7 @@ func _draw_seats() -> void:
 	if seats.size() < MOST_SEATS:
 		_plate(Rect2(16, y, 140, 34), "Add an AI", "add")
 	if seats.size() > 2:
-		_plate(Rect2(162, y, 140, 34), "Send one off", "drop")
+		_plate(Rect2(162, y, 140, 34), "Remove an AI", "drop")
 
 
 func _plate(box: Rect2, text: String, what: String, id := "") -> void:
@@ -836,7 +836,7 @@ func _draw_panel() -> void:
 		_draw_face(_face(card))
 		draw_set_transform(Vector2.ZERO)
 		var why := creatures.refusal(0, card) if creatures.nations[0].hand.has(card) else ""
-		_lines(at + Vector2(0, 396), why if why != "" else ("Takes no room." if creatures.is_free(card) else "Changes the %s." % WGCreatures.SLOT_NAMES[creatures.cards[card].slot].to_lower()), 19, wide, WGStone.BAD if why != "" else WGStone.MUTED)
+		_lines(at + Vector2(0, 396), why if why != "" else ("Uses no place." if creatures.is_free(card) else "Changes the %s." % WGCreatures.SLOT_NAMES[creatures.cards[card].slot].to_lower()), 19, wide, WGStone.BAD if why != "" else WGStone.MUTED)
 		return
 	var id: String = _over.id if step == Step.BODY and _over.get("what", "") == "body" else picked
 	var body: Dictionary = creatures.bodies[id]
@@ -916,7 +916,7 @@ func _draw_bar() -> void:
 	for k in CELLS:
 		WGStone.hole(self, _r(Rect2(CELL.position + Vector2(k * 236.0, 0), CELL.size)))
 	if items.is_empty():
-		_line(Vector2(0, 98), "Your cards are in the crate" if step == Step.CARDS else "", 26, WGStone.MUTED, 1600, HORIZONTAL_ALIGNMENT_CENTER)
+		_line(Vector2(0, 98), "Click the crate to draw your cards" if step == Step.CARDS else "", 26, WGStone.MUTED, 1600, HORIZONTAL_ALIGNMENT_CENTER)
 	for i in items.size():
 		var k := i - _from + _slide
 		if k < -0.35 or k > CELLS - 0.65 or (items[i] == _held and _moved):
@@ -1105,7 +1105,7 @@ func _draw_reveal() -> void:
 		if can_see(i):
 			_draw_spawn(home, box.position + Vector2(box.size.x - 40, 47))
 		_line(box.position + Vector2(12, box.size.y - 50), who, 18, colors[i % colors.size()].lightened(0.4))
-		var title: String = creatures.creature(i).name if can_see(i) else "Under a cloth"
+		var title: String = creatures.creature(i).name if can_see(i) else "Hidden"
 		var letters := 22.0
 		# One line, or two small ones.
 		while (letters > 17.0 and WGStone.width(title, roundi(letters * _s())) > (box.size.x - 24.0) * _s()) \

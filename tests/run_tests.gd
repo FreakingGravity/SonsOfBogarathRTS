@@ -2359,9 +2359,9 @@ func town_screen() -> void:
 	await process_frame
 	ok(hud._over.has("stock"), "the hand can point at the stock")
 	var lines := hud.flow_lines(t.flow(0))
-	ok(lines[0].name == "Brought home" and lines[1].name == "Eaten" and lines[-1].name == "Every minute" and lines[1].food < 0.0, "it shows what comes in and what is eaten")
+	ok(lines[0].name == "Brought home" and lines[1].name == "Eaten" and lines[-1].name == "Net per minute" and lines[1].food < 0.0, "it shows what comes in and what is eaten")
 	ok(WGTownHud.rate(24.4) == "+24" and WGTownHud.rate(-12.0) == "-12" and WGTownHud.rate(-0.3) == "0", "rates are whole numbers with a sign")
-	ok("lasts" in hud.food_left(t.flow(0)), "it tells how long the food lasts")
+	ok("Food for" in hud.food_left(t.flow(0)), "it tells how long the food lasts")
 	# Another world and back again.
 	ui._town_tools._pause.button_pressed = false
 	ui._keep_edits()
@@ -3959,7 +3959,7 @@ func guild_screen() -> void:
 	var all_text := func() -> String:
 		return "\n".join(panel._slab.find_children("*", "Label", true, false).map(func(l): return l.text))
 	await click.call(hud._stock.get_center())
-	ok(panel.visible and "Set down a Guild Hall" in all_text.call(), "a click on the stock shows everybody, also without a hall")
+	ok(panel.visible and "Build a Guild Hall" in all_text.call(), "a click on the stock shows everybody, also without a hall")
 	ok(panel._lists.folk.find_children("*", "Button", true, false).size() == t.people(0), "one line for each goblin")
 	var clock := t.clock
 	ui._town_tools._pause.button_pressed = false
@@ -4745,7 +4745,7 @@ func _nation_screen(t: WGTables, path: String) -> void:
 		e.pressed = true
 		root.push_input(e)
 	game._show_new_game({"world_seed": 77})
-	press.call("Flag, color and words")
+	press.call("Flag, color and speech")
 	ok(game._kind == "nation", "New Game leads to the nation")
 	for shape in [Vector2(800, 450), Vector2(1280, 800), Vector2(3440, 1440)]:
 		game._sheet.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -4959,7 +4959,7 @@ func makes() -> void:
 	k.offer("weeping_cap")
 	k.offer("low_moon")
 	ok(me.makes.offers.size() == 1 and me.makes.offers[0].parts.size() == 3, "a flood brings three pieces, and a second one no more while they lie there")
-	ok(k.fit(0, "stilt_feet").contains("no place"), "a den has no feet")
+	ok(k.fit(0, "stilt_feet").contains("no foot slot"), "a den has no feet")
 	k.take_base(0, "bone_hut")
 	ok(k.fit(0, "stilt_feet") == "" and k.does(0, "floats"), "a bone hut goes up on stilts")
 	ok(me.makes.offers.is_empty() and k.fit(0, "fish_hook") != "", "and the other two are gone")

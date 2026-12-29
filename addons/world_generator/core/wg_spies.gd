@@ -20,7 +20,7 @@ extends RefCounted
 signal told(player: int, what: String, them: int, item: String, at: Vector2)
 
 ## What can give a spy away.
-const MARKS := {"eyes": "true sight", "nose": "the smell", "web": "the web", "steps": "the steps", "snow": "the tracks in the snow", "beasts": "the beasts", "spy": "another spy"}
+const MARKS := {"eyes": "true sight", "nose": "its scent", "web": "the webs", "steps": "its footsteps", "snow": "tracks in the snow", "beasts": "the beasts", "spy": "another spy"}
 const THINK := 4.0
 
 var rules := {}
@@ -95,16 +95,16 @@ func watches(player: int, them: int) -> bool:
 ## Why a nation can't train a spy, or "".
 func train_refusal(player: int) -> String:
 	if not exists():
-		return "Nobody knows how."
+		return "Unavailable."
 	if armies._house(player, "train").is_empty():
-		return "That takes a Clubbing Ground."
+		return "Requires a Training Ground."
 	if not spy(player).is_empty():
-		return "One spy is enough. Two would talk."
+		return "You can have only one spy."
 	var short := armies.lacks(player, rules.cost)
 	if short != "":
 		return short
 	if towns.towns[player].folk.size() <= int(armies.rules.keep_folk) or armies._volunteer(player).is_empty():
-		return "Too few goblins to spare one."
+		return "Not enough goblins in your town."
 	return ""
 
 
@@ -127,7 +127,7 @@ func train(player: int) -> String:
 func dismiss(player: int) -> String:
 	var s := spy(player)
 	if s.is_empty():
-		return "Nobody there."
+		return "No spy there."
 	if s.phase != "home":
 		return "The spy is not at home."
 	var t := towns.towns[player]
@@ -140,22 +140,22 @@ func dismiss(player: int) -> String:
 func order_refusal(player: int, target: Dictionary) -> String:
 	var s := spy(player)
 	if s.is_empty():
-		return "Nobody there."
+		return "No spy there."
 	if s.done < 1.0:
 		return "Still in training."
 	if target.get("home", false):
 		return ""
 	if carries(s):
-		return "Hands full. It has to come home first."
+		return "The spy must bring its loot home first."
 	var t := towns.towns[player]
 	if target.has("steal"):
 		if target.steal == player:
-			return "That would only be moving it."
+			return "The spy is already home."
 		if towns.towns[target.steal].home != t.home:
-			return "They live where this spy can't breathe."
+			return "This spy can't reach that nation."
 	elif not towns._stands(t.home, target.cell):
-		return "Nobody can stand there."
-	return "There is no way to it." if towns.march(player, s.at, _goal(t, _job(target, t.home))).is_empty() else ""
+		return "The spy can't stand there."
+	return "No path to that place." if towns.march(player, s.at, _goal(t, _job(target, t.home))).is_empty() else ""
 
 
 ## Sends the spy somewhere. target is { home: true }, { steal: player } to take one thing from their town, or

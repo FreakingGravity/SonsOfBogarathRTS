@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+- **All in-game text is rewritten** in a plainer, more serious voice: menus, tips, news, the handbook, cards, relics,
+  what goblins and the dragon say, and the names on the war map. Some names changed. Ideas are Research, Finds and
+  rare items are Relics, Makes is Crafting, the Clubbing Ground is the Training Ground and the Thinking Rock is the
+  Elder Stone. Nothing changed in the rules, and saved campaigns still load.
 - **Creatures use their natural abilities**, in every nation. Winged people fly on long trips, 60% faster and straight over
   water and cliffs, and walk on short ones. Webbed feet and fins swim, the Many-Legged climbs cliffs, the Digger and the
-  Miner's Big Hands tunnel through rock, and the Serpent crosses land. The Four-Legged carries more, the Two-Legged gathers
+  Miner's Claws tunnel through rock, and the Serpent crosses land. The Four-Legged carries more, the Two-Legged gathers
   and builds faster, and the Swimmer is quicker on long trips.
 - **Traits count.** Speed, strength, toughness, stealth and healing change how people walk, carry, fight, hide and
   recover. All numbers are in "nature" under "town" in `70_towns.json`, and in "skills" of the bodies.
@@ -17,14 +21,14 @@
   at the back of the handbook. The collection is kept between games.
 - The pictures of the Digger and the Gloomwing show them from the front.
 - **Homes, tools and weapons work like the creatures.** Every nation has a base for each, and changes it with pieces, on
-  the new Makes page of the book. The Stone Age has nine bases: Bone Hut, Hide Tent and Mud Den, Hand Axe, Digging Stick
+  the new Crafting page of the book. The Stone Age has nine bases: Bone Hut, Hide Tent and Mud Den, Hand Axe, Digging Stick
   and Hammer Stone, Heavy Club, Long Spear and Throwing Stick. Later ages can add their own to the pool in the tables.
   Huts, villagers and gangs show what their nation chose.
 - **The world teaches the pieces.** When a world card lands, every nation may take one of the three pieces that answer
   it. There are twelve: Stilts, Reed Raft and Fish Hook for floods, Fur Walls, Fur Mittens and Ice Tooth for snow, Smoke
   Pots, Cap Knife and Spore Bag for blight, Deep Well, Water Skin and Dust Cloth for drought.
 - **The two players change the world.** Every four minutes, you and nation 2 each get one world card and choose where it
-  lands, and that can be a town. The other nations get none. Two new rare items each give one more card to choose from.
+  lands, and that can be a town. The other nations get none. Two new relics each give one more card to choose from.
 - **The land matters to towns.** Floods leave ruins, which can be put up again for half the price once the ground is dry.
   Snow, blight and drought slow down the work until a piece makes them harmless. Hearths always stay dry and nobody dies.
 - Armies with rafts cross rivers and lakes. Nobody fights on the water.

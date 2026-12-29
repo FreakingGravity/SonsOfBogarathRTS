@@ -77,10 +77,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	cost nothing. The row on top is for testing: which nation you play, speed and
 	pause. Time only passes for towns while **Town** is on.
 13. **Armies** are cards in the book at the right side of the town view. A nation starts without any. Every
-	commander you pick makes one, up to three. Drag a unit card onto an army to train it. That takes a Clubbing Ground,
+	commander you pick makes one, up to three. Drag a unit card onto an army to train it. That takes a Training Ground,
 	goods and one goblin. An army has three slots, all of them for gangs, and large units take two. Drag the head of an army onto the map to send it: onto a hearth to storm the town, onto a Storage
 	Camp to ambush its sledges, onto a crystal to hold it, onto another army to fight it, or onto your own hearth to
-	come home. The second page of the book holds ideas. They take a **Thinking Rock** and give more slots, a
+	come home. The second page of the book holds research. It takes an **Elder Stone** and gives more slots, a
 	fourth army, and better ways to give orders.
 	**Commanders** come from your own goblins. Set down a **Guild Hall** and click it, or click any goblin, to see
 	everybody by name and skill, to rename them, and to pick commanders. You can also drop a goblin on the line for a new army in
@@ -88,7 +88,7 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	Before you put one off duty or retire them, you see how likely it is that they found a rival nation with the loyal
 	gangs, that part of the army leaves, or that nothing happens.
 	Under the armies is the slot of your **spy**. Drop its card there, then drag the spy onto somebody's town to
-	steal one rare item, or a sack of goods if they have nothing rare. Drop it anywhere else to watch from there, and
+	steal one relic, or a sack of goods if they have nothing rare. Drop it anywhere else to watch from there, and
 	point at the slot to read what it sees. Nobody else can see it, but true sight, noses, webs, creaking floors,
 	tracks in the snow, beasts and other spies can give it away. The eye over it is open while somebody has noticed
 	it. Then it can't take anything, and an army can catch it. Drop an army on a spy you have noticed.
@@ -105,8 +105,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	on wild crystals for twelve minutes. The candle on the chart burns for 35 minutes. Then the world ends, and
 	whoever is clearly ahead wins, or nobody. Drag the boat to the next island. It lies in the next age and
 	remembers how the last ones ended.
-16. **Rare items** come to gangs that do insanely well in battle and to anybody with insane luck. They are on the
-	Finds page of the book. Drop one on a gang that is at home. Gangs with an item sail along to the next island. If
+16. **Relics** are earned through great feats in battle and rare strokes of luck. They are on the
+	Relics page of the book. Drop one on a gang that is at home. Gangs with an item sail along to the next island. If
 	such a gang is wiped out, the winner has the item.
 
 Edits, cards, creatures and towns come back when you generate the same seed again, also with other sliders or detail, until Godot
@@ -302,7 +302,7 @@ a second, `hit` (how often a blow lands), `every` (seconds between blows), `stea
 ways to behave. `battle_cards` are the deck of effects. `place` or `types` limit a card to some places or battles.
 `battle` holds the four types, the three ways to give orders and the `speed` on the screen, `spy` the price of a spy, how long it takes to
 steal and from how far it is noticed, `army` the number of armies and slots and what
-winning brings, `ideas` what a Thinking Rock can find out, and `battle_plans` the armies that other nations like.
+winning brings, `ideas` what an Elder Stone can find out, and `battle_plans` the armies that other nations like.
 Pictures are `cards/<id>.png`, 232 by 144 pixels.
 
 ## Change commanders
@@ -316,7 +316,7 @@ worth, and `rebels` how small the nation of a defector starts and stays.
 ## Change campaigns
 
 `tables/90_campaign.json` has the number of islands, what it takes to win one, the seconds until the world ends
-(`doom_seconds`) and how good or lucky one has to be for a rare item (`feats`). `ages` and `items` give boons, as
+(`doom_seconds`) and how good or lucky one has to be for a relic (`feats`). `ages` and `items` give boons, as
 factors: `battle` and items for a `gang` change the numbers of a unit, `town` and items for a `town` change `gather`,
 `grow`, `build`, `march`, `heal`, `train`, `study` and `slots`. `endings` say how an island can end, and what that
 does to all later ones: `shift` changes the settings of the world, and `cards` are world cards that lie there for good.

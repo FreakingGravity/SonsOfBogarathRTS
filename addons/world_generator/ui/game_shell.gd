@@ -159,7 +159,7 @@ func start_game(changes: Dictionary) -> void:
 			tool.brought = changes[key]
 		else:
 			tool._fields[key].value = changes[key]
-	_wait("Raising an island from the sea")
+	_wait("Generating the island")
 	tool.generate(true)
 
 
@@ -167,7 +167,7 @@ func continue_game() -> void:
 	_fresh_tool()
 	campaign = true
 	_new_save = false
-	_wait("Finding the way back")
+	_wait("Loading the campaign")
 	tool.open_from(save_file)
 
 
@@ -176,7 +176,7 @@ func open_dev() -> void:
 	_fresh_tool()
 	tool.settles = false
 	campaign = false
-	_wait("Raising an island from the sea")
+	_wait("Generating the island")
 	tool.generate()
 
 
@@ -195,7 +195,7 @@ func _on_shown(made: bool) -> void:
 	if not made or tool.world.starts.is_empty():
 		var why: String = tool._status.text
 		to_menu()
-		_say_sheet("That did not work", why)
+		_say_sheet("Something went wrong", why)
 		return
 	if campaign:
 		tool._show_town.button_pressed = true
@@ -504,10 +504,10 @@ func _show_new_game(chosen := {}) -> void:
 	flag.custom_minimum_size = Vector2(48, 32)
 	flag.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(flag)
-	_plate(row, "Flag, color and words", func(): _show_nation(_show_new_game.bind(chosen))).custom_minimum_size.y = 34
-	_words(box, "You lead nation 1. Next, everybody builds a creature, and its body decides where that nation starts. A campaign goes over five islands, and whoever wins three first has won.")
+	_plate(row, "Flag, color and speech", func(): _show_nation(_show_new_game.bind(chosen))).custom_minimum_size.y = 34
+	_words(box, "You lead nation 1. Next, every nation creates its creature, and the creature's body decides where that nation starts. A campaign spans five islands. The first nation to win three wins the campaign.")
 	if FileAccess.file_exists(save_file):
-		_words(box, "Continue will lead to the new campaign from its first save on. The old one is kept as campaign_before.bgw.", WGStone.AMBER)
+		_words(box, "Once the new campaign is saved, Continue will load it. Your old campaign is kept as campaign_before.bgw.", WGStone.AMBER)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 12)
 	box.add_child(foot)
@@ -516,8 +516,8 @@ func _show_new_game(chosen := {}) -> void:
 
 
 func _show_leave_lobby() -> void:
-	var box := _open_sheet("leave", "Leave the table?", _back_to_lobby)
-	_words(box, "The creatures you all began are forgotten.", WGStone.TEXT)
+	var box := _open_sheet("leave", "Leave the lobby?", _back_to_lobby)
+	_words(box, "All creatures made here will be lost.", WGStone.TEXT)
 	_plate(box, "Stay", _back_to_lobby).grab_focus(true)
 	_plate(box, "Handbook (H)", _show_handbook.bind(_back_to_lobby))
 	_plate(box, "Main menu", to_menu)
@@ -573,11 +573,11 @@ func _show_pause() -> void:
 	_plate(box, "Main menu", _leave)
 	_plate(box, "Quit", quit_game)
 	if not campaign:
-		_words(box, "This world is lost when you leave, unless you press Save world in the dev tools.")
+		_words(box, "Unsaved worlds are lost when you leave. Use Save world in the dev tools to keep this one.")
 	elif not tool.can_save():
-		_words(box, "A battle or a card has to end before the game can save. If you leave now, you go on from the last save.")
+		_words(box, "You can't save during a battle or while a world card is being played. If you leave now, you will continue from your last save.")
 	else:
-		_words(box, "The campaign is saved when you leave, and every few minutes.")
+		_words(box, "The campaign saves automatically every few minutes and when you leave.")
 
 
 func _resume() -> void:
@@ -612,7 +612,7 @@ func _show_settings(back: Callable) -> void:
 	# The size changes when the slider is let go, or it would run away from the mouse.
 	var s := _slide(box, "Size of the interface", 0.7, 2.0, 0.05, settings.ui_size, func(v: float) -> String: return "%d%%" % roundi(v * 100.0), func(v: float): settings.ui_size = v)
 	s.drag_ended.connect(func(_changed: bool): _apply_settings())
-	_words(box, "Fewer art pixels look rougher and run faster. Without the pixelated look everything is drawn smoothly, which is the most work for the graphics card.")
+	_words(box, "Fewer art pixels look rougher and run faster. Turning off the pixelated look draws everything smoothly and needs the most from your graphics card.")
 	_plate(box, "Back", func(): _apply_settings(); done.call()).grab_focus(true)
 
 

@@ -4,7 +4,7 @@ extends RefCounted
 ## The card book at the side of the screen: the armies with their card slots, the units to choose from, and the
 ## ideas for the Thinking Rock. WGTownHud owns the hand. This only draws and says what lies where.
 
-const PAGES: PackedStringArray = ["Units", "Ideas", "Finds", "Makes"]
+const PAGES: PackedStringArray = ["Units", "Research", "Relics", "Crafting"]
 const NAMES: PackedStringArray = ["First army", "Second army", "Third army", "Fourth army", "Fifth army", "Sixth army"]
 const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a", "spy": "#5d5872"}
 const WIDE := 262.0
@@ -51,15 +51,15 @@ static func state(armies_of: WGArmies, who: int, a: Dictionary) -> String:
 	if a.busy >= 0:
 		return "In a battle"
 	if a.runs:
-		return "Running home"
+		return "Retreating"
 	if a.cards.is_empty():
 		return "No gangs"
 	if not a.path.is_empty():
-		return {"home": "On the way home", "stand": "On the march", "hold": "Off to a crystal", "storm": "Off to nation %d" % (a.job.get("player", 0) + 1),
-			"rob": "Off to rob nation %d" % (a.job.get("player", 0) + 1), "hunt": "Hunting nation %d" % (a.job.get("player", 0) + 1), "catch": "After a spy"}[a.job.do]
+		return {"home": "Returning home", "stand": "On the march", "hold": "Marching to a crystal", "storm": "Marching on nation %d" % (a.job.get("player", 0) + 1),
+			"rob": "Raiding nation %d" % (a.job.get("player", 0) + 1), "hunt": "Hunting nation %d" % (a.job.get("player", 0) + 1), "catch": "Hunting a spy"}[a.job.do]
 	if a.job.do == "home":
-		return "At home" if armies_of.strength(a) > 0.98 or armies_of.fit(a).is_empty() else "At home, resting"
-	return "Holds a crystal" if a.job.do == "hold" else "Stands guard"
+		return "At home" if armies_of.strength(a) > 0.98 or armies_of.fit(a).is_empty() else "At home, recovering"
+	return "Holds a crystal" if a.job.do == "hold" else "On guard"
 
 
 func has_spies() -> bool:
@@ -164,7 +164,7 @@ func _paint_raise(hud: WGTownHud, row: Rect2, k: float, over: Dictionary, held: 
 	WGStone.plate(hud, row, lit, not ready)
 	if held.has("goblin") and ready:
 		hud.draw_rect(row.grow(1.0), Color(WGStone.AMBER, 0.4 if lit else 0.16))
-	hud._line(row.position + Vector2(8.0, 20.0) * k, "New army: pick a commander" if ready else "New army: needs a Guild Hall", int(16 * k), WGStone.TEXT if ready else WGStone.OFF)
+	hud._line(row.position + Vector2(8.0, 20.0) * k, "New army: appoint a commander" if ready else "New army: requires a Guild Hall", int(16 * k), WGStone.TEXT if ready else WGStone.OFF)
 	hud._line(row.position + Vector2(0, 20.0 * k), "%d of %d" % [armies.armies(player).size(), armies.most_armies(player)], int(16 * k), WGStone.MUTED, row.size.x - 8.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
 	spots.append({"box": row, "what": {"raise": true}})
 
@@ -193,15 +193,15 @@ static func loyalty_bar(canvas: CanvasItem, box: Rect2, much: float) -> void:
 ## What a spy is up to.
 static func spy_state(s: Dictionary) -> String:
 	if s.is_empty():
-		return "Nobody in it"
+		return "Empty"
 	if s.done < 1.0:
 		return "In training"
 	var them: int = s.job.get("player", -1) + 1
 	match s.phase:
-		"go": return "Off to steal from nation %d" % them if s.job.do == "steal" else "On the way"
-		"take": return "Looks around in nation %d" % them
-		"watch": return "Watches nation %d" % them if them > 0 else "Watches"
-		"back": return "Carries something home" if WGSpies.carries(s) else "On the way home"
+		"go": return "Infiltrating nation %d" % them if s.job.do == "steal" else "On the way"
+		"take": return "Searching nation %d" % them
+		"watch": return "Watching nation %d" % them if them > 0 else "Watching"
+		"back": return "Bringing loot home" if WGSpies.carries(s) else "Returning home"
 	return "At home"
 
 
@@ -222,7 +222,7 @@ func _paint_spy(hud: WGTownHud, row: Rect2, k: float, over: Dictionary, held: Di
 			_star(hud, box.position + Vector2(box.size.x - 8, 7), 8.0)
 	hud._line(row.position + Vector2(58.0, 22.0) * k, "Spy", int(18 * k))
 	var seen: bool = not s.get("seen", {}).is_empty()
-	hud._line(row.position + Vector2(58.0, 42.0) * k, "Noticed by nation %d!" % (s.seen.keys()[0] + 1) if seen else spy_state(s), int(16 * k), WGStone.BAD if seen else WGStone.MUTED)
+	hud._line(row.position + Vector2(58.0, 42.0) * k, "Discovered by nation %d!" % (s.seen.keys()[0] + 1) if seen else spy_state(s), int(16 * k), WGStone.BAD if seen else WGStone.MUTED)
 	spots.append({"box": row, "what": {"spy": true}})
 
 
@@ -240,9 +240,9 @@ func report() -> PackedStringArray:
 			continue
 		out.append("%s: %s. %s" % [army_name(a), ", ".join(a.cards.map(func(c): return armies.kinds[c.kind].name)), state(armies, them, a).replace("nation %d" % (player + 1), "you")])
 	if t.war.study != "":
-		out.append("They think about %s" % armies.idea(t.war.study).name)
+		out.append("Researching: %s" % armies.idea(t.war.study).name)
 	var some: Array = campaign.items_of(them) if campaign else []
-	out.append("They have %s" % ", ".join(some.map(func(o): return campaign.items[o.id].name)) if some else "Nothing rare here, only sacks")
+	out.append("Relics: %s" % ", ".join(some.map(func(o): return campaign.items[o.id].name)) if some else "No relics, only goods to steal")
 	var other := armies.spies.spy(them)
 	if not other.is_empty():
 		out.append("Their spy is %s" % ("at home" if other.phase == "home" else "out"))
@@ -269,7 +269,7 @@ func _paint_finds(hud: WGTownHud, box: Rect2, k: float, over: Dictionary, held: 
 	var mine: Array = campaign.items_of(player) if campaign else []
 	if mine.is_empty():
 		for i in 3:
-			hud._line(box.position + Vector2(6.0, 24.0 + i * 20.0) * k, ["Nothing yet. Rare things come to gangs", "that do insanely well, and to anybody", "with insane luck."][i], int(17 * k), WGStone.MUTED, box.size.x - 8.0 * k)
+			hud._line(box.position + Vector2(6.0, 24.0 + i * 20.0) * k, ["No relics yet. They are earned by great", "feats in battle, and sometimes found", "by luck."][i], int(17 * k), WGStone.MUTED, box.size.x - 8.0 * k)
 		return
 	for i in mine.size():
 		var one: Dictionary = mine[i]
@@ -280,12 +280,12 @@ func _paint_finds(hud: WGTownHud, box: Rect2, k: float, over: Dictionary, held: 
 		if over.get("item", "") == one.id:
 			at.position.y -= 3.0 * k
 		trinket(hud, campaign.items[one.id], at)
-		var who: String = "Town" if campaign.items[one.id].for == "town" else "Nobody"
+		var who: String = "Town" if campaign.items[one.id].for == "town" else "Unassigned"
 		for a: Dictionary in armies.armies(player):
 			var c := armies._card(a, one.card)
 			if c:
 				who = armies.kinds[c.kind].name
-		hud._line(Vector2(at.position.x, at.end.y + 15.0 * k), who, int(15 * k), WGStone.TEXT if who != "Nobody" else WGStone.BAD, at.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		hud._line(Vector2(at.position.x, at.end.y + 15.0 * k), who, int(15 * k), WGStone.TEXT if who != "Unassigned" else WGStone.BAD, at.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 		spots.append({"box": Rect2(at.position, at.size + Vector2(0, 18.0 * k)), "what": {"item": one.id}})
 
 
@@ -338,7 +338,7 @@ func _paint_makes(hud: WGTownHud, at: Vector2, k: float, over: Dictionary, held:
 	# What the world taught them and has no place right now, in small.
 	var away: Array = mine.own.filter(func(id): return mine[makes.parts[id].for].parts.get(makes.parts[id].slot, "") != id)
 	if mine.offers.is_empty():
-		var words := ["Whenever the world changes, it brings", "pieces here. You may take one each time."]
+		var words := ["New pieces arrive when the world", "changes. Choose one each time."]
 		for i in 2 if away.is_empty() else 0:
 			hud._line(Vector2(at.x + 4.0 * k, y + (22.0 + i * 18.0) * k), words[i], int(17 * k), WGStone.MUTED, full)
 	else:
@@ -346,7 +346,7 @@ func _paint_makes(hud: WGTownHud, at: Vector2, k: float, over: Dictionary, held:
 		var o: Dictionary = mine.offers[-1]
 		var card: Dictionary = _cards_by(o.card)
 		var more: int = mine.offers.size() - 1
-		hud._line(Vector2(at.x + 2.0 * k, y + 15.0 * k), "%s: take one%s" % ["The world changed" if o.parts.size() > 3 else card.get("name", "The world"), ", then %d more" % more if more else ""], int(16 * k), WGStone.TEXT, full)
+		hud._line(Vector2(at.x + 2.0 * k, y + 15.0 * k), "%s: choose one%s" % ["The world changed" if o.parts.size() > 3 else card.get("name", "The world"), ", then %d more" % more if more else ""], int(16 * k), WGStone.TEXT, full)
 		for i in o.parts.size():
 			# Two cards in one round bring two rows.
 			var tall := 31.0 if o.parts.size() > 3 else 44.0
@@ -406,7 +406,7 @@ func make_face(id: String) -> Dictionary:
 	if b.has("slots"):
 		corner = "In use" if mine[b.for].base == id else "2 slots"
 	else:
-		corner = "In use" if mine[b.for].parts.get(b.slot, "") == id else "Put away" if id in mine.own else "Goes on the %s" % b.slot
+		corner = "In use" if mine[b.for].parts.get(b.slot, "") == id else "Stored" if id in mine.own else "Goes on the %s" % b.slot
 	return {"name": b.name, "text": b.text, "rule": b.rule, "color": b.color, "label": b.for.capitalize() + ("" if b.has("slots") else " piece"), "corner": corner}
 
 
@@ -477,7 +477,7 @@ func _paint_idea(hud: WGTownHud, i: Dictionary, box: Rect2, k: float, over: Dict
 		hud.draw_rect(Rect2(box.position, Vector2(box.size.x * war.ideas[i.id], box.size.y)), Color("#8a4fb4", 0.6))
 	hud._line(box.position + Vector2(6.0, 20.0) * k, i.name, int(18 * k), WGStone.GOOD if knows else (WGStone.TEXT if why == "" else WGStone.OFF))
 	if knows or thinks:
-		hud._line(box.position + Vector2(0, 20.0 * k), "Known" if knows else "Thinking...", int(16 * k), WGStone.GOOD if knows else WGStone.TEXT, box.size.x - 6.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
+		hud._line(box.position + Vector2(0, 20.0 * k), "Complete" if knows else "In progress", int(16 * k), WGStone.GOOD if knows else WGStone.TEXT, box.size.x - 6.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
 	else:
 		var x := box.end.x - 4.0 * k
 		for n in range(2, -1, -1):
@@ -498,7 +498,7 @@ func _paint_report(hud: WGTownHud, lines: PackedStringArray) -> void:
 	var high := WGStone.lines_high(text, 18, 300.0)
 	var box := Rect2(Vector2(_box.position.x - 354.0, clampf(hud._mouse.y - 60.0, 12.0, hud.size.y - high - 68.0)).floor(), Vector2(328.0, high + 52.0))
 	hud._sheet(box)
-	WGStone.heading(hud, box.position + Vector2(14, 28), "Nation %d, from behind a bush" % (armies.spies.spy(player).job.player + 1), 20)
+	WGStone.heading(hud, box.position + Vector2(14, 28), "Spy report: nation %d" % (armies.spies.spy(player).job.player + 1), 20)
 	WGStone.lines(hud, box.position + Vector2(14, 38), text, 18, 300.0)
 
 
@@ -522,12 +522,12 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 		if one:
 			kind = armies.kinds[one.kind]
 			c = face(kind)
-			c.label = "In training" if one.done < 1.0 else "%d of %d fit" % [maxi(roundi(one.left * kind.folk), 1), int(kind.folk)]
-			c.corner = "%d won, %d beaten" % [one.won, one.kills]
+			c.label = "In training" if one.done < 1.0 else "%d of %d ready" % [maxi(roundi(one.left * kind.folk), 1), int(kind.folk)]
+			c.corner = "%d won, %d defeated" % [one.won, one.kills]
 			if one.has("who"):
 				c.text = "Led by %s." % one.who.name
 			if one.get("item", "") != "" and campaign:
-				c.text = "They carry %s." % campaign.items[one.item].name
+				c.text = "Carries %s." % campaign.items[one.item].name
 				c.rule = campaign.items[one.item].rule
 	elif over.has("base") or over.has("piece") or (over.has("make") and not _makes().base(player, over.make).is_empty()):
 		var id: String = over.get("piece", over.get("base", _makes().of(player)[over.get("make", "home")].base))
@@ -539,10 +539,10 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 		return
 	elif over.has("item"):
 		var i: Dictionary = campaign.items[over.item]
-		c = {"name": i.name, "text": i.text, "rule": i.rule + " " + campaign._record(i.id).story, "color": i.color, "label": "Rare item", "corner": "For a gang" if i.for == "gang" else "For the town"}
+		c = {"name": i.name, "text": i.text, "rule": i.rule + " " + campaign._record(i.id).story, "color": i.color, "label": "Relic", "corner": "For a gang" if i.for == "gang" else "For the town"}
 	elif over.has("idea"):
 		var i := armies.idea(over.idea)
-		c = {"name": i.name, "text": i.text, "rule": i.rule, "color": "#8a5fb0", "label": "Idea", "corner": "Known" if armies.knows(player, i.id) else "%d seconds" % int(i.seconds)}
+		c = {"name": i.name, "text": i.text, "rule": i.rule, "color": "#8a5fb0", "label": "Research", "corner": "Complete" if armies.knows(player, i.id) else "%d seconds" % int(i.seconds)}
 	if c.is_empty() and kind.is_empty():
 		return
 	if c.is_empty():

@@ -296,8 +296,8 @@ func _draw_list(font: Font) -> void:
 	_pen.draw_rect(box, WGWarMapArt.INK, false, 0.0016 * DOTS)
 	_pen.draw_rect(box.grow(-0.0055 * DOTS), WGWarMapArt.INK, false, 0.0007 * DOTS)
 	var letters := int(0.0205 * DOTS)
-	WGWarMapArt.words(_pen, font, box.position + Vector2(box.size.x * 0.5, 0.034 * DOTS), "What is what", int(0.024 * DOTS), WGWarMapArt.RED, WGWarMapArt.PALE)
-	var rows := [["town", "A town and its flag"], ["army", "An army, half inked"], ["march", "Where it is going"], ["crystal", "Wild bogarite"], ["cave", "A hole. Things live in it"], ["whirl", "A wet hole"]]
+	WGWarMapArt.words(_pen, font, box.position + Vector2(box.size.x * 0.5, 0.034 * DOTS), "Legend", int(0.024 * DOTS), WGWarMapArt.RED, WGWarMapArt.PALE)
+	var rows := [["town", "Town"], ["army", "Army"], ["march", "Army route"], ["crystal", "Wild bogarite"], ["cave", "Cave entrance"], ["whirl", "Flooded cave"]]
 	var gray := Color("#8f978a")
 	for i in rows.size():
 		var at := box.position + Vector2(0.034, 0.066 + i * 0.0305) * DOTS

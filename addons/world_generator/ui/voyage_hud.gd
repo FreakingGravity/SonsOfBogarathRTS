@@ -18,7 +18,7 @@ const SEA := Color("#a9c4bb")
 ## Everything is laid out on a sheet of this size and scaled to the window.
 const SHEET := Vector2(1280, 760)
 const CHART := Rect2(66, 118, 1148, 262)
-const SAIL_LINES: PackedStringArray = ["Everybody rows. Nobody steers.", "Somebody forgot the soup. It is too late now.", "The boat is full. The boat is also leaking.", "Land! No. A whale. Land!"]
+const SAIL_LINES: PackedStringArray = ["The wind is with you. A new shore lies ahead.", "The old island sinks below the horizon.", "Your people row through the night.", "Land on the horizon!"]
 
 var campaign: WGCampaign
 var player := 0
@@ -217,14 +217,14 @@ func _draw_sheet() -> void:
 func _draw_heading() -> void:
 	var age: Dictionary = campaign.age()
 	var title := "Island %d of %d, %s" % [campaign.island, _count(), age.name]
-	var text := "The candle burns for another %d minutes. Then the world ends." % ceili(campaign.time_left() / 60.0)
+	var text := "The world ends in %d minutes." % ceili(campaign.time_left() / 60.0)
 	if mode in ["over", "final"]:
 		var e := campaign.ending(campaign.over.ending)
 		var who: int = campaign.over.winner
-		title = "%s %s this island" % [_name(who), "win" if who == player else "wins"] if who >= 0 else "Nobody wins this island"
+		title = "%s %s this island" % [_name(who), "win" if who == player else "wins"] if who >= 0 else "No nation wins this island"
 		if mode == "final":
 			var best: int = campaign.final.winner
-			title = "%s won the most islands. It is over" % _name(best) if best >= 0 else "Nobody won. Everybody is tired"
+			title = "Campaign over. %s won the most islands" % _name(best) if best >= 0 else "Campaign over. No nation prevailed"
 		text = "%s. %s" % [e.name, e.text]
 	elif mode == "sail":
 		title = "At sea"
@@ -254,7 +254,7 @@ func _draw_sea() -> void:
 		draw_circle(goal(), 37.0, PAPER)
 		draw_circle(goal(), 31.0, SEA.lightened(0.15))
 		_ink(goal() + Vector2(-31, 12), "?", 38, INK, 62.0, HORIZONTAL_ALIGNMENT_CENTER, true)
-		_ink(goal() + Vector2(-70, 56), "Another sea", 18, INK, 140.0, HORIZONTAL_ALIGNMENT_CENTER)
+		_ink(goal() + Vector2(-70, 56), "New campaign", 18, INK, 140.0, HORIZONTAL_ALIGNMENT_CENTER)
 	elif _can_sail():
 		draw_arc(goal(), 34.0 + sin(_time * 4.0) * 4.0, 0, TAU, 32, INK, 5.0)
 		draw_arc(goal(), 34.0 + sin(_time * 4.0) * 4.0, 0, TAU, 32, Color("#ffd23f"), 2.5)
@@ -389,7 +389,7 @@ func _draw_nations() -> void:
 		_draw_bar(Rect2(box.position.x + heads.City, middle - 7, 104, 14), p.city, Color("#dcae52"), "%d" % campaign.towns.people(i))
 		_draw_bar(Rect2(box.position.x + heads.Hill, middle - 7, 104, 14), p.crown, Color("#a45fe0"), "")
 	var r := campaign.rules
-	_lines(Vector2(box.position.x + 10, box.end.y - 55), "To win: carry home %d embers from the hearths of others, or be a city of %d for %d minutes with somebody else's ember in the fire, or sit on wild crystals for %d minutes. If the world ends first, whoever is clearly ahead wins." % [
+	_lines(Vector2(box.position.x + 10, box.end.y - 55), "To win: capture %d embers, or keep a city of %d goblins for %d minutes with a captured ember, or hold wild crystals for %d minutes. If the world ends first, the clear leader wins." % [
 		int(r.embers_to_win), int(r.city_folk), roundi(r.city_seconds / 60.0), roundi(r.hold_seconds / 60.0)], 16, box.size.x - 20.0, WGStone.MUTED)
 
 
@@ -412,10 +412,10 @@ func _draw_bar(box: Rect2, share: float, color: Color, text: String) -> void:
 func _draw_marks() -> void:
 	var box := Rect2(304, 398, 552, 302)
 	WGStone.hole(self, box)
-	_line(box.position + Vector2(12, 26), "This island remembers", 24, AMBER, -1, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_line(box.position + Vector2(12, 26), "Marks of past islands", 24, AMBER, -1, HORIZONTAL_ALIGNMENT_LEFT, true)
 	var y := box.position.y + 40.0
 	if campaign.marks().is_empty():
-		_line(Vector2(box.position.x + 12, y + 18), "Nothing. It is new here as well.", 19, WGStone.MUTED)
+		_line(Vector2(box.position.x + 12, y + 18), "None. This is the first island.", 19, WGStone.MUTED)
 	for e: Dictionary in campaign.marks():
 		draw_circle(Vector2(box.position.x + 22, y + 13), 8.0, INK)
 		draw_circle(Vector2(box.position.x + 22, y + 13), 5.5, Color(str(e.color)))
@@ -426,10 +426,10 @@ func _draw_marks() -> void:
 func _draw_items() -> void:
 	var box := Rect2(876, 398, 332, 302)
 	WGStone.hole(self, box)
-	_line(box.position + Vector2(10, 21), "Rare items", 19, WGStone.MUTED)
+	_line(box.position + Vector2(10, 21), "Relics", 19, WGStone.MUTED)
 	_items.clear()
 	if campaign.owned.is_empty():
-		_lines(box.position + Vector2(10, 32), "Nobody has found any. They come to gangs that do insanely well, and to anybody with insane luck. Whoever has one takes it along to the next island.", 18, box.size.x - 20.0)
+		_lines(box.position + Vector2(10, 32), "None found yet. Relics are earned through great feats in battle and rare strokes of luck. They stay with their owner on the next island.", 18, box.size.x - 20.0)
 	for i in campaign.owned.size():
 		var one := campaign.owned[i]
 		var at := Rect2(box.position + Vector2(11 + (i % 4) * 80, 34 + (i / 4) * 67), Vector2(71, 44))
@@ -442,16 +442,16 @@ func _draw_items() -> void:
 	for s in _items:
 		if s.box.has_point(_mouse) and not _held:
 			var item: Dictionary = campaign.items[s.item.id]
-			WGPaper.card(self, {"name": item.name, "text": item.text, "rule": item.rule + " " + s.item.story, "color": item.color, "label": _name(s.item.player) if s.item.player >= 0 else "Stolen, on the way", "corner": "For a gang" if item.for == "gang" else "For the town"},
+			WGPaper.card(self, {"name": item.name, "text": item.text, "rule": item.rule + " " + s.item.story, "color": item.color, "label": _name(s.item.player) if s.item.player >= 0 else "Stolen, in transit", "corner": "For a gang" if item.for == "gang" else "For the town"},
 				Rect2(clampf(s.box.position.x - 250.0, 60.0, 900.0), 350, 234, 342), func(b: Rect2): WGPaper.sign(self, item.id, Color(str(item.color)), b))
 			break
 
 
 func _draw_hint() -> void:
-	var text := "Click beside the chart to roll it up"
+	var text := "Click outside the chart to close it"
 	match mode:
-		"over": text = "Take the boat to the next island"
-		"final": text = "Take the boat to another sea to start again, or roll up the chart and look around"
+		"over": text = "Drag the boat to the next island"
+		"final": text = "Drag the boat to begin a new campaign, or close the chart to look around"
 		"sail": text = ""
 		"landed": text = "Click to go ashore"
 	if text == "":

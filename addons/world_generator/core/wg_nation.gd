@@ -33,12 +33,12 @@ const ALIKE := 0.24
 ## When somebody says something: which table, which list, and in words.
 const MOMENTS: Array[Array] = [
 	["town", "lift", "Picked up"], ["town", "gather", "Sent to gather"], ["town", "build", "Sent to build"], ["town", "haul", "Sent to haul"],
-	["town", "farm", "Sent to the mushrooms"], ["town", "rest", "Told to rest"], ["town", "no", "Asked for something impossible"],
+	["town", "farm", "Sent to the mushrooms"], ["town", "rest", "Told to rest"], ["town", "no", "Given an impossible order"],
 	["town", "born", "New in town"], ["town", "built", "A building is finished"], ["town", "empty", "Nothing left to gather"], ["town", "hungry", "Hungry"],
-	["battle", "go", "Battle: sent somewhere"], ["battle", "hit", "Battle: sent at somebody"], ["battle", "guard", "Battle: told to guard"],
-	["battle", "back", "Battle: told to fall back"], ["battle", "free", "Battle: left alone"], ["battle", "misheard", "Battle: misheard the order"],
-	["battle", "deaf", "Battle: does not listen"], ["battle", "flee", "Battle: runs away"], ["battle", "rally", "Battle: comes back"],
-	["battle", "pounce", "Battle: jumps out of a bush"], ["battle", "gasp", "Battle: out of breath"], ["battle", "stones", "Battle: out of stones"],
+	["battle", "go", "Battle: sent to a place"], ["battle", "hit", "Battle: sent to attack"], ["battle", "guard", "Battle: ordered to guard"],
+	["battle", "back", "Battle: ordered to fall back"], ["battle", "free", "Battle: released from orders"], ["battle", "misheard", "Battle: misheard an order"],
+	["battle", "deaf", "Battle: refuses an order"], ["battle", "flee", "Battle: flees"], ["battle", "rally", "Battle: rallies"],
+	["battle", "pounce", "Battle: springs an ambush"], ["battle", "gasp", "Battle: out of breath"], ["battle", "stones", "Battle: out of stones"],
 	["battle", "chief", "Battle: your chief is down"], ["battle", "win", "After a won battle"], ["battle", "lose", "After a lost battle"]]
 ## So that a line fits into a speech bubble, and a file by hand cannot be endless.
 const LONGEST := 70
@@ -128,7 +128,7 @@ func _is_second(x: int, y: int) -> bool:
 
 ## The pools to choose from: { id, name, text }. The first is the one goblins have by themselves.
 static func voices(tables: WGTables) -> Array[Dictionary]:
-	var out: Array[Dictionary] = [{"id": "", "name": "Grumblers", "text": "Everything is a chore, and they will do it anyway."}]
+	var out: Array[Dictionary] = [{"id": "", "name": "Goblins", "text": "Plain-spoken workers and fighters."}]
 	out.append_array(tables.voices)
 	return out
 

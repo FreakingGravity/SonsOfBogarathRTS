@@ -180,7 +180,7 @@ func _begin() -> void:
 	battle.stage = "muster"
 	if watched:
 		battle.ready(side)
-		tell("The chief sees to everything. Click the hammock if you want to take over.")
+		tell("Your chief is in command. Click the hammock to take over.")
 
 
 ## Whether nothing but air is between the eye and somebody standing here.
@@ -247,15 +247,15 @@ func close() -> void:
 func _on_happened(who: int, what: String, id: int) -> void:
 	if who != side:
 		if what == "pounce" or what == "chief":
-			tell("Sneaks! Out of the bushes!" if what == "pounce" else "Their chief is down!")
+			tell("Ambush! Enemy Sneaks!" if what == "pounce" else "The enemy chief is down!")
 		return
 	match what:
 		"misheard", "deaf", "flee", "rally", "pounce", "gasp", "stones":
 			say(id, what)
-		"wild": tell("The beasts have gone wild. They are nobody's now.")
+		"wild": tell("The beasts have run wild!")
 		"chief":
 			_said += 1
-			tell(_line_for("chief", "The hat is down!"))
+			tell(_line_for("chief", "Your chief is down!"))
 
 
 func _line_for(what: String, other := "") -> String:
@@ -358,7 +358,7 @@ func _grab(on: Dictionary) -> void:
 		var g := battle.groups[on.gang]
 		if g.side != side or g.kind in ["mob", "sledges"]:
 			if g.side == side:
-				tell("They are not soldiers. They look after themselves.")
+				tell("These units can't be given orders.")
 			return
 		_held = {"gang": g.id, "list": on.has("list")}
 	if _held:
@@ -377,7 +377,7 @@ func _use(prop: String) -> void:
 		"hammock":
 			# The chief sees to it. The battle goes on in front of the player.
 			battle.sides[side].auto = not battle.sides[side].auto
-			tell("The chief sees to everything. You can still step in." if battle.sides[side].auto else "Back to you.")
+			tell("Your chief has taken command. You can still give orders." if battle.sides[side].auto else "You have taken command.")
 		"glass": _paused = not _paused
 		"rag": _held = {"rag": true}; _pressed = true; view.aiming = true
 
@@ -687,7 +687,7 @@ func _paint_list() -> void:
 		_top.draw_rect(strip, Color(INK, 0.86))
 		_line(strip.position + Vector2(5, 11), battle.name_of(g), 14, TEXT, box.size.x - 8.0)
 		if gone:
-			_line(box.position + Vector2(0, high * 0.45), {"dead": "Lost", "ran": "Ran off", "across": "Across"}.get(g.out, ""), 19, AMBER, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+			_line(box.position + Vector2(0, high * 0.45), {"dead": "Lost", "ran": "Fled", "across": "Escaped"}.get(g.out, ""), 19, AMBER, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 		else:
 			_top.draw_rect(Rect2(strip.position + Vector2(5, 14), Vector2((box.size.x - 10.0) * battle.strength(g), 3)), Color("#a9c24e"))
 			if float(kind.steady) < 50.0:
@@ -821,7 +821,7 @@ func _paint_card(id: String, where: Rect2, i: int, rest: float) -> void:
 	var face := c.duplicate()
 	var color := _card_color(c)
 	face.color = color.to_html(false)
-	face.label = {"own": "On your gangs", "foe": "On foes", "all": "On everybody"}[c.on]
+	face.label = {"own": "Your gangs", "foe": "Enemy gangs", "all": "All gangs"}[c.on]
 	face.corner = "Only here" if c.has("place") else ""
 	WGPaper.card(_top, face, where, func(box: Rect2): WGPaper.sign(_top, id, color, box), Color(0.62, 0.60, 0.58) if rest > 0.0 or battle.stage != "fight" else Color.WHITE)
 	_spots.append({"box": where, "what": {"card": id, "at": i}})
@@ -848,11 +848,11 @@ func _paint_saying(s: Dictionary) -> void:
 func _paint_note() -> void:
 	var text := _note if _note_left > 0.0 else ""
 	if text == "" and battle.stage == "muster":
-		text = "Set your gangs down where you want them, then blow the horn." if battle.type != "ambush" or side == 1 else "Hide your gangs along the way, then blow the horn."
+		text = "Place your gangs, then blow the horn to begin." if battle.type != "ambush" or side == 1 else "Hide your gangs along the road, then blow the horn to begin."
 	elif text == "" and _paused:
-		text = "Time stands still. You can still give orders."
+		text = "Paused. You can still give orders."
 	elif text == "" and battle.stage == "fight" and battle.clock < 9.0:
-		text = "They fight by themselves. Pick up a gang to tell it where to go or whom to hit."
+		text = "Your gangs fight on their own. Pick up a gang to give it an order."
 	if text == "":
 		return
 	var wide := _wide(text, 19) + 30.0
@@ -864,15 +864,15 @@ func _paint_note() -> void:
 func _paint_tag() -> void:
 	var text := ""
 	if _held.has("rag"):
-		text = "Give up this battle" if _target else ""
+		text = "Surrender" if _target else ""
 	elif _held.has("card"):
 		text = _why if _why != "" else (battle.cards[_held.card].name if _target else "")
 	elif _held.has("gang"):
 		text = _why
 		if text == "" and _target:
-			text = "Stand here" if battle.stage == "muster" else {"go": "Go here", "hit": "Attack them", "guard": "Guard them", "back": "Fall back", "free": "Do as you like"}[_target.do]
+			text = "Stand here" if battle.stage == "muster" else {"go": "Go here", "hit": "Attack them", "guard": "Guard them", "back": "Fall back", "free": "Clear orders"}[_target.do]
 	elif _over.has("prop"):
-		text = {"horn": "", "hammock": "Take it back" if battle.sides[side].auto else "Leave it to the chief", "glass": "Go on" if _paused else "Stop the time", "rag": "Drop it on the field to give up"}[_over.prop]
+		text = {"horn": "", "hammock": "Take command" if battle.sides[side].auto else "Let the chief command", "glass": "Resume" if _paused else "Pause", "rag": "Drop it on the field to surrender"}[_over.prop]
 	elif _over.has("gang"):
 		var g := battle.groups[_over.gang]
 		if g.side != side or _over.has("list"):
@@ -897,27 +897,27 @@ func _paint_report() -> void:
 	var won: bool = _report.winner == side
 	var rows: Array[String] = []
 	var lost: Array = _report.lost[side]
-	rows.append("You lost nobody." if lost.is_empty() else "Lost for good: %s." % ", ".join(lost.map(func(k): return str(battle.kinds[k].name).to_lower())))
+	rows.append("No gangs lost." if lost.is_empty() else "Gangs lost: %s." % ", ".join(lost.map(func(k): return str(battle.kinds[k].name).to_lower())))
 	var theirs: Array = _report.lost[1 - side]
 	if not theirs.is_empty():
-		rows.append("They lost: %s." % ", ".join(theirs.map(func(k): return str(battle.kinds[k].name).to_lower())))
+		rows.append("Enemy gangs lost: %s." % ", ".join(theirs.map(func(k): return str(battle.kinds[k].name).to_lower())))
 	var parts: PackedStringArray = []
 	for good: String in _report.loot:
 		if _report.loot[good] >= 1.0:
 			parts.append("%d %s" % [_report.loot[good], good if good != "power" else "bogarite power"])
 	if not parts.is_empty():
-		rows.append(("You carry home %s." if won else "They took %s.") % " and ".join(parts))
+		rows.append(("Plunder: %s." if won else "Taken by the enemy: %s.") % " and ".join(parts))
 	if _report.best:
-		rows.append("%s %s beat %d all by themselves." % ["Your" if _report.best.side == side else "Their", str(battle.kinds[_report.best.kind].name).to_lower(), _report.best.kills])
+		rows.append("%s %s defeated %d foes." % ["Your" if _report.best.side == side else "Their", str(battle.kinds[_report.best.kind].name).to_lower(), _report.best.kills])
 	var wide := 420.0
 	for row in rows:
 		wide = maxf(wide, _wide(row, 21) + 60.0)
 	var high := 130.0 + rows.size() * 28.0
 	var box := Rect2(((size - Vector2(wide, high)) * 0.5 + Vector2(0, (1.0 - fade) * -80.0)).floor(), Vector2(wide, high))
 	_sheet(box)
-	WGStone.heading(_top, box.position + Vector2(0, 52), "Nobody won" if _report.winner < 0 else ("You won" if won else "You lost"), 50, AMBER if won else BAD, wide, HORIZONTAL_ALIGNMENT_CENTER)
+	WGStone.heading(_top, box.position + Vector2(0, 52), "Draw" if _report.winner < 0 else ("Victory" if won else "Defeat"), 50, AMBER if won else BAD, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	if _report.winner >= 0:
 		_line(box.position + Vector2(0, 80), "\"%s\"" % _line_for("win" if won else "lose"), 19, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	for i in rows.size():
 		_line(box.position + Vector2(0, 112 + i * 28), rows[i], 21, TEXT, wide, HORIZONTAL_ALIGNMENT_CENTER)
-	_line(box.position + Vector2(0, high - 12), "Click to go back to the map", 17, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)
+	_line(box.position + Vector2(0, high - 12), "Click to return to the map", 17, WGStone.MUTED, wide, HORIZONTAL_ALIGNMENT_CENTER)

@@ -12,7 +12,7 @@ signal changed
 signal look_at(cell: Vector2)
 
 const WIDEST := Vector2(1180, 760)
-const SORTS: PackedStringArray = ["What they do", "Name", "Brawn", "Voice", "Nerve", "Charm"]
+const SORTS: PackedStringArray = ["Task", "Name", "Brawn", "Voice", "Nerve", "Charm"]
 const LOVE := Color("#d9607a")
 const DOES := {"gather": "Gathers", "build": "Builds", "farm": "Tends mushrooms", "haul": "Hauls goods"}
 
@@ -197,9 +197,9 @@ func does(one: Dictionary) -> String:
 		"chief": return "Commands the %s" % _army_name(one.army).to_lower()
 		"bench": return "Commander, off duty"
 		"gang": return "Leads %s, %s" % [str(armies.kinds[one.card.kind].name), _army_name(one.army).to_lower()]
-		"spy": return "Is not here. You saw nobody"
+		"spy": return "Spy, away on duty"
 	var v := armies.towns.villager(player, one.who.id)
-	var text: String = DOES.get(v.get("job", {}).get("do", ""), "Has nothing to do")
+	var text: String = DOES.get(v.get("job", {}).get("do", ""), "Idle")
 	if v.get("job", {}).get("do", "") == "gather":
 		text += " " + str(armies.towns.node(v.job.node).get("id", ""))
 	return text
@@ -250,9 +250,9 @@ func _fill_lists() -> void:
 	left.size_flags_stretch_ratio = 0.8
 	row.add_child(left)
 	if g.hall(player).is_empty():
-		left.add_child(_label("Set down a Guild Hall to pick commanders. Every commander makes an army.", 15, WGStone.AMBER, true))
+		left.add_child(_label("Build a Guild Hall to appoint commanders. Each commander raises an army.", 15, WGStone.AMBER, true))
 	else:
-		left.add_child(_label("Every commander makes an army and takes none of its slots. Click a goblin on the right to pick one.", 14, WGStone.MUTED, true))
+		left.add_child(_label("Select a goblin on the right to appoint a commander. Each commander raises an army and uses none of its slots.", 14, WGStone.MUTED, true))
 	var some := _list("armies")
 	left.add_child(_lists.armies)
 	var most := armies.most_armies(player)
@@ -260,10 +260,10 @@ func _fill_lists() -> void:
 	for a: Dictionary in armies.armies(player):
 		some.add_child(_army_card(a))
 	if armies.armies(player).is_empty():
-		some.add_child(_label("None yet. Pick a commander, and there is one.", 14, WGStone.MUTED, true))
+		some.add_child(_label("No armies yet. Appoint a commander to raise one.", 14, WGStone.MUTED, true))
 	some.add_child(_label("Off duty, %d of %d" % [g.bench(player).size(), int(g.rules.bench)], 16, WGStone.AMBER))
 	if g.bench(player).is_empty():
-		some.add_child(_label("Nobody. Commanders off duty wait here and can take over an army at any time. They eat, but they don't work.", 14, WGStone.MUTED, true))
+		some.add_child(_label("None. Commanders off duty wait here and can take over an army at any time. They eat, but do no work.", 14, WGStone.MUTED, true))
 	for who: Dictionary in g.bench(player):
 		some.add_child(_folk_row({"who": who, "post": "bench", "army": -1}))
 	var right := _box(8)
@@ -271,7 +271,7 @@ func _fill_lists() -> void:
 	var all := g.everybody(player)
 	var bar := _box(8, true)
 	right.add_child(bar)
-	var count := _label("Everybody, %d" % all.size(), 16, WGStone.AMBER)
+	var count := _label("All goblins, %d" % all.size(), 16, WGStone.AMBER)
 	_filling(count)
 	bar.add_child(count)
 	bar.add_child(_label("Sort by", 14, WGStone.MUTED))
@@ -288,7 +288,7 @@ func _fill_lists() -> void:
 		folk.add_child(_folk_row(one))
 	var one := g.find(player, chosen)
 	if one.is_empty():
-		right.add_child(_label("Click somebody to see them in full, and to give them a name.", 14, WGStone.MUTED, true))
+		right.add_child(_label("Select a goblin to see its details or rename it.", 14, WGStone.MUTED, true))
 	else:
 		right.add_child(_full(one))
 
@@ -381,13 +381,13 @@ func _full(one: Dictionary) -> Control:
 	_field = LineEdit.new()
 	_field.text = who.name
 	_field.max_length = WGTowns.NAME_LONG
-	_field.placeholder_text = "Their old name"
-	_field.tooltip_text = "Write a name and press Enter. Leave it empty to give the old one back"
+	_field.placeholder_text = "Original name"
+	_field.tooltip_text = "Type a name and press Enter. Leave it empty to restore the original name"
 	_field.size_flags_horizontal = SIZE_EXPAND_FILL
 	_field.add_theme_font_size_override("font_size", 17)
 	_field.text_submitted.connect(func(_text: String): _keep_name(); _fill())
 	top.add_child(_field)
-	top.add_child(_button("Name them", func(): _keep_name(); _fill()))
+	top.add_child(_button("Rename", func(): _keep_name(); _fill()))
 	box.add_child(_label("%s. %s" % [does(one), record(who)], 14, WGStone.MUTED, true))
 	for skill in WGTowns.SKILLS:
 		var row := _box(8, true)
@@ -412,7 +412,7 @@ func _full(one: Dictionary) -> Control:
 				var why := g.relieve_refusal(player, a.id, "rest", who.id) if taken else g.appoint_refusal(player, a.id, who.id)
 				lead.add_child(_button(("Take over the %s" if taken else "Lead the %s") % _army_name(a.id).to_lower(), lead_army.bind(a.id, who.id), why))
 			if one.post == "bench":
-				lead.add_child(_button("Back to work", func(): g.send_to_work(player, who.id); changed.emit(); _fill()))
+				lead.add_child(_button("Return to work", func(): g.send_to_work(player, who.id); changed.emit(); _fill()))
 	return p
 
 
@@ -424,8 +424,8 @@ static func record(who: Dictionary) -> String:
 	if who.fought > 0:
 		out.append("Commanded in %d battle%s and won %d." % [who.fought, "" if who.fought == 1 else "s", who.won])
 	if who.kills > 0:
-		out.append("Beat %d foe%s in person." % [who.kills, "" if who.kills == 1 else "s"])
-	return " ".join(out) if not out.is_empty() else "Has done nothing worth writing down yet."
+		out.append("Defeated %d foe%s." % [who.kills, "" if who.kills == 1 else "s"])
+	return " ".join(out) if not out.is_empty() else "No deeds yet."
 
 
 func _focus(b: Button) -> void:
@@ -493,11 +493,11 @@ func _fill_question() -> void:
 	var follow := g.followers(player, who.id)
 	var text := "%s commands the %s, with %s. " % [who.name, _army_name(a.id).to_lower(), _gangs(a.cards.size())]
 	if follow.is_empty():
-		text += "Nobody is loyal enough to make trouble."
+		text += "No gang is loyal enough to cause trouble."
 	else:
-		text += "%s would follow them anywhere. Loyalty: %d%%." % [_gangs(follow.size()), roundi(g.loyalty(a) * 100.0)]
+		text += "Loyal to this commander: %s. Loyalty: %d%%." % [_gangs(follow.size()), roundi(g.loyalty(a) * 100.0)]
 	some.add_child(_label(text, 16, WGStone.TEXT, true))
-	some.add_child(_label("One of these will happen:", 16, WGStone.AMBER))
+	some.add_child(_label("Possible outcomes:", 16, WGStone.AMBER))
 	var outlook := g.outlook(player, a.id, asked.how)
 	for what: String in ["defect", "shrink", "nothing"]:
 		var one := {"do": what, "chance": 0.0, "gangs": 0}
@@ -505,24 +505,24 @@ func _fill_question() -> void:
 			if o.do == what:
 				one = o
 		some.add_child(_outcome(one, who, a, follow))
-	some.add_child(_label("In any case:", 16, WGStone.AMBER))
+	some.add_child(_label("This will always happen:", 16, WGStone.AMBER))
 	var sure: PackedStringArray = []
-	sure.append("If %s stays, they %s." % [who.name, "wait in the Guild Hall, ready to take over any army, and do no other work" if asked.how == "rest" else "go back to work in the town like everybody else"])
+	sure.append("If %s stays, they %s." % [who.name, "wait in the Guild Hall, ready to take over any army, and do no other work" if asked.how == "rest" else "return to work in the town"])
 	if asked.next >= 0:
 		sure.append("%s takes over the %s." % [g.find(player, asked.next).who.name, _army_name(a.id).to_lower()])
 	elif a.cards.is_empty():
-		sure.append("Without a commander and without gangs, there is no %s any more." % _army_name(a.id).to_lower())
+		sure.append("Without a commander or gangs, the %s is disbanded." % _army_name(a.id).to_lower())
 	else:
-		sure.append("Until somebody else takes over, the %s can't march or train new gangs. If no gang stays either, it is gone." % _army_name(a.id).to_lower())
-	sure.append("Gangs that stay start from zero with their next commander.")
+		sure.append("The %s can't march or train new gangs until it has a new commander. If no gang stays, it is disbanded." % _army_name(a.id).to_lower())
+	sure.append("Gangs that stay lose all loyalty and start over with their next commander.")
 	if asked.how == "rest":
-		sure.append("Retiring them for good is riskier than this.")
+		sure.append("Retiring a commander carries a higher risk than this.")
 	for line in sure:
 		some.add_child(_label("-  " + line, 15, WGStone.TEXT, true))
 	var foot := _box(12, true)
 	_content.add_child(foot)
-	var stay := _button("Leave it as it is", back)
-	var go := _button("Do it", decide)
+	var stay := _button("Cancel", back)
+	var go := _button("Confirm", decide)
 	for b: Button in [stay, go]:
 		b.custom_minimum_size.y = 44
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -538,20 +538,20 @@ func _outcome(one: Dictionary, who: Dictionary, a: Dictionary, follow: Array) ->
 	var text := ""
 	match one.do:
 		"defect":
-			title = "They leave and found a nation"
-			text = "Not now. Nobody would follow, or there is nowhere to go." if never else "%s takes %s along for good and founds nation %d, about %d m from your hearth, with %d more goblins from the woods. It is small, it runs itself, it can't win the island, and it has a grudge against you." % [
+			title = "Rebellion"
+			text = "Not possible right now. No gang would follow, or there is no land to settle." if never else "%s leaves with %s and founds nation %d, about %d m from your hearth, joined by %d more goblins. The rebels are few and can't win the island, but they will attack you first." % [
 				who.name, "the gang" if one.gangs == 1 else "all %d gangs" % one.gangs, armies.towns.towns.size() + 1, roundi(one.at.distance_to(armies.towns.hearth(player).at) * armies.towns._world.cell_meters() / 50.0) * 50, int(g.rules.rebels.folk)]
 		"shrink":
-			title = "Part of the army leaves"
+			title = "Desertion"
 			if never:
-				text = "Not now. Nobody cares enough."
+				text = "Not possible right now. No gang is loyal enough."
 			elif follow.size() == 1:
-				text = "The gang walks out for good."
+				text = "The gang deserts for good."
 			else:
-				text = "%d of the %d loyal gangs %s out for good." % [one.gangs, follow.size(), "walks" if one.gangs == 1 else "walk"]
+				text = "%d of the %d loyal gangs %s for good." % [one.gangs, follow.size(), "deserts" if one.gangs == 1 else "desert"]
 		_:
-			title = "Nothing"
-			text = "They grumble, and everybody stays."
+			title = "No consequences"
+			text = "The gangs accept the change and stay."
 	var p := _hole(Vector2(14, 8))
 	p.modulate.a = 0.5 if never else 1.0
 	var row := _box(14, true)
@@ -578,17 +578,17 @@ func decide() -> void:
 
 func _fill_result() -> void:
 	var came: Dictionary = asked.came
-	var title := "Nothing happened"
-	var text := "They grumble, and everybody stays."
+	var title := "The army stays loyal"
+	var text := "The gangs accept the change and stay."
 	if came.has("why"):
-		title = "That did not work"
+		title = "Not possible"
 		text = came.why
 	elif came.do == "defect":
-		title = "They left"
-		text = "%s took %s along and calls the place nation %d now. They are on their way there. Give them a few minutes, and they will be back with clubs." % [asked.who, _gangs(came.gangs), came.them + 1]
+		title = "Rebellion!"
+		text = "%s has left with %s and founded nation %d. The rebels are marching to their new home. Expect an attack within minutes." % [asked.who, _gangs(came.gangs), came.them + 1]
 	elif came.do == "shrink":
-		title = "Some walked out"
-		text = "%s left the %s for good. The others stay." % [_gangs(came.gangs), asked.name]
+		title = "Desertion!"
+		text = "%s deserted the %s. The others stay." % [_gangs(came.gangs), asked.name]
 	_content.add_child(WGStone.title(title, 34))
 	var middle := _box(8)
 	middle.size_flags_vertical = SIZE_EXPAND_FILL
@@ -600,11 +600,11 @@ func _fill_result() -> void:
 	var foot := _box(12, true)
 	_content.add_child(foot)
 	if came.has("them"):
-		var show := _button("Show me the place", func(): var at: Vector2 = came.at; asked = {}; close(); look_at.emit(at))
+		var show := _button("Show on map", func(): var at: Vector2 = came.at; asked = {}; close(); look_at.emit(at))
 		show.custom_minimum_size.y = 44
 		show.size_flags_horizontal = SIZE_EXPAND_FILL
 		foot.add_child(show)
-	var on := _button("Go on", back)
+	var on := _button("Continue", back)
 	on.custom_minimum_size.y = 44
 	on.size_flags_horizontal = SIZE_EXPAND_FILL
 	foot.add_child(on)

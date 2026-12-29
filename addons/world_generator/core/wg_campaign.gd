@@ -389,9 +389,9 @@ func _on_town(player: int, what: String, _id: int) -> void:
 	if not over.is_empty():
 		return
 	if what == "load":
-		_try_luck(player, float(rules.feats.dig), "Found by a goblin who was looking for something else.")
+		_try_luck(player, float(rules.feats.dig), "Unearthed by a goblin at work.")
 	elif what == "born":
-		_try_luck(player, float(rules.feats.birth), "Somebody was born holding it.")
+		_try_luck(player, float(rules.feats.birth), "Came to the tribe with a newborn goblin.")
 
 
 func _on_battle(report: Dictionary) -> void:
@@ -433,7 +433,7 @@ func _on_spy(player: int, what: String, them: int, item: String, _at: Vector2) -
 		return
 	_refresh()
 	if what == "home":
-		one.story = "Borrowed from nation %d on island %d. They were asleep." % [them + 1, island]
+		one.story = "Stolen from nation %d on island %d." % [them + 1, island]
 		awarded.emit(one, "stolen")
 
 
@@ -471,9 +471,9 @@ func _look_for_heroes(report: Dictionary) -> void:
 		var name_of: String = armies.kinds[c.kind].name
 		var story := ""
 		if one.kills >= int(f.hero_kills):
-			story = "%d foes in one battle, all of them surprised. %s, island %d." % [one.kills, name_of, island]
+			story = "Earned by defeating %d foes in one battle. %s, island %d." % [one.kills, name_of, island]
 		elif c.kills >= int(f.career_kills):
-			story = "%d foes so far. Somebody counted. %s, island %d." % [c.kills, name_of, island]
+			story = "Earned by defeating %d foes over many battles. %s, island %d." % [c.kills, name_of, island]
 		if story != "" and feats.glory < int(f.glory_most):
 			feats.glory += 1
 			_award(player, c, story, "glory")
@@ -484,10 +484,10 @@ func _look_for_heroes(report: Dictionary) -> void:
 		return
 	if mine.size() <= theirs.size() * float(f.odds):
 		feats.luck += 1
-		_award(player, c, "%d gangs against %d. They should have lost. %s, island %d." % [mine.size(), theirs.size(), armies.kinds[c.kind].name, island], "luck")
+		_award(player, c, "Won with %d gangs against %d. %s, island %d." % [mine.size(), theirs.size(), armies.kinds[c.kind].name, island], "luck")
 	elif mine.all(func(o): return o.out == "dead" or o.left <= float(f.last_one)):
 		feats.luck += 1
-		_award(player, c, "Won, with hardly anybody left to say so. %s, island %d." % [armies.kinds[c.kind].name, island], "luck")
+		_award(player, c, "Won by the last survivors. %s, island %d." % [armies.kinds[c.kind].name, island], "luck")
 
 
 func _try_luck(player: int, chance: float, story: String) -> void:
@@ -520,9 +520,9 @@ func _fits(id: String, card: Dictionary) -> bool:
 func give_refusal(player: int, id: String, card: int) -> String:
 	var mine := _record(id)
 	if mine.is_empty() or mine.player != player:
-		return "That belongs to somebody else."
+		return "That relic belongs to another nation."
 	if items[id].for != "gang":
-		return "That is for the whole town. It works already."
+		return "This relic already serves your whole town."
 	for a: Dictionary in armies.armies(player):
 		var c := armies._card(a, card)
 		if c.is_empty():
@@ -530,10 +530,10 @@ func give_refusal(player: int, id: String, card: int) -> String:
 		if not armies.is_home(player, a):
 			return "That army is not at home."
 		if c.get("item", "") == id:
-			return "They have it already."
+			return "This gang already carries it."
 		if c.has("item"):
-			return "They have their hands full."
-		return "" if _fits(id, c) else "They would not know what to do with it."
+			return "This gang already carries a relic."
+		return "" if _fits(id, c) else "This gang can't use that relic."
 	return "Drop it on a gang."
 
 
@@ -547,7 +547,7 @@ func give(player: int, id: String, card: int) -> String:
 		for c: Dictionary in a.cards:
 			if c.get("item", "") == id:
 				if not armies.is_home(player, a):
-					return "Whoever has it is not at home."
+					return "The gang that carries it is not at home."
 	for a: Dictionary in armies.armies(player):
 		for c: Dictionary in a.cards:
 			if c.get("item", "") == id:

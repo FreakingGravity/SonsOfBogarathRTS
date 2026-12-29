@@ -17,7 +17,7 @@ const PAPER_SHADE := Color("#dcc79c")
 const INK := Color("#2a1d14")
 const RULE := Color("#8a3b1e")
 const GLOW := Color("#a45fe0")
-const KINDS := {"biome": "Strange land", "weather": "Weather", "disaster": "Upheaval"}
+const KINDS := {"biome": "Biome", "weather": "Weather", "disaster": "Disaster"}
 
 const DEAL_IN := 0.45
 const SHUFFLE := 2.1
@@ -265,7 +265,7 @@ func _draw() -> void:
 			_draw_back()
 	draw_set_transform(Vector2.ZERO)
 	if _time > _all_turned() and _leaving < 0.0:
-		_text_line("Click to let them loose", Vector2(0, minf(middle.y + (CARD.y * 0.5 + 14.0) * px, size.y - 8.0)), size.x, 7.5 * px, Color(PAPER, 0.65 + 0.25 * sin(_time * 3.0)))
+		_text_line("Click to play the cards", Vector2(0, minf(middle.y + (CARD.y * 0.5 + 14.0) * px, size.y - 8.0)), size.x, 7.5 * px, Color(PAPER, 0.65 + 0.25 * sin(_time * 3.0)))
 
 
 ## The deck splits, bows and falls back together, three times.

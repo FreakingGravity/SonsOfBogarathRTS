@@ -214,20 +214,20 @@ func _house(player: int, key: String) -> Dictionary:
 func recruit_refusal(player: int, id: int, kind: String) -> String:
 	var a := army(player, id)
 	if a.is_empty() or not kinds.has(kind) or not kinds[kind].get("taught", true):
-		return "Nobody knows how."
+		return "Unavailable."
 	if guild.exists() and a.chief.is_empty():
-		return "First comes a Guild Hall, to pick a commander." if guild.hall(player).is_empty() else "It has no commander. Click the Guild Hall."
+		return "Requires a Guild Hall and a commander." if guild.hall(player).is_empty() else "This army needs a commander. Click the Guild Hall."
 	if _house(player, "train").is_empty():
-		return "That takes a Clubbing Ground."
+		return "Requires a Training Ground."
 	if not is_home(player, a):
 		return "That army is not at home."
 	if slots_used(a) + int(kinds[kind].slots) > slots(player):
-		return "Takes %d slots. Not enough left." % int(kinds[kind].slots) if int(kinds[kind].slots) > 1 else "No slot left in this army."
+		return "Requires %d free slots." % int(kinds[kind].slots) if int(kinds[kind].slots) > 1 else "No free slots in this army."
 	var short := lacks(player, kinds[kind].cost)
 	if short != "":
 		return short
 	if towns.towns[player].folk.size() <= int(rules.keep_folk) or _volunteer(player).is_empty():
-		return "Too few goblins to spare one."
+		return "Not enough goblins in your town."
 	return ""
 
 
@@ -236,7 +236,7 @@ func lacks(player: int, cost: Dictionary) -> String:
 	for good in WGTowns.GOODS:
 		var missing: float = float(cost.get(good, 0)) - towns.towns[player].goods[good]
 		if missing > 0.0:
-			return "%d %s short." % [ceili(missing), good]
+			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
 	return ""
 
 
@@ -281,12 +281,12 @@ func move_card(player: int, id: int, card: int, to: int) -> String:
 	if a.is_empty() or b.is_empty() or a == b:
 		return ""
 	if not is_home(player, a) or not is_home(player, b):
-		return "Both armies have to be at home."
+		return "Both armies must be at home."
 	var c := _card(a, card)
 	if c.is_empty():
 		return ""
 	if slots_used(b) + int(kinds[c.kind].slots) > slots(player):
-		return "No slot left in that army."
+		return "No free slots in that army."
 	a.cards.erase(c)
 	b.cards.append(c)
 	guild.tidy(towns.towns[player])
@@ -298,7 +298,7 @@ func dismiss(player: int, id: int, card: int) -> String:
 	var a := army(player, id)
 	var c := _card(a, card) if a else {}
 	if c.is_empty():
-		return "Nobody there."
+		return "No unit there."
 	if not is_home(player, a):
 		return "That army is not at home."
 	a.cards.erase(c)
@@ -329,15 +329,15 @@ func study_refusal(player: int, id: String) -> String:
 	var i := idea(id)
 	var war: Dictionary = towns.towns[player].war
 	if i.is_empty():
-		return "Nobody can imagine that."
+		return "Unavailable."
 	if knows(player, id):
-		return "Everybody knows that by now."
+		return "Already researched."
 	if i.get("needs", "") != "" and not knows(player, i.needs):
-		return "First comes %s." % idea(i.needs).name
+		return "Requires %s." % idea(i.needs).name
 	if _house(player, "study").is_empty():
-		return "That takes a Thinking Rock."
+		return "Requires an Elder Stone."
 	if war.study != "":
-		return "One thought at a time."
+		return "Other research is in progress."
 	return lacks(player, i.cost)
 
 
@@ -369,30 +369,30 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 	var a := army(player, id)
 	var t := towns.towns[player]
 	if a.is_empty():
-		return "Nobody there."
+		return "No unit there."
 	if a.busy >= 0:
-		return "They are in the middle of something."
+		return "This army is in battle."
 	if a.runs:
-		return "They are running home. Later."
+		return "This army is retreating."
 	if target.get("home", false):
 		return ""
 	if fit(a).is_empty():
 		return "This army has no gangs."
 	if guild.exists() and a.chief.is_empty():
-		return "Nobody leads this army."
+		return "This army has no commander."
 	if strength(a) < 0.2:
-		return "They can hardly stand."
+		return "This army is too badly wounded to march."
 	var them: int = target.get("player", -1)
 	if them == player:
-		return "They live here."
+		return "This army is already home."
 	if them >= 0 and towns.towns[them].home != t.home:
-		return "They live where this army can't breathe."
+		return "This army can't reach that nation."
 	if target.has("spy") and not spies.spy(target.spy).get("seen", {}).has(player):
-		return "Nobody can see anybody there."
+		return "No visible target there."
 	var goal := _goal(t, a, _job(target))
 	if goal == Vector2.INF or not towns._stands(t.home, goal):
-		return "Nobody can stand there."
-	return "There is no way to it." if towns.march(player, a.at, goal).is_empty() else ""
+		return "The army can't stand there."
+	return "No path to that place." if towns.march(player, a.at, goal).is_empty() else ""
 
 
 ## Sends an army somewhere. target is { home: true }, { cell }, { crystal: id }, { player, town: true }, { player,

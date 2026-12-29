@@ -36,11 +36,11 @@ func _init() -> void:
 		buttons[p[0]] = b
 		add_child(b)
 	var carved: Button = buttons.dev
-	carved.tooltip_text = "The world generator and its tools (F1)"
+	carved.tooltip_text = "World generator and developer tools (F1)"
 	for state: Array in [["normal", 1.0], ["hover", 1.3], ["pressed", 0.8]]:
 		carved.add_theme_stylebox_override(state[0], WGStone._box("plate_dev", state[1]))
 	buttons.multi.disabled = true
-	buttons.multi.tooltip_text = "Not in the game yet"
+	buttons.multi.tooltip_text = "Coming later"
 	buttons.new.pressed.connect(new_game.emit)
 	buttons.set.pressed.connect(settings.emit)
 	buttons.cont.pressed.connect(resume_save.emit)

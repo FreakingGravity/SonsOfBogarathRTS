@@ -210,7 +210,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array, voyage: WGCamp
 ## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
 func _cards_done() -> void:
 	while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _showing:
-		_status.text = "The new world waits for the cards."
+		_status.text = "World cards are being played."
 		await get_tree().process_frame
 
 
@@ -406,7 +406,7 @@ func _play_round(number: int) -> void:
 	for i in hands.size():
 		var by: int = hands[i].player
 		var own: bool = shown[i].own
-		await _deck_tools.play_chosen(taken if own else hands[i].pick, "Your card" if by == me else "The card of nation %d" % (by + 1), "Choose where your card lands." if own else "",
+		await _deck_tools.play_chosen(taken if own else hands[i].pick, "Your card" if by == me else "Nation %d's card" % (by + 1), "Choose where your card lands." if own else "",
 			func(play: Dictionary) -> Vector2: return makes.aim(by, _deck, play), i == 0)
 
 
@@ -1170,7 +1170,7 @@ func _build_ui() -> void:
 	_show_town = Button.new()
 	_show_town.text = "Town"
 	_show_town.toggle_mode = true
-	_show_town.tooltip_text = "Play your stone age town: pick up goblins and buildings and set them down"
+	_show_town.tooltip_text = "Play a Stone Age town. Pick up goblins and buildings and place them"
 	_show_town.toggled.connect(func(on: bool): _edit.set_pressed_no_signal(_edit.button_pressed and not on); _refresh_view(); if on: _go_to_town())
 	_tools_3d.add_child(_show_town)
 	_drive = Button.new()

@@ -138,7 +138,7 @@ func _short(player: int, cost: Dictionary) -> String:
 	for good in WGTowns.GOODS:
 		var missing: float = float(cost.get(good, 0)) - _t(player).goods[good]
 		if missing > 0.0:
-			return "%d %s short." % [ceili(missing), good]
+			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
 	return ""
 
 
@@ -151,9 +151,9 @@ func _pay(player: int, cost: Dictionary) -> void:
 
 func base_refusal(player: int, id: String) -> String:
 	if not bases.has(id) or not bases[id] in pool(bases[id].for):
-		return "Nobody knows how to make that."
+		return "Unavailable."
 	if of(player)[bases[id].for].base == id:
-		return "You have that already."
+		return "Already in use."
 	return _short(player, bases[id].cost)
 
 
@@ -180,18 +180,18 @@ func offered(player: int, id: String) -> bool:
 ## Why a piece can't go on, or "".
 func fit_refusal(player: int, id: String) -> String:
 	if not parts.has(id):
-		return "Nobody knows how to make that."
+		return "Unavailable."
 	var p: Dictionary = parts[id]
 	var m := of(player)
 	if not id in m.own and not offered(player, id):
-		return "The world has not taught you that yet."
+		return "Not discovered yet."
 	if m[p.for].parts.get(p.slot, "") == id:
-		return "It is on already."
+		return "Already in use."
 	var b := base(player, p.for)
 	if b.is_empty():
 		return "Choose a %s for it first." % p.for
 	if not p.slot in b.slots:
-		return "A %s has no place for a %s." % [b.name, p.slot]
+		return "The %s has no %s slot." % [b.name, p.slot]
 	return "" if id in m.own else _short(player, p.cost)
 
 
@@ -360,7 +360,7 @@ func ruin_price(player: int, b: Dictionary) -> Dictionary:
 
 func ruin_refusal(player: int, b: Dictionary) -> String:
 	if drowned(_t(player), b) and not does(player, "floats"):
-		return "It is under water. Wait for the water to go, or build on stilts."
+		return "Flooded. Wait for the water to fall, or build on stilts."
 	return _short(player, ruin_price(player, b))
 
 

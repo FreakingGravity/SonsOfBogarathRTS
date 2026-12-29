@@ -5,15 +5,15 @@
 		"bond_win": 0.12,
 		"bond_fight": 0.05,
 		"follow": 0.25,
-		"levels": [[0, "Strangers"], [0.25, "Used to each other"], [0.5, "Loyal"], [0.8, "Devoted"]],
+		"levels": [[0, "Strangers"], [0.25, "Familiar"], [0.5, "Loyal"], [0.8, "Devoted"]],
 		"rest": {"defect": 0.25, "shrink": 0.45},
 		"retire": {"defect": 0.4, "shrink": 0.45},
 		"shrink": 0.34,
 		"skills": {
-			"brawn": {"name": "Brawn", "rule": "Stays on their feet longer in a battle, and hits harder.", "health": 0.15, "hurt": 0.12},
-			"voice": {"name": "Voice", "rule": "Orders are heard further away.", "reach": 0.15},
+			"brawn": {"name": "Brawn", "rule": "The chief endures longer in battle and hits harder.", "health": 0.15, "hurt": 0.12},
+			"voice": {"name": "Voice", "rule": "Orders are heard from further away.", "reach": 0.15},
 			"nerve": {"name": "Nerve", "rule": "The gangs of the army keep their courage longer.", "steady": 0.08},
-			"charm": {"name": "Charm", "rule": "The army grows loyal faster. That cuts both ways.", "bond": 0.25}
+			"charm": {"name": "Charm", "rule": "The army becomes loyal faster, to the commander and not to you.", "bond": 0.25}
 		},
 		"rebels": {
 			"most": 3,
@@ -28,6 +28,6 @@
 	},
 	"names": {
 		"first": ["Grub", "Mogg", "Snik", "Bodkin", "Urla", "Pim", "Drozz", "Hettle", "Nub", "Wort", "Skrag", "Tansy", "Olm", "Fizzle", "Gorp", "Bristle", "Ketch", "Mudge", "Yarrow", "Splint", "Dob", "Ramsa", "Krill", "Tuft", "Vetch", "Blister", "Hob", "Zag", "Crumb", "Nettle", "Oggle", "Sprat", "Thim", "Wuzz", "Lump", "Prill", "Gnash", "Burr", "Iggle", "Moth"],
-		"last": ["Halfsock", "Ninefingers", "Potlid", "Dampfoot", "Oneboot", "Turnipson", "Wetmatch", "Backwards", "Nosebone", "Goosefoe", "Lateagain", "Crookspoon", "Underbed", "Toadkisser", "Soupless", "Loudsleeper", "Stonebiter", "Leftear", "Mudbucket", "Smallhat", "Bellyache", "Twicefallen", "Candlewax", "Doorknock", "Barefoot", "Sourmilk", "Longelbow", "Rustnail", "Beetroot", "Whoelse"]
+		"last": ["Halfblade", "Ninefingers", "Potbelly", "Dampfoot", "Oneboot", "Turnipson", "Coldmatch", "Blackreed", "Nosebone", "Goosefoe", "Latemoon", "Crookspoon", "Underhill", "Toadcatcher", "Nosupper", "Longsleeper", "Stonebiter", "Leftear", "Mudbucket", "Smallhat", "Bramblefoot", "Twicefallen", "Candlewax", "Hardknock", "Barefoot", "Sourmilk", "Longelbow", "Rustnail", "Beetroot", "Greywhistle"]
 	}
 }
