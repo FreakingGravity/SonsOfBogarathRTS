@@ -222,7 +222,7 @@ hut. `town_lines` is what goblins say.
 `tables/80_battles.json` has all of it. `gangs` are the unit cards: `slots`, price, people, health, pace in metres
 a second, `hit` (how often a blow lands), `every` (seconds between blows), `steady` (courage) and `act`, one of ten
 ways to behave. `battle_cards` are the deck of effects. `place` or `types` limit a card to some places or battles.
-`battle` holds the four types and the three ways to give orders, `army` the number of armies and slots and what
+`battle` holds the four types, the three ways to give orders and the `speed` on the screen, `army` the number of armies and slots and what
 winning brings, `ideas` what a Thinking Rock can find out, and `battle_plans` the armies that other nations like.
 Pictures are `cards/<id>.png`, 232 by 144 pixels.
 

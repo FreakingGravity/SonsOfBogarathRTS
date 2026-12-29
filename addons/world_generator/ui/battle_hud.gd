@@ -182,7 +182,7 @@ func _process(delta: float) -> void:
 		if _blown > 0.7 and battle.stage == "muster":
 			battle.ready(side)
 	if battle.stage == "fight" and not _paused:
-		battle.pass_time(delta)
+		battle.pass_time(delta * float(battle.rules.get("speed", 1.0)))
 		if _held.has("gang"):
 			_steer(delta)
 	for s in _says.duplicate():
