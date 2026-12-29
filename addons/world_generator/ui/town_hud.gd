@@ -87,6 +87,11 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	_news.clear()
 	towns.happened.connect(_on_happened)
 	towns.clash.connect(_on_clash)
+	show_models()
+
+
+## Draws the shelf again, because the way this nation builds has changed.
+func show_models() -> void:
 	if _models:
 		_models.queue_free()
 		_models = null
@@ -598,7 +603,7 @@ func _draw_models() -> void:
 	for kind: String in towns.kinds:
 		if not towns.kinds[kind].get("start", false):
 			_order.append(kind)
-			some.append([WGTownMeshes.building(kind), 0.036 if kind != "totem" else 0.024])
+			some.append([WGTownMeshes.building(kind, towns.age) if kind != "hut" else WGCityMeshes.hut(towns.habit(player), towns.age), 0.024 if kind == "totem" or kind == "hut" and towns.habit(player) == "roost" else 0.036])
 	for good in WGTowns.GOODS:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])

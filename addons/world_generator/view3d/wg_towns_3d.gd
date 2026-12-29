@@ -10,8 +10,6 @@ const VILLAGER := 13.0
 const NODE := 27.0
 const STONE := 17.0
 ## Up to this distance buildings have their real size, and they never grow larger than this many times.
-## Huts are the houses of the city, only larger.
-const HUT := 1.5
 const NEAR := 1300.0
 const MOST := 1.9
 ## Within this distance villagers have the finer model. Beyond GONE they aren't drawn.
@@ -220,7 +218,7 @@ func _put_places(eye: Vector3) -> void:
 		_dress()
 	for t in towns.towns:
 		if not _many.has("hut_" + towns.habit(t.player)):
-			_add("hut_" + towns.habit(t.player), WGCityMeshes.house(towns.habit(t.player), _age, 1), _look)
+			_add("hut_" + towns.habit(t.player), WGCityMeshes.hut(towns.habit(t.player), _age), _look)
 	var cities: Array[Dictionary] = []
 	for t in towns.towns:
 		if eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
@@ -248,14 +246,13 @@ func _put_places(eye: Vector3) -> void:
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
 			var r := float(towns.kinds[b.kind].radius)
 			var house := _house_key(b.kind, t.player)
-			var hs := s * (HUT if b.kind == "hut" else 1.0)
 			if b.done < 1.0:
 				_put(rows.site, at, Vector3.ZERO, r * s, b.turn)
 				if b.done > 0.0:
 					# It grows out of the ground while they work on it.
-					_put(rows[house], at, Vector3.ZERO, hs, b.turn, Color(0.9, 0.86, 0.8), 0.12 + 0.88 * b.done)
+					_put(rows[house], at, Vector3.ZERO, s, b.turn, Color(0.9, 0.86, 0.8), 0.12 + 0.88 * b.done)
 				continue
-			_put(rows[house], at, Vector3.ZERO, hs, b.turn)
+			_put(rows[house], at, Vector3.ZERO, s, b.turn)
 			if b.kind == "totem" or b == t.buildings[0]:
 				var side := Vector3(-r * 0.86, 0, r * 0.3) * s
 				_put(rows.stone, at + side, Vector3.ZERO, 24.0 * s, 0.0)
@@ -274,7 +271,7 @@ func _put_places(eye: Vector3) -> void:
 				_put_path(rows.pebble, line.path, eye)
 	if ghost:
 		var tint := Color(1.05, 1.7, 0.85) if ghost.fits else Color(1.5, 0.5, 0.42)
-		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), HUT if ghost.kind == "hut" else 1.0, 0.0, tint)
+		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), 1.0, 0.0, tint)
 		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius), 0.0, tint)
 	for city in cities:
 		for key: String in city:
@@ -297,7 +294,7 @@ func _dress() -> void:
 		if key.begins_with("house_"):
 			_many[key].mesh = WGTownMeshes.building(key.trim_prefix("house_"), _age)
 		elif key.begins_with("hut_"):
-			_many[key].mesh = WGCityMeshes.house(key.trim_prefix("hut_"), _age, 1)
+			_many[key].mesh = WGCityMeshes.hut(key.trim_prefix("hut_"), _age)
 		elif key.begins_with("city_"):
 			_many[key].mesh = _city_mesh(key)
 
@@ -371,8 +368,10 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 	for i in mini(ceili(shown), plan.houses.size()):
 		var h: Dictionary = plan.houses[i]
 		var up := clampf(shown - i, 0.0, 1.0)
-		var tone := 0.93 + 0.14 * WGHash.unit(t.player, 91, i)
-		add.call(home + str(h.kind), _row(_ground(h.at), 0.0, h.size, h.turn, Color(tone, tone, tone * lerpf(0.94, 1.04, WGHash.unit(t.player, 92, i))), 0.1 + 0.9 * up))
+		# No two neighbours agree on a color.
+		var tone := 0.88 + 0.26 * WGHash.unit(t.player, 91, i)
+		var warm := lerpf(-0.09, 0.13, WGHash.unit(t.player, 92, i))
+		add.call(home + str(h.kind), _row(_ground(h.at), 0.0, h.size, h.turn, Color(tone * (1.0 + warm), tone, tone * (1.0 - warm)), 0.1 + 0.9 * up))
 	# Streets only as far as there are houses.
 	var far := 60.0
 	var middle: Vector2 = t.buildings[0].at

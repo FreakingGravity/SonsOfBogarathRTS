@@ -636,7 +636,8 @@ func _land_of(war: Dictionary) -> Dictionary:
 	for t in towns.towns:
 		for b: Dictionary in t.buildings:
 			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < 600.0:
-				some.append({"kind": b.kind, "at": b.at, "turn": b.turn, "radius": float(towns.kinds[b.kind].radius), "player": t.player})
+				some.append({"kind": b.kind, "at": b.at, "turn": b.turn, "radius": float(towns.kinds[b.kind].radius), "player": t.player,
+					"habit": towns.habit(t.player), "age": towns.age})
 	return {"at": war.at, "come": war.come, "home": towns.towns[war.sides[0].player].home, "buildings": some,
 		"mound": float(_tables.battle.types[war.type].get("mound", 0.0))}
 

@@ -87,16 +87,20 @@ func open(with: WGBattle, near: Mesh, far: Mesh, beasts: Dictionary) -> void:
 		rows["plant_" + p.kind].append_array([s, 0.0, 0.0, p.at.x, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, p.at.y, p.tint.r, p.tint.g, p.tint.b, 1.0,
 			-700.0 if p.kind == "tuft" else 1.0, 1.0, p.turn, 0.0])
 	for b in battle.field.buildings:
-		var key: String = "house_" + b.kind
+		var key := _house_key(b)
 		if not _many.has(key):
-			_add(key, WGTownMeshes.building(b.kind), _look)
+			_add(key, WGCityMeshes.hut(b.habit, b.age) if b.kind == "hut" else WGTownMeshes.building(b.kind, b.age), _look)
 	for key: String in _many:
 		if key.begins_with("house_"):
 			rows[key] = PackedFloat32Array()
 	for b in battle.field.buildings:
-		_put(rows["house_" + b.kind], b.at, 0.0, 1.0, b.turn)
+		_put(rows[_house_key(b)], b.at, 0.0, 1.0, b.turn)
 	for key: String in rows:
 		_fill(key, rows[key])
+
+
+func _house_key(b: Dictionary) -> String:
+	return "house_%s_%d_%s" % [b.kind, b.age, b.habit if b.kind == "hut" else ""]
 
 
 func refresh(sketch: bool, delta: float) -> void:

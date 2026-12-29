@@ -36,7 +36,8 @@ static func building(kind: String, age := 0) -> ArrayMesh:
 	var arrays := made.surface_get_arrays(0)
 	var paint: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	for i in paint.size():
-		if paint[i].a < 0.5:
+		# Trodden ground stays trodden ground.
+		if paint[i].a < 0.5 or paint[i].is_equal_approx(Color("#c49a62")):
 			continue
 		for from: Color in swap:
 			var c := paint[i]

@@ -49,9 +49,10 @@ static func wall_of(rules: Dictionary, folk: int, age: int) -> String:
 # --- Layouts -------------------------------------------------------------------------------
 
 ## Places for houses, the best first: { at (metres), turn, size, kind (0 to 2, or 3 for a grand one) }.
-static func slots(habit: String, salt: int, most: int) -> Array[Dictionary]:
+static func slots(habit: String, salt: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var want := most * 3
+	# Always the same list, so a city never moves its houses while it grows.
+	var want := 780
 	match habit:
 		"herd":
 			# Farmsteads: five barns around a yard that opens towards the hearth.
@@ -375,7 +376,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 	# Houses.
 	var taken := {}
 	var at_all := PackedVector2Array()
-	for s in slots(habit, salt, count):
+	for s in slots(habit, salt):
 		if out.houses.size() >= count:
 			break
 		var key := Vector2i((s.at / APART).floor())

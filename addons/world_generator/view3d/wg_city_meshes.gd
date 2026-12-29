@@ -37,6 +37,22 @@ static func house(habit: String, age: int, kind: int) -> ArrayMesh:
 	return m.mesh()
 
 
+## The building a player puts up for people to sleep in, in metres. It is a house of the city, only larger. Plain
+## goblins of the Stone Age have their hut of hides and bones.
+static func hut(habit: String, age: int) -> ArrayMesh:
+	if habit == "crowd" and age <= 0:
+		return WGTownMeshes.building("hut")
+	var made := house(habit, age, 1)
+	var arrays := made.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in points.size():
+		points[i] *= 1.5
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return out
+
+
 # --- Parts ---------------------------------------------------------------------------------
 
 static func _box(m: WGPropMeshes, middle: Vector3, half: Vector3, color: Color) -> void:
@@ -367,10 +383,17 @@ static func _cell(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> voi
 static func _mound(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> void:
 	var s: float = 1.0 + 0.09 * kind
 	m.shadow(8.0, 6.0)
-	m.blob(Vector3(0, 0.6, -1.0), Vector3(8.6, 7.4 + 0.4 * age, 8.0) * s, GRASS if kind != 1 else GRASS.lightened(0.09), 0.12, 10, 6)
-	m.blob(Vector3(-4.0, 0.2, -3.4), Vector3(5.0, 4.6, 5.0) * s, GRASS.darkened(0.08), 0.15, 8, 5)
+	# Turf over a bank of earth and stones, wide and low, so nobody takes it for a bush.
+	var turf := Color("#64803c") if kind != 1 else Color("#728a42")
+	m.cone(Vector3(0, -5, -1.0), 11.4 * s, 9.4 * s, 6.8, Color("#7c5232"), 11, 0.10)
+	m.blob(Vector3(0, 1.4, -1.0), Vector3(9.5, 5.4 + 0.3 * age, 8.8) * s, turf, 0.10, 11, 6)
+	m.blob(Vector3(-5.4, 1.0, -3.8), Vector3(5.6, 3.6, 5.2) * s, turf.darkened(0.10), 0.14, 8, 5)
+	for i in 7:
+		var way := Vector3(cos(TAU * i / 7.0 + 0.6), 0, sin(TAU * i / 7.0 + 0.6))
+		if way.z < 0.75:
+			m.blob(way * 9.9 * s + Vector3(0, 1.4, -1.0), Vector3(1.6, 1.2, 1.4), look.base, 0.3, 6, 4)
 	# A round door in a round frame.
-	var front := 6.4 * s
+	var front := 7.6 * s
 	var ring := 12
 	var middle := Vector3(0, 3.0, front + 0.8)
 	m.cone(Vector3(0, -3.0, front - 1.4), 4.8, 4.4, 3.8, look.base, 9, 0.06)
@@ -383,19 +406,19 @@ static func _mound(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> vo
 	if age:
 		m.blob(middle + Vector3(1.3, 0, 0.25), Vector3.ONE * 0.35, look.show, 0.0, 6, 4)
 	for side: float in [-1.0, 1.0]:
-		var at := Vector3(side * 4.9 * s, 3.4, 4.6 * s)
+		var at := Vector3(side * 5.3 * s, 3.2, 5.6 * s)
 		m.cone(at + Vector3(0, -0.2, 0), 1.5, 1.4, 0.2, look.frame, 8)
 		m.blob(at + Vector3(side * 0.5, 0.2, 0.7), Vector3(1.35, 1.35, 0.8), look.frame, 0.0, 8, 5)
 		m.blob(at + Vector3(side * 0.6, 0.2, 1.1), Vector3(0.95, 0.95, 0.6), LIGHT if kind != 1 else HOLE, 0.0, 8, 5)
 	# Pipes for the smoke, and mushrooms where it is warm.
 	for i in 1 + int(age > 1) + int(kind == 2):
-		var at := Vector3(-2.4 + i * 3.0, 6.4 * s, -2.0 - i)
+		var at := Vector3(-2.4 + i * 3.0, 5.4 * s, -2.0 - i)
 		m.limb(at, at + Vector3(0.5, 4.2 + age * 0.7 - i, 0), 0.95, look.base if age < 4 else look.show, 7)
 		m.cone(at + Vector3(0.5, 4.8 + age * 0.7 - i, 0), 1.6, 0.2, 1.1, look.roof, 7)
 		if age >= 4 and i == 0:
 			_smoke(m, at + Vector3(0.8, 10.0, 0), 1.0)
 	for i in 3:
-		var at := Vector3(5.6 + i * 1.1, 0.6, -2.0 + i * 2.2)
+		var at := Vector3(8.4 + i * 0.9, 1.0, -2.0 + i * 2.2)
 		m.cone(at, 0.4, 0.35, 1.7 + 0.5 * i, BONE, 5)
 		m.cone(at + Vector3(0, 1.6 + 0.5 * i, 0), 1.2, 0.2, 0.9, Color("#b5533c") if i % 2 else Color("#a45f98"), 7)
 	if kind == 3:
@@ -558,9 +581,9 @@ static func field(kind: int) -> ArrayMesh:
 			for i in 9:
 				m.leaf(Vector3(-4.4 + i * 1.1, 0.2, -1.6 + 1.6 * (i % 3)), Vector3(0.2, 1.4, 0.1), 2.0, 0.28, Color("#a5b955"))
 		3:
-			_box(m, Vector3(0, 0.02, 0), Vector3(5.15, 0.25, 3.5), Color("#9db950"))
+			_box(m, Vector3(0, 0.02, 0), Vector3(5.15, 0.25, 3.5), Color("#84a045"))
 			for i in 3:
-				m.blob(Vector3(-3.4 + i * 3.2, 0.7, sin(i * 2.0) * 1.8), Vector3(1.0, 0.8, 0.9), [Color("#dcae52"), Color("#8fae4a"), Color("#c9d06a")][i], 0.2, 6, 4)
+				m.blob(Vector3(-3.4 + i * 3.2, 0.7, sin(i * 2.0) * 1.8), Vector3(1.0, 0.8, 0.9), [Color("#dcae52"), Color("#8fae4a"), Color("#a5b04e")][i], 0.2, 6, 4)
 		_:
 			_box(m, Vector3(0, 0.05, 0), Vector3(5.15, 0.3, 3.4), soil)
 			for row: float in [-1.8, 0.0, 1.8]:

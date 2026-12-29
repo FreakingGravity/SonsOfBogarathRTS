@@ -1070,7 +1070,10 @@ func _build_ui() -> void:
 	_creature_tools.look_at.connect(_look_at)
 	_creature_tools.changed.connect(func():
 		_space.herds.show_world(world)
+		var before := _towns.habit_ids
 		_towns.habit_ids = _creatures.habits(WGTables.load_default().habits)
+		if _towns.habit_ids != before:
+			_town_hud.show_models()
 		_space.towns.dirty = true
 		_space.wake())
 	_space.herds.built.connect(_space.wake)

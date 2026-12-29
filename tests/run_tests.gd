@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, cities, city_screen. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "cities", "city_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2908,5 +2908,139 @@ func voyage() -> void:
 	while ui._relief_thread:
 		await process_frame
 	root.size = small
+	ui.queue_free()
+	await process_frame
+
+
+func cities() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables of cities are fine")
+	var w := build({"world_seed": 5}, tables)
+	# Which creature builds what.
+	var c := WGCreatures.new(w, tables)
+	var before := c.to_dict()
+	var ids := c.habits(tables.habits)
+	ok(ids.size() == w.starts.size() and ids[0] == "crowd" and c.to_dict() == before, "looking up habits changes no creature, and a player without one has plain goblins")
+	for player in range(1, w.starts.size()):
+		c.choose_for(player)
+		ok(WGCity.habit_of(c.nations[player].body, [], tables.habits) == ids[player], "nation %d already built the way its creature turned out" % player)
+	for pair in [["two_legged", "crowd"], ["four_legged", "herd"], ["winged", "roost"], ["serpent", "coil"], ["swimmer", "canal"], ["many_legged", "web"], ["cellar_mole", "burrow"]]:
+		ok(WGCity.habit_of(pair[0], [], tables.habits) == pair[1], "%s builds a %s" % pair)
+	ok(WGCity.habit_of("four_legged", ["stolen_goosewings"], tables.habits) == "roost", "wings from a card count for more than the legs")
+	c.reset(0)
+	c.practice.body = "mudsnout"
+	c.give(0)
+	ok(c.habits(tables.habits)[0] == "herd", "a creature made from a wild animal builds like that animal's body")
+	# How much of it there is.
+	var last := -1
+	for age in 5:
+		var n := WGCity.houses(tables.city, 40, age)
+		ok(n > last, "age %d has more houses (%d)" % [age, n])
+		last = n
+	ok(WGCity.houses(tables.city, 6, 4) == 0 and WGCity.houses(tables.city, 9999, 4) == int(tables.city.most), "a camp has none, and there is an end to it")
+
+	var m := w.cell_meters()
+	var shapes := {}
+	for habit in WGCity.HABITS:
+		var t := WGTowns.new(w, tables)
+		t.habit_ids.resize(t.towns.size())
+		t.habit_ids.fill(habit)
+		var me := t.towns[0]
+		for kind in ["hut", "camp", "garden", "totem", "hut"]:
+			var at := t._choose_spot(me, kind)
+			ok(at != Vector2.INF and t._ground_refusal(me, kind, at) == "", "%s: there is room for a %s" % [habit, kind])
+			t._add_building(me, kind, at, 1.0)
+		var saved := t.to_dict()
+		var plan := WGCity.plan(t, 0, 120, "star", 12)
+		ok(plan == WGCity.plan(t, 0, 120, "star", 12) and t.to_dict() == saved, "%s: the same town gives the same city, and stays as it was" % habit)
+		ok(plan.houses.size() >= 60, "%s: a city finds room for its houses (%d)" % [habit, plan.houses.size()])
+		ok(plan.streets.size() > 0 and plan.wall.size() > 20 and plan.gates.size() > 0 and plan.fields.size() > 3, "%s: with streets, a wall, %d gates and %d fields" % [habit, plan.gates.size(), plan.fields.size()])
+		var ways := t.supply_lines(0)
+		var good := true
+		for i in plan.houses.size():
+			var h: Dictionary = plan.houses[i]
+			good = good and t._stands(me.home, h.at) and t.owner_at(h.at) == 0
+			good = good and me.buildings.all(func(b): return b.at.distance_to(h.at) * m > float(t.kinds[b.kind].radius) + WGCity.HOUSE * h.size)
+			for j in i:
+				good = good and plan.houses[j].at.distance_to(h.at) * m >= WGCity.APART - 0.01
+			for way in ways:
+				for p: Vector2 in way.path:
+					good = good and p.distance_to(h.at) * m > 10.0
+		ok(good, "%s: houses stand on their own land, apart, and in nobody's way" % habit)
+		var smaller := WGCity.plan(t, 0, 48, "none", 0)
+		ok(smaller.houses == plan.houses.slice(0, smaller.houses.size()) and smaller.wall.is_empty(), "%s: a city grows by adding houses, not by moving them" % habit)
+		# A new building pushes houses aside, never the other way round.
+		var spot: Vector2 = plan.houses[plan.houses.size() / 2].at
+		if t._ground_refusal(me, "hut", spot) == "":
+			t._add_building(me, "hut", spot, 1.0)
+			ok(WGCity.plan(t, 0, 120, "none", 0).houses.all(func(h): return h.at.distance_to(spot) * m > 19.0), "%s: houses make room for a new building" % habit)
+		shapes[habit] = hash(plan.houses.map(func(h): return h.at))
+		for age in 5:
+			for kind in 4:
+				var made := WGCityMeshes.house(habit, age, kind)
+				ok(made.get_surface_count() == 1 and made.get_aabb().size.y > 5.0 and made.get_aabb().size.y < 90.0, "%s: house %d of age %d has walls and a roof" % [habit, kind, age])
+	var different := {}
+	for h in shapes.values():
+		different[h] = true
+	ok(different.size() == WGCity.HABITS.size(), "every habit gives another city")
+	# Nations that run themselves get along with all of them.
+	var all := WGTowns.new(w, tables)
+	all.habit_ids = PackedStringArray(["crowd", "herd", "roost", "burrow", "canal", "web"])
+	all.pass_time(700.0)
+	for t in all.towns.slice(1):
+		ok(t.buildings.size() > 5 and t.most >= t.folk.size(), "nation %d builds as a %s (%d buildings, %d goblins)" % [t.player, all.habit(t.player), t.buildings.size(), t.folk.size()])
+
+
+func city_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._show_town.button_pressed = true
+	ui._town_tools._pause.button_pressed = true
+	await process_frame
+	var t: WGTowns = ui._towns
+	var show: WGTowns3D = ui._space.towns
+	ok(t.habit(0) == "crowd" and t.age == 0, "a new game starts in the Stone Age with plain goblins")
+	ui._space.look_at_cell(t.hearth(0).at, 500.0, true)
+	for i in 5:
+		await process_frame
+	ok(not show._cities.has(0) or show._cities[0].plan.is_empty(), "a camp is no city")
+	t.towns[0].most = 40
+	show.dirty = true
+	for i in 5:
+		await process_frame
+	ok(show._cities.has(0) and show._cities[0].rows.keys().any(func(k): return k.begins_with("city_home_crowd")), "houses appear when the town has grown")
+	var plants: int = ui._space.scenery.keep_clear.size()
+	ok(plants > 10, "and nothing grows through them (%d places)" % plants)
+	# A creature with wings.
+	ui._creatures.choose_body(0, "winged")
+	ui._creature_tools.changed.emit()
+	t.age = 3
+	show.dirty = true
+	for i in 5:
+		await process_frame
+	ok(t.habit(0) == "roost" and show._cities[0].plan.habit == "roost" and show._age == 3, "a creature with wings and a later age change the city")
+	ok(show._cities[0].rows.has("city_wall_star") and show._cities[0].rows.has("city_bridge"), "with bastions and rope bridges")
+	# One more house at a time.
+	var count: float = show._cities[0].shown
+	t.towns[0].most = 50
+	ui._town_tools._pause.button_pressed = false
+	for i in 40:
+		await process_frame
+	var now: float = show._cities[0].shown
+	ok(now > count and now <= WGCity.houses(t.city, t.most_people(0), t.age), "new houses go up one after the other (%.1f, %.1f)" % [count, now])
+	# The creature sails along to the next island.
+	ui._town_tools._pause.button_pressed = true
+	ui._campaign._end(0, "city")
+	ui._on_sail(false)
+	while ui._thread.is_started():
+		await process_frame
+	for i in 5:
+		await process_frame
+	ok(ui._campaign.island == 2 and ui._creatures.nations[0].body == "winged" and ui._towns.habit(0) == "roost" and ui._towns.age == 1, "the creature and its way of building come along to the next island")
 	ui.queue_free()
 	await process_frame
