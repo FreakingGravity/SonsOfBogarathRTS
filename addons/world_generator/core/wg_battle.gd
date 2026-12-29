@@ -120,7 +120,7 @@ func _add_group(side: int, kind: String, card: Variant, left := 1.0) -> void:
 	var k: Dictionary = kinds[kind]
 	var count := maxi(roundi(int(k.folk) * left), 1)
 	var g := {"id": groups.size(), "side": side, "kind": kind, "card": card, "at": Vector2.ZERO, "path": PackedVector2Array(), "folk": [], "mode": "walk", "foe": -1,
-		"order": {}, "heard": {}, "nerve": 1.0, "hidden": false, "lurks": type == "ambush" and side == 0, "stones": int(k.get("stones", 0)), "clock": 0.0,
+		"order": {}, "heard": {}, "beat": false, "nerve": 1.0, "hidden": false, "lurks": type == "ambush" and side == 0, "stones": int(k.get("stones", 0)), "clock": 0.0,
 		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": count, "whole": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0}
 	for i in count:
 		g.folk.append({"at": Vector2.ZERO, "was": Vector2.ZERO, "yaw": 0.0, "gone": 0.0, "health": float(k.health), "wait": WGHash.unit(_seed, 9511, g.id, i), "aim": -1, "stuck": 0.0})
@@ -447,12 +447,19 @@ func _live(g: Dictionary) -> void:
 	for f: Dictionary in g.folk:
 		f.was = f.at
 		f.wait = maxf(f.wait - STEP, 0.0)
+	if g.mode == "pick_up" and k.has("pick_up"):
+		# One stone at a time, so whoever is chased away keeps what is in the bag.
+		var each := float(k.pick_up) / float(k.stones)
+		if int(g.clock / each) > int((g.clock - STEP) / each):
+			g.stones = mini(g.stones + ceili(STEP / each), int(k.stones))
 	_listen(g)
 	# Courage comes back slowly, faster beside a chief or a drum.
 	var brave := 0.008
+	g.beat = false
 	for o in groups:
 		if o.side == g.side and o.out == "" and o != g and o.kind in ["chief", "drums"] and o.at.distance_to(g.at) < float(kinds[o.kind].get("lift", 95.0)):
 			brave += 0.02
+			g.beat = g.beat or o.kind == "drums"
 	g.nerve = minf(g.nerve + brave * STEP, 1.0)
 	g.hidden = _hides(g)
 	g.dizzy = maxf(g.dizzy - STEP, 0.0)
@@ -631,9 +638,22 @@ func _aim_of(g: Dictionary) -> Vector2:
 		for o in groups:
 			if o.kind == "sledges" and o.out == "":
 				return o.at
-	if g.side == 1 and clock < 25.0:
+	if g.side == 1 and clock < 8.0:
+		# Holds the line, but not while a friend is being hit.
+		for o in groups:
+			if o.side == 1 and o != g and o.out == "" and o.mode == "fight":
+				return o.at
 		return g.at
-	return field.starts[1 - g.side] if clock > 25.0 else field.middle
+	if clock <= 25.0:
+		return field.middle
+	# Everybody follows the noise in the end.
+	var them := field.starts[1 - g.side]
+	var least := INF
+	for o in groups:
+		if o.side != g.side and o.out == "" and o.mode != "flee" and o.at.distance_to(g.at) < least:
+			least = o.at.distance_to(g.at)
+			them = o.at
+	return them
 
 
 func _idle(g: Dictionary) -> void:
@@ -677,15 +697,14 @@ func _think_skirmish(g: Dictionary, k: Dictionary) -> void:
 			return
 		_attack(g, near)
 		return
-	if g.stones <= 0:
-		if g.mode != "pick_up":
-			_set_mode(g, "pick_up")
-			g.path = PackedVector2Array()
-			happened.emit(g.side, "stones", g.id)
-		elif g.clock >= float(k.pick_up):
-			g.stones = int(k.stones)
-			_set_mode(g, "walk")
-		return
+	if g.stones <= 0 and g.mode != "pick_up":
+		_set_mode(g, "pick_up")
+		g.path = PackedVector2Array()
+		happened.emit(g.side, "stones", g.id)
+	if g.mode == "pick_up":
+		if g.stones < int(k.stones):
+			return
+		_set_mode(g, "walk")
 	var foe := _pick(g, float(k.range) + 90.0 if not g.lurks else float(k.range), func(o, far): return far * (0.7 if o.mode == "fight" else 1.0) * (1.6 if kinds[o.kind].has("block") else 1.0))
 	if foe < 0:
 		_idle(g)
@@ -885,10 +904,7 @@ func _pace(g: Dictionary, k: Dictionary) -> float:
 		"flee": out *= 1.2
 		"charge", "wild": out *= 1.45
 		"pounce": out *= 1.2
-	for o in groups:
-		if o.side == g.side and o.kind == "drums" and o.out == "" and o != g and o.at.distance_to(g.at) < float(kinds.drums.lift):
-			return out * 1.12
-	return out
+	return out * (1.12 if g.beat else 1.0)
 
 
 func _move(g: Dictionary, k: Dictionary) -> void:
@@ -993,6 +1009,8 @@ func _strike(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary, i: in
 	luck += clampf(high * 0.04, -0.12, 0.15)
 	if g.mode == "gasp":
 		luck *= 0.5
+	if g.beat:
+		luck *= 1.0 + float(kinds.drums.get("beat", 0.0))
 	var first: bool = f.get("first", false)
 	var fk: Dictionary = kinds[foe.kind]
 	var other: Dictionary = foe.folk[i]
@@ -1016,7 +1034,7 @@ func _strike(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary, i: in
 
 
 func _throw(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary) -> void:
-	if f.wait > 0.0 or g.stones <= 0 or g.mode != "walk" or not g.path.is_empty() or foe.folk.is_empty():
+	if f.wait > 0.0 or g.stones <= 0 or g.mode != "walk" or foe.folk.is_empty():
 		return
 	var high := field.height(g.at) - field.height(foe.at)
 	if f.at.distance_to(foe.at) > float(k.range) * (1.0 + clampf(high * 0.015, -0.2, 0.3)) or foe.hidden or _under(g, "blind") == 0.0:
@@ -1026,9 +1044,13 @@ func _throw(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary) -> voi
 	var i := int(_roll() * foe.folk.size())
 	var to: Vector2 = foe.folk[i].at
 	f.yaw = _yaw(to - f.at, f.yaw)
-	var luck := float(k.throw) * (0.55 if field.woods(foe.at) else 1.0) + clampf(high * 0.02, -0.1, 0.15)
+	# Over the shoulder and on the run it works about half as well.
+	var luck := float(k.throw) * (0.55 if field.woods(foe.at) else 1.0) * (1.0 if g.path.is_empty() else 0.55) + clampf(high * 0.02, -0.1, 0.15)
 	var fk: Dictionary = kinds[foe.kind]
 	var other: Dictionary = foe.folk[i]
+	if fk.has("animal"):
+		# Hard to miss.
+		luck = maxf(luck * 1.6, 0.5)
 	if Vector2(-sin(other.yaw), -cos(other.yaw)).dot((f.at - to).normalized()) > 0.0:
 		luck *= 1.0 - float(fk.get("block", 0.0))
 	var hits := _roll() < luck
