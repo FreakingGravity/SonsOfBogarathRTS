@@ -19,6 +19,13 @@ const SPIRAL := 54.0
 const SPOKES := 8
 ## Templates place buildings up to this far from the hearth.
 const PLOTS_REACH := 300.0
+## Directions and metres between the samples of the land, and how far they go. See lay().
+const LAY_WAYS := 72
+const LAY_STEP := 8.0
+const LAY_REACH := 720.0
+## Houses keep off ground steeper than this, and streets and walls off ground steeper than that.
+const STEEP := 0.30
+const TOO_STEEP := 0.42
 
 
 ## The habit that fits a creature. What its cards did to it counts for more than the body it started with. A
@@ -377,6 +384,154 @@ static func plots(habit: String, salt: int) -> Array[Dictionary]:
 	return out
 
 
+# --- Bending to the land -------------------------------------------------------------------
+
+## How the ground around a hearth pulls a plan out of shape, or {} where there is nothing to bend to. Every
+## layout is thought up on a flat table. On the ground, steep land counts for more metres than it has, so rings draw
+## in where a hill begins. Roads lean away from slopes, and the last ring runs along the shore or the foot of a
+## cliff: { far, lean } hold the true distance and the turn for each direction and distance, INF where nothing goes.
+static func lay(towns: WGTowns, player: int) -> Dictionary:
+	var world := towns._world
+	var t := towns.towns[player]
+	var m := world.cell_meters()
+	var home: Vector2 = t.buildings[0].at
+	var steps := int(LAY_REACH / LAY_STEP)
+	# What lies in every direction.
+	var steep := PackedFloat32Array()
+	steep.resize(LAY_WAYS * steps)
+	var good := PackedByteArray()
+	good.resize(LAY_WAYS * steps)
+	for a in LAY_WAYS:
+		var way := Vector2.from_angle(TAU * a / LAY_WAYS) * LAY_STEP / m
+		for k in steps:
+			var cell := home + way * k
+			good[a * steps + k] = int(towns._stands(t.home, cell))
+			steep[a * steps + k] = grade(world, t.home, cell)
+	var lean := PackedFloat32Array()
+	lean.resize(LAY_WAYS * steps)
+	for a in LAY_WAYS:
+		var turned := 0.0
+		for k in range(4, steps):
+			var before := 0.0
+			var after := 0.0
+			for off in range(1, 5):
+				before += _hard(steep, good, posmod(a - off, LAY_WAYS) * steps + k)
+				after += _hard(steep, good, (a + off) % LAY_WAYS * steps + k)
+			turned = clampf(turned + (before - after) * 0.013, -0.34, 0.34)
+			lean[a * steps + k] = turned
+	lean = _even(lean, steps)
+	var far := PackedFloat32Array()
+	far.resize(LAY_WAYS * steps)
+	far.fill(INF)
+	for a in LAY_WAYS:
+		var gone := 0.0
+		var next := 0
+		var shore := -1.0
+		var blocked := 0
+		for k in steps:
+			var i := a * steps + k
+			# A brook is stepped over. A lake, the sea or a wall of rock is the end.
+			if good[i]:
+				blocked = 0
+			else:
+				blocked += 1
+				if blocked * LAY_STEP > 56.0:
+					shore = (k - blocked) * LAY_STEP - 9.0
+					break
+			while next * LAY_STEP <= gone and next < steps:
+				far[a * steps + next] = k * LAY_STEP
+				next += 1
+			gone += LAY_STEP * (1.0 + 2.2 * clampf(steep[i] - 0.10, 0.0, 0.5))
+		if shore >= 0.0:
+			for j in steps:
+				var now := a * steps + j
+				if far[now] > shore:
+					# The next street or two that would lie in the water run beside it instead.
+					far[now] = shore if j * LAY_STEP < gone + 26.0 and shore > 50.0 else INF
+	far = _even(far, steps)
+	return {"home": home, "steps": steps, "far": far, "lean": lean, "salt": salt_of(towns, player)}
+
+
+static func _hard(steep: PackedFloat32Array, good: PackedByteArray, i: int) -> float:
+	return minf(steep[i], 0.8) if good[i] else 0.8
+
+
+## Neighbouring directions agree with each other, so that lines stay lines.
+static func _even(values: PackedFloat32Array, steps: int) -> PackedFloat32Array:
+	for turn in 3:
+		var out := values.duplicate()
+		for a in LAY_WAYS:
+			for k in steps:
+				var i := a * steps + k
+				var one := values[posmod(a - 1, LAY_WAYS) * steps + k]
+				var two := values[(a + 1) % LAY_WAYS * steps + k]
+				if values[i] != INF:
+					out[i] = (values[i] * 2.0 + (one if one != INF else values[i]) + (two if two != INF else values[i])) * 0.25
+		values = out
+	return values
+
+
+## How steep the ground is, as metres up for each metre along. Caves count as flat.
+static func grade(world: WGWorld, home: String, cell: Vector2) -> float:
+	if WGWorld.layer_of(home) >= 0:
+		return 0.0
+	var n := world.size
+	var c := Vector2i(cell.floor()).clampi(1, n - 2)
+	var i := c.y * n + c.x
+	var h := world.height
+	return Vector2(h[i + 1] - h[i - 1], h[i + n] - h[i - n]).length() / (2.0 * world.cell_meters())
+
+
+## Where a place of the plan ends up on the ground, in metres from the hearth, with how far it turned in z. x is INF
+## where the plan has no room.
+static func bend(land: Dictionary, at: Vector2) -> Vector3:
+	if land.is_empty():
+		return Vector3(at.x, at.y, 0.0)
+	var steps: int = land.steps
+	var r := at.length()
+	var x := fposmod(at.angle(), TAU) / TAU * LAY_WAYS
+	var y := r / LAY_STEP
+	if y >= steps - 1.001:
+		return Vector3(INF, INF, 0.0)
+	var a := int(x) % LAY_WAYS * steps + int(y)
+	var b := (int(x) + 1) % LAY_WAYS * steps + int(y)
+	var far: PackedFloat32Array = land.far
+	var lean: PackedFloat32Array = land.lean
+	if far[a] == INF or far[b] == INF or far[a + 1] == INF or far[b + 1] == INF:
+		return Vector3(INF, INF, 0.0)
+	var fx := x - int(x)
+	var fy := y - int(y)
+	var long := lerpf(lerpf(far[a], far[a + 1], fy), lerpf(far[b], far[b + 1], fy), fx)
+	var turn := lerpf(lerpf(lean[a], lean[a + 1], fy), lerpf(lean[b], lean[b + 1], fy), fx)
+	var out := Vector2.from_angle(at.angle() + turn) * long
+	# Nobody had a ruler.
+	var loose := smoothstep(36.0, 80.0, long) * 4.5
+	var s := float(int(land.salt) % 1000)
+	out += Vector2(sin(at.y / 31.0 + s) + 0.6 * sin(at.x / 17.0 + s * 1.7), sin(at.x / 29.0 + s * 2.3) + 0.6 * sin(at.y / 19.0 + s * 0.7)) * loose * 0.6
+	return Vector3(out.x, out.y, turn)
+
+
+## Streets bent to the land, in as many pieces as it leaves of them.
+static func _bent(land: Dictionary, some: Array[Dictionary]) -> Array[Dictionary]:
+	if land.is_empty():
+		return some
+	var out: Array[Dictionary] = []
+	for s in some:
+		var line := PackedVector2Array()
+		for p: Vector2 in s.line:
+			var to := bend(land, p)
+			if to.x != INF and (line.is_empty() or line[-1].distance_to(Vector2(to.x, to.y)) < 48.0):
+				if line.is_empty() or line[-1].distance_to(Vector2(to.x, to.y)) > 2.0:
+					line.append(Vector2(to.x, to.y))
+				continue
+			if line.size() > 1:
+				out.append(s.merged({"line": line}, true))
+			line = PackedVector2Array()
+		if line.size() > 1:
+			out.append(s.merged({"line": line}, true))
+	return out
+
+
 static func salt_of(towns: WGTowns, player: int) -> int:
 	return WGHash.combine(player, 9301, towns._world.final_seed)
 
@@ -389,7 +544,7 @@ static func sketch(towns: WGTowns, player: int, reach: float) -> Array[PackedVec
 	var yards := 0
 	while habit == "herd" and yard_at(yards, salt).length() < reach:
 		yards += 1
-	for s in _on_ground(towns, player, streets(habit, salt, maxf(reach - 40.0, 40.0), yards)):
+	for s in _on_ground(towns, player, _bent(towns.lay(player), streets(habit, salt, maxf(reach - 40.0, 40.0), yards))):
 		out.append(s.line)
 	return out
 
@@ -404,7 +559,7 @@ static func _on_ground(towns: WGTowns, player: int, some: Array[Dictionary]) -> 
 		var line := PackedVector2Array()
 		for p: Vector2 in s.line:
 			var cell := home + p / m
-			if towns._stands(t.home, cell) and not _in_building(towns, cell, 1.0):
+			if towns._stands(t.home, cell) and grade(towns._world, t.home, cell) < TOO_STEEP and not _in_building(towns, cell, 1.0):
 				line.append(cell)
 				continue
 			if line.size() > 1:
@@ -519,9 +674,15 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 		return out
 	# Houses.
 	var taken := {}
+	var land := towns.lay(player)
 	for s in slots(habit, salt):
 		if out.houses.size() >= count:
 			break
+		var to := bend(land, s.at)
+		if to.x == INF:
+			continue
+		s.at = Vector2(to.x, to.y)
+		s.turn += to.z
 		var key := Vector2i((s.at / APART).floor())
 		var near := false
 		for y in range(-1, 2):
@@ -531,7 +692,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 		if near:
 			continue
 		var cell: Vector2 = home + s.at / m
-		if not _free(towns, t, ways, cell, HOUSE * s.size, true):
+		if grade(world, t.home, cell) > STEEP or not _free(towns, t, ways, cell, HOUSE * s.size, true):
 			continue
 		if not taken.has(key):
 			taken[key] = []
@@ -544,11 +705,12 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 	var yards := 0
 	if habit == "herd":
 		while yard_at(yards, salt).length() < out.reach:
-			var at := yard_at(yards, salt)
-			if _free(towns, t, ways, home + at / m, 15.0, false):
+			var to := bend(land, yard_at(yards, salt))
+			var at := Vector2(to.x, to.y)
+			if to.x != INF and _free(towns, t, ways, home + at / m, 15.0, false):
 				out.yards.append({"at": home + at / m, "turn": atan2(at.x, -at.y)})
 			yards += 1
-	var plans := streets(habit, salt, reach, yards)
+	var plans := _bent(land, streets(habit, salt, reach, yards))
 	if count <= 0:
 		# No city yet. Only the bits of street that somebody needs.
 		var some: Array[Dictionary] = []
@@ -601,7 +763,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 				var line := _split(a.lerp(b, from), a.lerp(b, to), 11.0)
 				for j in line.size() - 1:
 					var middle := home + (line[j] + line[j + 1]) * 0.5 / m
-					if towns._stands(t.home, home + line[j] / m) and towns._stands(t.home, home + line[j + 1] / m) and not _in_building(towns, middle, 4.0) and not _on_node(towns, middle, 9.0):
+					if grade(world, t.home, middle) < TOO_STEEP and towns._stands(t.home, home + line[j] / m) and towns._stands(t.home, home + line[j + 1] / m) and not _in_building(towns, middle, 4.0) and not _on_node(towns, middle, 9.0):
 						out.wall.append([home + line[j] / m, home + line[j + 1] / m, j == 0 and k == 0])
 						out.reach = maxf(out.reach, line[j].length())
 	# Fields outside, along the roads that lead away.

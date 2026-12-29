@@ -73,6 +73,8 @@ var _routes := {}
 var _blocked: Array[Vector3] = []
 ## The template of every nation: { habit, plots }.
 var _templates := {}
+## How the land around every hearth bends the plan of its town. See WGCity.lay().
+var _lays := {}
 
 
 func _init(world: WGWorld = null, tables: WGTables = null) -> void:
@@ -110,6 +112,7 @@ func use(world: WGWorld) -> void:
 	for home: String in ["land", "sea", "deep"]:
 		_lands[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
 	_templates.clear()
+	_lays.clear()
 	for r in world.resources:
 		if r.layer == layer_at(r.pos) and rules.gives.has(r.id):
 			_nodes[r.pos] = {"id": r.id, "good": rules.gives[r.id], "amount": r.amount}
@@ -527,15 +530,32 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 	if _templates.get(player, {}).get("habit", "") != habit(player):
 		_templates[player] = {"habit": habit(player), "plots": WGCity.plots(habit(player), WGCity.salt_of(self, player))}
 	var home: Vector2 = hearth(player).at
-	for p: Dictionary in _templates[player].plots:
-		if out.size() >= most:
-			break
-		if p.role != role:
-			continue
-		var cell := _room_near(t, kind, home + p.at / _world.cell_meters(), 2)
-		if cell != Vector2.INF:
-			out.append({"at": cell, "turn": p.turn, "role": role})
+	var m := _world.cell_meters()
+	# Gentle ground first. Where the land leaves too few places, slopes will do, and then the plan as it was
+	# drawn, so nobody is worse off for living in the hills.
+	for turn in 3:
+		for p: Dictionary in _templates[player].plots:
+			if out.size() >= most:
+				break
+			if p.role != role:
+				continue
+			var to := WGCity.bend(lay(player) if turn < 2 else {}, p.at)
+			if to.x == INF:
+				continue
+			var cell := _room_near(t, kind, home + Vector2(to.x, to.y) / m, 2)
+			if cell == Vector2.INF or (turn == 0 and WGCity.grade(_world, t.home, cell) > WGCity.STEEP):
+				continue
+			if out.all(func(o): return o.at.distance_to(cell) * m > 43.0):
+				out.append({"at": cell, "turn": p.turn + to.z, "role": role})
+	if out.size() > 1:
+		out.sort_custom(func(a, b): return a.at.distance_squared_to(home) < b.at.distance_squared_to(home))
 	return out
+
+
+func lay(player: int) -> Dictionary:
+	if not _lays.has(player) or _lays[player].home != hearth(player).at:
+		_lays[player] = WGCity.lay(self, player)
+	return _lays[player]
 
 
 ## The place itself, or one a few steps beside it, that has room for a building. INF if there is none.
