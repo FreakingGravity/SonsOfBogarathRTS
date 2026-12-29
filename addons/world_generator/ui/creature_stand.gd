@@ -15,6 +15,7 @@ var yaw := 0.6
 ## 1 when it has just landed, then it wobbles until 0.
 var bounce := 0.0
 
+var _pixels := Vector2i.ZERO
 var _wanted := {}
 var _shown := ""
 var _making := ""
@@ -30,7 +31,8 @@ var _clock := 0.0
 func _init(pixels := Vector2i(150, 100)) -> void:
 	own_world_3d = true
 	transparent_bg = true
-	size = pixels
+	_pixels = pixels
+	add_to_group(WGView3D.GROUP)
 	render_target_update_mode = UPDATE_DISABLED
 	process_mode = PROCESS_MODE_ALWAYS
 	_look.shader = preload("res://addons/world_generator/view3d/creature.gdshader")
@@ -57,6 +59,16 @@ func _init(pixels := Vector2i(150, 100)) -> void:
 	sheet.material_override = ink
 	sheet.position = Vector3(0, 0, -2)
 	_camera.add_child(sheet)
+	refit()
+
+
+## Large pixels, or a smooth picture, see WGView3D.pixelated.
+func refit() -> void:
+	size = _pixels if WGView3D.pixelated else _pixels * 2
+	msaa_3d = Viewport.MSAA_DISABLED if WGView3D.pixelated else Viewport.MSAA_4X
+	WGView3D.smoothen(self, 0.0 if WGView3D.pixelated else 1.5)
+	if _multi.instance_count > 0:
+		_refresh()
 
 
 func _exit_tree() -> void:
@@ -117,7 +129,7 @@ func _place() -> void:
 	var middle := _box.get_center()
 	var wide := Vector2(_box.size.x, _box.size.z).length() * 0.5
 	var shape := float(size.x) / size.y
-	var away := maxf(_box.size.y * 0.5 + wide * 0.30, wide * 0.92 / shape) / tan(deg_to_rad(13.0)) * 0.84 + wide * 0.15
+	var away := maxf(_box.size.y * 0.5 + wide * 0.30, wide * 0.92 / shape) / tan(deg_to_rad(13.0)) * 1.0 + wide * 0.15
 	_camera.position = Vector3(0, middle.y, 0) + Vector3(0, sin(0.24), cos(0.24)) * away
 	_camera.basis = Basis.looking_at(Vector3(0, middle.y, 0) - _camera.position)
 

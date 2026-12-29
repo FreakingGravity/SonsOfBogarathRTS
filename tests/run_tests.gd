@@ -2033,6 +2033,23 @@ func town_screen() -> void:
 			break
 	ok(good != Vector2.INF, "there is room for a hut in view")
 	press.call(box.get_center(), true)
+	move.call(Vector2(hud.size.x * 0.5, 200))
+	await process_frame
+	ok(view.towns.guide.places.size() > 0 and view.towns.guide.streets.size() > 0 and hud.advice().begins_with("Ring Town"), "the template of a Ring Town lies on the ground")
+	var room := Rect2(Vector2(20, 140), hud.size - Vector2(330, 320))
+	var snapped_to := {}
+	for p: Dictionary in view.towns.guide.places:
+		var on := hud._on_screen(view.terrain.to_world(p.at, true)) + Vector2(9, 6)
+		if room.has_point(on) and snapped_to.is_empty():
+			move.call(on)
+			await process_frame
+			if view.towns.ghost.get("cell", Vector2.INF) == p.at:
+				snapped_to = p
+	ok(not snapped_to.is_empty() and view.towns.ghost.fits and view.towns.ghost.turn == snapped_to.turn, "a hut jumps to the plot next to the hand")
+	move.call(box.get_center())
+	press.call(box.get_center(), false)
+	ok(view.towns.guide.is_empty() and t.towns[0].buildings.size() == 1, "the template is gone when the hand is empty")
+	press.call(box.get_center(), true)
 	move.call(good)
 	await process_frame
 	ok(view.towns.ghost.get("fits", false), "it shows where the hut would stand")
@@ -2860,6 +2877,53 @@ func cities() -> void:
 			for kind in 4:
 				var made := WGCityMeshes.house(habit, age, kind)
 				ok(made.get_surface_count() == 1 and made.get_aabb().size.y > 5.0 and made.get_aabb().size.y < 90.0, "%s: house %d of age %d has walls and a roof" % [habit, kind, age])
+	# Templates: a base that follows one.
+	var plans := {}
+	for habit in WGCity.HABITS:
+		var t := WGTowns.new(w, tables)
+		t.habit_ids.resize(t.towns.size())
+		t.habit_ids.fill(habit)
+		var me := t.towns[0]
+		var before_that := t.to_dict()
+		var salt := WGCity.salt_of(t, 0)
+		var plots := WGCity.plots(habit, salt)
+		var apart := true
+		var streets := WGCity.streets(habit, salt, 300.0)
+		for i in plots.size():
+			if plots[i].role == "edge":
+				continue
+			for j in i:
+				apart = apart and plots[i].at.distance_to(plots[j].at) >= 43.9
+		ok(plots == WGCity.plots(habit, salt) and apart, "%s: the template is always the same, and its plots don't overlap" % habit)
+		ok(plots.filter(func(p): return p.role == "home").size() >= 12 and plots.filter(func(p): return p.role == "work").size() >= 6 and plots.any(func(p): return p.role == "edge"), "%s: it has plots for homes, work and totems" % habit)
+		for kind in t.kinds:
+			if t.kinds[kind].get("start", false):
+				continue
+			var some := t.places(0, kind)
+			ok(some.size() > 0 and some.all(func(p): return t._ground_refusal(me, kind, p.at) == "" and t.owner_at(p.at) == 0), "%s: free plots for a %s (%d)" % [habit, kind, some.size()])
+		ok(t.to_dict() == before_that, "%s: looking at the template changes nothing" % habit)
+		plans[habit] = hash(plots)
+		for good in WGTowns.GOODS:
+			me.goods[good] = 9000.0
+		for kind in ["hut", "hut", "garden", "hut", "yard", "hut"]:
+			var p: Dictionary = t.places(0, kind)[0]
+			ok(t.build(0, kind, p.at, p) == "", "%s: a %s goes up on its plot" % [habit, kind])
+			me.buildings[-1].done = 1.0
+		var small := WGCity.plan(t, 0, 0, "none", 0)
+		ok(small.houses.is_empty() and small.streets.size() > 0, "%s: streets lead to them before there is a city" % habit)
+		var again := WGTowns.from_dict(bytes_to_var(var_to_bytes(t.to_dict())), w, tables)
+		ok(again.towns[0].buildings[1].plot and is_equal_approx(again.towns[0].buildings[1].turn, me.buildings[1].turn), "%s: a save knows them" % habit)
+		var town := WGCity.plan(t, 0, 48, "stone", 0)
+		var ring := PackedVector2Array(town.wall.map(func(p): return p[0]))
+		var home: Vector2 = t.hearth(0).at
+		var most := 0.0
+		for p in ring:
+			most = maxf(most, p.distance_to(home))
+		ok(me.buildings.all(func(b): return b.at.distance_to(home) < most) and town.houses.size() >= 20, "%s: the wall goes around them, and %d houses fit between" % [habit, town.houses.size()])
+	var kinds_of_plan := {}
+	for h in plans.values():
+		kinds_of_plan[h] = true
+	ok(kinds_of_plan.size() == WGCity.HABITS.size(), "every habit has its own template")
 	var different := {}
 	for h in shapes.values():
 		different[h] = true
@@ -2870,6 +2934,7 @@ func cities() -> void:
 	all.pass_time(700.0)
 	for t in all.towns.slice(1):
 		ok(t.buildings.size() > 5 and t.most >= t.folk.size(), "nation %d builds as a %s (%d buildings, %d goblins)" % [t.player, all.habit(t.player), t.buildings.size(), t.folk.size()])
+		ok(t.buildings.filter(func(b): return b.get("plot", false)).size() >= 2, "nation %d follows its template" % t.player)
 
 
 func city_screen() -> void:
@@ -3338,7 +3403,8 @@ func menu() -> void:
 	var game := WGGameShell.new()
 	# Never touches the campaign somebody is playing.
 	game.save_file = "user://test_campaign.bgw"
-	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw"]:
+	game.settings_file = "user://test_settings.cfg"
+	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw", "user://test_settings.cfg"]:
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)
 	root.add_child(game)
@@ -3374,6 +3440,34 @@ func menu() -> void:
 	ok(tab.dev and tab._panel.visible and tab._toolbar.visible and tab._town_tools.visible, "F1 shows the dev tools")
 	key.call(KEY_F1)
 	ok(not tab.dev and not tab._panel.visible and tab._town_hud.visible, "F1 hides them again")
+	var space: WGView3D = tab._space
+	var strokes := func(node: GeometryInstance3D) -> float:
+		var width = node.material_override.get_shader_parameter("smooth_ink")
+		return 0.0 if width == null else width
+	ok(space._holder.stretch_shrink > 1 and strokes.call(space.terrain) == 0.0, "the game starts in large pixels")
+	game._show_settings(game._close_sheet)
+	var tick: CheckBox = game._sheet.find_children("", "CheckBox", true, false)[2]
+	tick.button_pressed = false
+	ok(space._holder.stretch_shrink == 1 and strokes.call(space.terrain) >= 1.0 and strokes.call(space._ink) >= 1.0, "without the pixelated look the world is drawn smoothly")
+	ok(tab._town_hud._art > WGTownHud.ART, "and so are the buildings on the shelf")
+	var late := MeshInstance3D.new()
+	late.material_override = ShaderMaterial.new()
+	late.material_override.shader = preload("res://addons/world_generator/view3d/prop.gdshader")
+	space.stage().add_child(late)
+	space.wake()
+	for i in 3:
+		await process_frame
+	ok(strokes.call(late) >= 1.0, "what is built later is drawn smoothly too")
+	late.queue_free()
+	game._keep_settings()
+	var again := WGGameShell.new()
+	again.settings_file = game.settings_file
+	again._load_settings()
+	ok(again.settings.pixelated == false, "the choice is remembered")
+	again.free()
+	tick.button_pressed = true
+	ok(space._holder.stretch_shrink > 1 and strokes.call(space.terrain) == 0.0 and tab._town_hud._art == WGTownHud.ART, "the large pixels come back")
+	game._close_sheet()
 	# Esc first lets go of what is in the hand.
 	tab._town_hud._pressed = true
 	key.call(KEY_ESCAPE)
@@ -3399,10 +3493,10 @@ func menu() -> void:
 	tab._space._distance_to = tab._space._farthest()
 	tab._space._jump()
 	tab._space.wake()
-	for i in 200:
+	# It is drawn by a thread, which takes a while on a busy computer.
+	var patience := Time.get_ticks_msec() + 60000
+	while not tab._space.war_map.covers() and Time.get_ticks_msec() < patience:
 		await process_frame
-		if tab._space.war_map.covers():
-			break
 	ok(tab._space.war_map.covers(), "the war map opens without the dev tools")
 	ok(await game.save_game(), "the campaign is saved")
 	clock = tab._towns.clock
@@ -3626,7 +3720,8 @@ func handbook() -> void:
 
 	var game := WGGameShell.new()
 	game.save_file = "user://test_campaign.bgw"
-	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw"]:
+	game.settings_file = "user://test_settings.cfg"
+	for file in ["user://test_campaign.bgw", "user://test_campaign_before.bgw", "user://test_settings.cfg"]:
 		if FileAccess.file_exists(file):
 			DirAccess.remove_absolute(file)
 	root.add_child(game)

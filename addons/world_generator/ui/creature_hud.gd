@@ -69,6 +69,7 @@ var _said := 0
 var _flying: Array[Dictionary] = []
 var _puffs: Array[Dictionary] = []
 var _base: MultiMesh
+var _strokes := 0.0
 var _box := AABB(Vector3(-1, 0, -1), Vector3(2, 1.4, 2))
 var _aim_box := _box
 
@@ -633,10 +634,15 @@ func _draw_bodies() -> void:
 
 func _draw_table() -> void:
 	var box := _table()
-	var shrink := maxi(roundi(size.x / 480.0), 2)
+	var shrink := maxi(roundi(size.x / 480.0), 2) if WGView3D.pixelated else 1
 	var fits := Vector2i(maxi(int(box.size.x) / shrink, 16), maxi(int(box.size.y) / shrink, 16))
 	if _viewport.size != fits:
 		_viewport.size = fits
+	var strokes := WGView3D.stroke_width(size.x)
+	if strokes != _strokes:
+		_strokes = strokes
+		_viewport.msaa_3d = Viewport.MSAA_4X if strokes > 0.0 else Viewport.MSAA_DISABLED
+		WGView3D.smoothen(_viewport, strokes)
 	draw_rect(box.grow(5), INK)
 	draw_rect(box.grow(3), WGStone.RIM)
 	draw_rect(box.grow(1), INK)

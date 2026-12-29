@@ -19,6 +19,7 @@ void vertex() {
 void fragment() {
 	vec2 cell = mod(floor(FRAGCOORD.xy), 2.0);
 	float grid = (cell.x * 2.0 + abs(cell.x - cell.y) + 0.5) / 4.0;
+	grid = smooth_ink > 0.0 ? 0.5 : grid;
 	float tongue = along + 0.22 * sin(turn * 18.85 + clock * 31.0) * along;
 	if (tongue > 0.62 + grid * 0.38) {
 		discard;

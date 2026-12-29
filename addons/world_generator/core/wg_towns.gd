@@ -64,6 +64,8 @@ var _pieces := {}
 var _roads := {}
 var _routes := {}
 var _blocked: Array[Vector3] = []
+## The template of every nation: { habit, plots }.
+var _templates := {}
 
 
 func _init(world: WGWorld = null, tables: WGTables = null) -> void:
@@ -99,6 +101,7 @@ func use(world: WGWorld) -> void:
 	world.forget_ground()
 	for home: String in ["land", "sea", "deep"]:
 		_lands[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
+	_templates.clear()
 	for r in world.resources:
 		if r.layer == layer_at(r.pos) and rules.gives.has(r.id):
 			_nodes[r.pos] = {"id": r.id, "good": rules.gives[r.id], "amount": r.amount}
@@ -389,8 +392,8 @@ func let_go(player: int, id: int) -> void:
 
 
 ## Puts up a building. It costs its goods right away, and the nearest villager with nothing better to do
-## comes to build it. Returns why not, or "".
-func build(player: int, kind: String, cell: Vector2) -> String:
+## comes to build it. plot is the place from places() it is set on, if any. Returns why not, or "".
+func build(player: int, kind: String, cell: Vector2, plot := {}) -> String:
 	var why := refusal(player, kind, cell)
 	if why != "":
 		return why
@@ -398,6 +401,9 @@ func build(player: int, kind: String, cell: Vector2) -> String:
 	for good: String in kinds[kind].cost:
 		t.goods[good] -= float(kinds[kind].cost[good])
 	var b := _add_building(t, kind, cell, 0.0)
+	if plot:
+		b.turn = plot.turn
+		b.plot = plot.role in ["home", "work"]
 	_call_builder(t, b)
 	happened.emit(player, "placed", b.id)
 	return ""
@@ -417,6 +423,70 @@ func refusal(player: int, kind: String, cell: Vector2) -> String:
 	if owner_at(cell, t.home) != player:
 		return "That is outside the border."
 	return "There is no way to it." if route(player, hearth(player).at, cell).is_empty() else ""
+
+
+## The places a building of this kind belongs to by the way the nation's towns grow, the nearest first: { at (cell),
+## turn, role }. Only those that are free now. It can still be built anywhere else.
+func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var role: String = kinds[kind].get("plot", "")
+	var t := towns[player]
+	if role == "":
+		return out
+	if role == "store":
+		return _store_places(t, kind, mini(most, 4))
+	if _templates.get(player, {}).get("habit", "") != habit(player):
+		_templates[player] = {"habit": habit(player), "plots": WGCity.plots(habit(player), WGCity.salt_of(self, player))}
+	var home: Vector2 = hearth(player).at
+	for p: Dictionary in _templates[player].plots:
+		if out.size() >= most:
+			break
+		if p.role != role:
+			continue
+		var cell := _room_near(t, kind, home + p.at / _world.cell_meters(), 2)
+		if cell != Vector2.INF:
+			out.append({"at": cell, "turn": p.turn, "role": role})
+	return out
+
+
+## The place itself, or one a few steps beside it, that has room for a building. INF if there is none.
+func _room_near(t: Dictionary, kind: String, cell: Vector2, rings: int) -> Vector2:
+	for i in 1 + rings * 8:
+		var spot := cell
+		if i > 0:
+			spot += Vector2.from_angle(i * TAU / 8.0) * 6.0 * ((i - 1) / 8 + 1) / _world.cell_meters()
+		if owner_at(spot, t.home) == t.player and _ground_refusal(t, kind, spot) == "":
+			return spot
+	return Vector2.INF
+
+
+## Camps belong next to the places to gather, not to any street: where there are many of them, far from home.
+func _store_places(t: Dictionary, kind: String, most: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var m := _world.cell_meters()
+	var drops: Array = t.buildings.filter(func(b): return kinds[b.kind].get("drop", false)).map(func(b): return b.at)
+	var near: Array[Vector2] = []
+	for n: Vector2i in _nodes:
+		var spot := Vector2(n) + Vector2(0.5, 0.5)
+		if node(n).left > 0 and hearth(t.player).at.distance_to(spot) * m < 1100.0 and drops.all(func(d): return d.distance_to(spot) * m > 150.0):
+			near.append(spot)
+	var some: Array[Vector3] = []
+	for a in near:
+		var count := near.filter(func(b): return a.distance_to(b) * m < 130.0).size()
+		some.append(Vector3(-count, a.x, a.y))
+	some.sort()
+	for s in some:
+		if out.size() >= most:
+			break
+		var at := Vector2(s.y, s.z)
+		if out.any(func(p): return p.at.distance_to(at) * m < 220.0):
+			continue
+		for i in 24:
+			var cell := at + Vector2.from_angle(i * 2.4) * (40.0 + 2.5 * i) / m
+			if owner_at(cell, t.home) == t.player and _ground_refusal(t, kind, cell) == "" and drops.all(func(d): return d.distance_to(cell) * m > 120.0):
+				out.append({"at": cell, "turn": 0.0, "role": "store"})
+				break
+	return out
 
 
 ## What a nation is short of for a building, or "".
@@ -746,9 +816,10 @@ func _think(t: Dictionary) -> void:
 		var plan: Array = rules.plan
 		var next: String = plan[t.buildings.size() - 1] if t.buildings.size() <= plan.size() else ("hut" if people(t.player) >= beds(t.player) and people(t.player) < int(rules.most_folk) else "")
 		if next != "" and lacks(t.player, next) == "":
-			var spot := _choose_spot(t, next)
+			var plot := _choose_plot(t, next)
+			var spot: Vector2 = plot.at if plot else _choose_spot(t, next)
 			if spot != Vector2.INF:
-				build(t.player, next, spot)
+				build(t.player, next, spot, plot)
 	var home: Vector2 = hearth(t.player).at
 	for v in idle(t.player):
 		var farm := {}
@@ -781,6 +852,17 @@ func _most_wanted(t: Dictionary) -> String:
 			least = share
 			best = good
 	return best
+
+
+## The nearest place on the template that can be walked to, or {}. Camps and totems are chosen by what is around them.
+func _choose_plot(t: Dictionary, kind: String) -> Dictionary:
+	if not kinds[kind].get("plot", "") in ["home", "work"]:
+		return {}
+	var home: Vector2 = hearth(t.player).at
+	for p in places(t.player, kind, 6):
+		if _way_long(t.player, home, p.at) < p.at.distance_to(home) * 1.6 + 60.0 / _world.cell_meters():
+			return p
+	return {}
 
 
 ## Tries places all over the nation's land and keeps the best for this kind of building.

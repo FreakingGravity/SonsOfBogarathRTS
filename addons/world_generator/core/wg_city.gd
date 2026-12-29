@@ -17,6 +17,8 @@ const HOUSE := 8.5
 const APART := 15.0
 const SPIRAL := 54.0
 const SPOKES := 8
+## Templates place buildings up to this far from the hearth.
+const PLOTS_REACH := 300.0
 
 
 ## The habit that fits a creature. What its cards did to it counts for more than the body it started with. A
@@ -278,6 +280,141 @@ static func _ring(r: float, bend: Callable) -> PackedVector2Array:
 	return out
 
 
+# --- Templates -----------------------------------------------------------------------------
+
+## Where the buildings of a town belong so that they fit the streets it will have one day, the nearest to the
+## hearth first: { at (metres), turn, role }. Homes and work stand along the streets and face them, each habit in
+## its own order. The places with the role "edge" lie along the roads out of the town.
+static func plots(habit: String, salt: int) -> Array[Dictionary]:
+	var some: Array = []
+	var spin := _roll(salt, 1) * TAU
+	var lines := streets(habit, salt, PLOTS_REACH + 40.0)
+	match habit:
+		"herd":
+			# A building has a farmyard to itself.
+			for j in 60:
+				some.append([yard_at(j, salt), j % 3 == 1])
+		"roost":
+			for j in 200:
+				some.append([Vector2.from_angle(j * 2.39996 + spin) * 24.0 * sqrt(j + 7.0), j % 4 == 3])
+		"coil":
+			# Two homes and a workshop, over and over, between the windings of the street.
+			var turn := 0.0
+			while 58.0 + SPIRAL * (turn / TAU + 0.5) < PLOTS_REACH:
+				var r := 58.0 + SPIRAL * (turn / TAU + 0.5)
+				some.append([Vector2.from_angle(turn + spin) * r, some.size() % 3 == 2])
+				turn += 46.0 / r
+		"canal":
+			# Work stands beside the crossings, where the boats stop.
+			for k in 5:
+				var r := 91.0 + 58.0 * k
+				for q in 4:
+					var from := (PI * q - spin) * 0.5
+					var n := int((r * PI * 0.5 - 13.0) / 45.0)
+					var edge := 6.5 / r
+					for i in n:
+						some.append([Vector2.from_angle(from + lerpf(edge, PI * 0.5 - edge, (i + 0.5) / n)) * r, i == 0])
+		"web":
+			# Homes and work take turns, wedge by wedge.
+			for k in 6:
+				var r := 76.0 + 44.0 * k
+				for s in SPOKES:
+					var way := Vector2.from_angle(spin + (s + 0.5) * TAU / SPOKES)
+					var half := r * tan(PI / SPOKES) - 24.5
+					var n := int(half * 2.0 / 45.0) + 1
+					for i in n:
+						some.append([way * r + way.orthogonal() * (lerpf(-half, half, float(i) / (n - 1)) if n > 1 else 0.0), k > 0 and (s + k) % 2 == 0])
+		"burrow":
+			# Homes along the lanes, work where they fork.
+			for lane in lanes(salt, 3000.0):
+				for i: int in [1, 3, 5]:
+					var off := (lane[i + 1] - lane[i - 1]).normalized().orthogonal() * 23.0
+					some.append([lane[i] + off, false])
+					some.append([lane[i] - off, i == 3])
+		_:
+			# Homes around the square, work in the ring behind them, then homes again.
+			for k in 6:
+				var r := 65.5 + 45.0 * k
+				for s in 7:
+					var from := _lane_angle(salt, s, r)
+					var wide := fposmod(_lane_angle(salt, s + 1, r) - from, TAU) if s < 6 else fposmod(_lane_angle(salt, 0, r) - from, TAU)
+					var n := int((wide * r - 7.0) / 44.0)
+					var edge := 3.5 / r
+					for i in n:
+						var a := from + lerpf(edge, wide - edge, (i + 0.5) / n)
+						some.append([Vector2.from_angle(a) * r * _bend(salt, a), k % 2 == 1])
+	some.sort_custom(func(a, b): return a[0].length_squared() < b[0].length_squared())
+	var out: Array[Dictionary] = []
+	for s: Array in some:
+		var at: Vector2 = s[0]
+		if at.length() > PLOTS_REACH or at.length() < 56.0:
+			continue
+		if out.any(func(p): return p.at.distance_to(at) < 44.0):
+			continue
+		var least := INF
+		var door := -at
+		for l in lines:
+			for i in l.line.size() - 1:
+				if absf(l.line[i].length() - at.length()) > 70.0:
+					continue
+				var near := Geometry2D.get_closest_point_to_segment(at, l.line[i], l.line[i + 1])
+				var far: float = near.distance_to(at) - l.wide * 0.5
+				if far < least:
+					least = far
+					door = near - at
+		if least < 18.5:
+			continue
+		if habit == "herd":
+			door = -at
+		door = door.normalized()
+		out.append({"at": at, "turn": atan2(-door.x, door.y), "role": "work" if s[1] else "home"})
+	for far: float in [255.0, 480.0]:
+		for l in streets(habit, salt, far):
+			if l.gate:
+				var end: Vector2 = l.line[-1]
+				var side: Vector2 = (end - l.line[-2]).normalized().orthogonal()
+				out.append({"at": end + side * (l.wide * 0.5 + 14.0), "turn": 0.0, "role": "edge"})
+	return out
+
+
+static func salt_of(towns: WGTowns, player: int) -> int:
+	return WGHash.combine(player, 9301, towns._world.final_seed)
+
+
+## The streets a town will have one day, as far as they are on good ground, as lines in cells.
+static func sketch(towns: WGTowns, player: int, reach: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var habit := towns.habit(player)
+	var salt := salt_of(towns, player)
+	var yards := 0
+	while habit == "herd" and yard_at(yards, salt).length() < reach:
+		yards += 1
+	for s in _on_ground(towns, player, streets(habit, salt, maxf(reach - 40.0, 40.0), yards)):
+		out.append(s.line)
+	return out
+
+
+## Streets in stretches that stand on good ground, with their lines in cells.
+static func _on_ground(towns: WGTowns, player: int, some: Array[Dictionary]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var t := towns.towns[player]
+	var home: Vector2 = t.buildings[0].at
+	var m := towns._world.cell_meters()
+	for s in some:
+		var line := PackedVector2Array()
+		for p: Vector2 in s.line:
+			var cell := home + p / m
+			if towns._stands(t.home, cell) and not _in_building(towns, cell, 1.0):
+				line.append(cell)
+				continue
+			if line.size() > 1:
+				out.append({"line": line, "wide": s.wide, "kind": s.kind})
+			line = PackedVector2Array()
+		if line.size() > 1:
+			out.append({"line": line, "wide": s.wide, "kind": s.kind})
+	return out
+
+
 ## The line of the wall around some houses, as a closed ring of corners. With bastions, it pushes out sharp
 ## points between which nobody can hide, like the walls of Ghent and Nicosia.
 static func outline(habit: String, salt: int, houses_at: PackedVector2Array, bastions: bool) -> PackedVector2Array:
@@ -366,16 +503,22 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 	var world := towns._world
 	var m := world.cell_meters()
 	var home: Vector2 = t.buildings[0].at
-	var salt := WGHash.combine(player, 9301, world.final_seed)
+	var salt := salt_of(towns, player)
 	var ways: Array[PackedVector2Array] = []
 	for line in towns.supply_lines(player):
 		ways.append(line.path)
 	var out := {"habit": habit, "houses": [], "streets": [], "wall": [], "gates": [], "fields": [], "yards": [], "reach": 0.0}
-	if count <= 0:
+	# Buildings that follow the template belong to the city: streets lead to them, and the wall goes around them.
+	var at_all := PackedVector2Array()
+	for b: Dictionary in t.buildings:
+		if b.get("plot", false) and b.done >= 1.0:
+			at_all.append((b.at - home) * m)
+			out.reach = maxf(out.reach, at_all[-1].length())
+	var own := at_all.duplicate()
+	if count <= 0 and own.is_empty():
 		return out
 	# Houses.
 	var taken := {}
-	var at_all := PackedVector2Array()
 	for s in slots(habit, salt):
 		if out.houses.size() >= count:
 			break
@@ -406,18 +549,26 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 				out.yards.append({"at": home + at / m, "turn": atan2(at.x, -at.y)})
 			yards += 1
 	var plans := streets(habit, salt, reach, yards)
-	for s in plans:
-		var line := PackedVector2Array()
-		for p: Vector2 in s.line:
-			var cell := home + p / m
-			if towns._stands(t.home, cell) and not _in_building(towns, cell, 1.0):
-				line.append(cell)
-				continue
+	if count <= 0:
+		# No city yet. Only the bits of street that somebody needs.
+		var some: Array[Dictionary] = []
+		for s in plans:
+			var line := PackedVector2Array()
+			for p: Vector2 in s.line:
+				var used := false
+				for at in own:
+					used = used or p.distance_to(at) < 42.0 or (s.gate and Geometry2D.get_closest_point_to_segment(p, Vector2.ZERO, at).distance_to(p) < 24.0)
+				if used:
+					line.append(p)
+					continue
+				if line.size() > 1:
+					some.append({"line": line, "wide": s.wide, "kind": s.kind})
+				line = PackedVector2Array()
 			if line.size() > 1:
-				out.streets.append({"line": line, "wide": s.wide, "kind": s.kind})
-			line = PackedVector2Array()
-		if line.size() > 1:
-			out.streets.append({"line": line, "wide": s.wide, "kind": s.kind})
+				some.append({"line": line, "wide": s.wide, "kind": s.kind})
+		out.streets.assign(_on_ground(towns, player, some))
+		return out
+	out.streets.assign(_on_ground(towns, player, plans))
 	# The wall, with gates where streets and supply lines pass.
 	if wall != "none":
 		var corners := outline(habit, salt, at_all, wall == "star")

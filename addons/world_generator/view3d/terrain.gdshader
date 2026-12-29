@@ -58,7 +58,7 @@ void vertex() {
 
 void fragment() {
 	vec2 uv = at.xz / world_size + 0.5;
-	float pixel = max(length(dFdx(at.xz)), length(dFdy(at.xz)));
+	float pixel = max(length(dFdx(at.xz)), length(dFdy(at.xz))) * max(smooth_ink, 1.0);
 	float far = length(at - CAMERA_POSITION_WORLD);
 
 	vec2 soft = texture(brush, at.xz / 1900.0).rg;
@@ -170,7 +170,7 @@ void fragment() {
 		result = mix(result, vec3(0.02), 0.6 * (1.0 - smoothstep(width * 1.2, width * 1.9, band)));
 		result = mix(result, vec3(0.95, 0.85, 0.55), 1.0 - smoothstep(width * 0.5, width * 0.9, band));
 	}
-	vec4 mark = aim_mark(at.xz, uv, pixel, FRAGCOORD.xy, TIME, OUTPUT_IS_SRGB);
+	vec4 mark = aim_mark(at.xz, uv, pixel, drawn_at(FRAGCOORD.xy), TIME, OUTPUT_IS_SRGB);
 	result = mix(result, mark.rgb, mark.a);
 	ALBEDO = finish(result, FRAGCOORD.xy, sketch, OUTPUT_IS_SRGB);
 }

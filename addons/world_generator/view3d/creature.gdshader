@@ -71,7 +71,7 @@ void fragment() {
 	float far = length(at - CAMERA_POSITION_WORLD);
 	vec3 result;
 	if (is_shadow > 0.5) {
-		if (stroke(FRAGCOORD.xy, 0.0) > 0.62) {
+		if (stroke(drawn_at(FRAGCOORD.xy), 0.0) > 0.62) {
 			discard;
 		}
 		result = vec3(0.045, 0.034, 0.036);
@@ -94,7 +94,7 @@ void fragment() {
 			float lit = dot(n, sun) * 0.5 + 0.5;
 			lit = lit * lit * 1.02 + 0.08;
 			// Brush dabs that stay on the skin. They fade where one pixel covers a lot of it.
-			float pixel = length(fwidth(own));
+			float pixel = length(fwidth(own)) * max(smooth_ink, 1.0);
 			vec3 dab = floor(own / 0.028);
 			lit += (fract(sin(dot(dab, vec3(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * 0.17 * (1.0 - smoothstep(0.03, 0.10, pixel));
 			result = paint * sketch_shade(lit, FRAGCOORD.xy, 0.0);

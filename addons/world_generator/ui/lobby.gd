@@ -933,7 +933,9 @@ func _draw_reveal() -> void:
 		_line(box.position + Vector2(12, box.size.y - 50), who, 18, COLORS[i % COLORS.size()].lightened(0.4))
 		var title: String = creatures.creature(i).name if can_see(i) else "Under a cloth"
 		var letters := 22.0
-		while letters > 17.0 and WGStone.width(title, roundi(letters * _s())) > (box.size.x - 24.0) * _s():
+		# One line, or two small ones.
+		while (letters > 17.0 and WGStone.width(title, roundi(letters * _s())) > (box.size.x - 24.0) * _s()) \
+				or (letters > 11.0 and WGStone.width(title, roundi(letters * _s())) > (box.size.x - 24.0) * 1.6 * _s()):
 			letters -= 1.0
 		_lines(box.position + Vector2(12, box.size.y - 46), title, letters, box.size.x - 24.0)
 		if i == 0:

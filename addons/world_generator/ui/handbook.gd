@@ -471,7 +471,7 @@ func _add_list(id: String, notes: Dictionary) -> void:
 		"habits":
 			for h in t.habits:
 				var from: Array = h.get("bodies", []).map(func(b): return _title_of(t.bodies + t.animals, b)) + h.get("cards", []).map(func(c): return "\"%s\"" % _title_of(t.creature_cards, c))
-				_add_row(_plate(h.name), [_prose(h.text), _prose("Comes from: %s.%s" % [", ".join(from), " **%s.**" % SENSES[h.sense] if SENSES.has(h.get("sense", "")) else ""], WGStone.MUTED, 14)])
+				_add_row(_plate(h.name), [_prose(h.text), _prose(str(h.get("grows", ""))), _prose("Comes from: %s.%s" % [", ".join(from), " **%s.**" % SENSES[h.sense] if SENSES.has(h.get("sense", "")) else ""], WGStone.MUTED, 14)])
 		"units", "others":
 			for g in t.gangs:
 				if g.get("taught", true) == (id == "units"):
