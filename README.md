@@ -1,0 +1,390 @@
+# Bogarath World Generator
+
+Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4.8.
+
+## Use it
+
+1. Open `project.godot` in Godot 4.8.
+2. Click the **World** tab at the top of the editor, set the sliders and press **Generate world**.
+3. Look around in 3D. Drag to move, right-drag to turn and scroll to zoom. After a click on the map,
+   WASD or the arrow keys fly, Q and E turn, Shift goes faster and Home shows the whole map.
+   Double-click a spot to go there, and hover to read it.
+4. The menu at the top left switches between the surface, height, routes and each underground layer.
+   Zoom in over the sea or a lake to dive below the surface. Turn **Water** off to see the bed dry, or
+   **3D** off for the flat map.
+5. **Look** switches between the hand-drawn Sons of Bogarath style and a plain one. **Pixels** sets
+   how many art pixels fit across the view.
+6. **Drive** puts a car where you are looking. WASD drives, Shift boosts, Space brakes, dragging looks
+   around, the wheel moves the camera and Esc gets out. At speed, hold Space and steer to drift, steer
+   against it to catch the tail, and let go for a push. Standing still, hold gas and brake for a burnout, steer to
+   spin round, and let go of the brake to shoot off. The number keys fold out the car's gear, and the same
+   key folds it back in:
+   - **2 Wings**: get up to speed, then gas and Space to take off. Space climbs, C goes down, Shift lights
+     the afterburner. To land, slow down with S or hold C.
+   - **3 Floaties**: fast on water, slow on land.
+   - **4 Submarine**: drive into deep water to dive. Space goes up, C goes down.
+
+7. **Edit** turns the left mouse button into a brush. The keys [ and ] change its size, Ctrl+Z and
+   Ctrl+Y undo and redo, right-drag turns the view and middle-drag moves it. Ground below sea level
+   floods, lakes run out through trenches, and problems are listed under the fairness scores.
+
+8. **World deck** opens the deck's bar. **Draw 3 cards** pauses the world, shuffles and draws. You can
+   also play one card, fly to a card at work, or end it. "2 left" means it ends after two more draws.
+   With **Choose places** on, you pick where each card lands. Its area follows the mouse, the darker parts
+   of the map are not allowed, and the line at the bottom says why. Dashes show how far it will grow.
+   Click to place it, press Enter to let the world pick, or Esc to let it pick them all. **Spare home
+   bases** keeps cards away from where nations start.
+   With **Cutscenes** on, the camera flies to every card and you watch it happen. A click goes on to the
+   next card and Esc skips them all.
+
+9. Under the deck's bar, pick a nation and press **Build tower**, **Distill sphere** and **Take to
+   shrine**. You see the tower draw power from its crystal and the workshop fill the sphere. **Upgrade
+   tower** makes it better, and **Gather power** takes what is left by hand. The third sphere makes the world draw. **Let nations work** does it for every nation, 60
+   times faster than in the game. The three dots under each start show its shrine.
+
+10. **Creatures** opens the row for them. **Make creature** lets the chosen nation pick a body, draws its
+   cards and lays them out. Click a card, or drop it on the creature, to play it. Click a played card to take
+   it back. **Let it loose!** puts the creature beside the nation's home base, and **Visit** goes there.
+   Drag the creature to turn it, poke it, or pull its brass pins to change its shape.
+   **Practice** opens the card book, where any body, animal and card is there to pick. **Set it loose!** then
+   puts copies wherever you click on the map, a herd at a time or with Shift just one. **Clear practice** takes
+   them away. **Give to nation** hands the creature to the chosen nation.
+   Wild animals live near the resources all over the map. Zoom in to see them move, and hover to read what
+   they are. **Animals** hides them.
+11. Under **Creatures**, a second row is for the large ones. Giants come and go by themselves while **Giants roam**
+	is on. **Call it** brings the one in the menu and **Follow** goes along with the nearest. **Talk to the dragon**
+	is for the nation picked in the row above. **Lair** shows its hoard, and **Wake it up** makes it do something
+	now. From far away their names stand over them, and pointing at one tells more.
+12. **Town** starts the game itself, in the Stone Age. There are no buttons to play it: the pointer is a hand.
+	Pick up a goblin and drop it on berries, trees or stone to gather, on a half built house to build, or on a
+	Storage Camp to haul. Take a building from the shelf and set it down inside the border stones. Drag the land
+	itself to move the view, as always. Goods count once they reach the hearth, and what lies at a camp has to be
+	hauled there along its supply line. Beds and food bring more goblins, and finished buildings push the border
+	out. The other nations run their own towns.
+	Drop a goblin on a Clubbing Ground to make it a fighter. Drop a fighter on a Storage Camp to guard its supply
+	line, on your own land to stand guard, or on another nation's land to raid it. Hold it against the edge of the
+	view to go there, or zoom out first. Raiders take the load of a hauler, and it counts once they are home with it.
+	A red mark shows where you are being raided. Click it to go there. A beaten fighter limps home and rests. The row on top is for testing: which nation you play, speed and
+	pause. Time only passes for towns while **Town** is on.
+
+Edits, cards, creatures and towns come back when you generate the same seed again, also with other sliders or detail, until Godot
+closes. **Save world** keeps them for good, together with the world as it was generated.
+
+Pressing F5 runs the same screen without the editor. To use the tool in another project, copy
+`addons/world_generator` there and enable it in Project Settings > Plugins.
+
+## Add to the roll tables
+
+Put a `.json` file in `world_tables/`. Files load in name order after the built-in
+`addons/world_generator/tables/00_base.json`, and later files win. This example adds a biome,
+changes one number on another, and retires a third:
+
+```json
+{
+	"biomes": [
+		{"id": "salt_flat", "name": "Salt Flat", "zone": "land", "weight": 5, "color": "#e8e2d8",
+		 "temperature": [0.6, 1.0], "moisture": [0.0, 0.3], "move_cost": 1.0, "fertility": 0.0,
+		 "resources": {"none": 8, "stone": 2}},
+		{"id": "swamp", "weight": 9},
+		{"id": "badlands", "weight": 0}
+	]
+}
+```
+
+- `zone` is `land`, `coast`, `mountain`, `ocean` (shallow), `deep_ocean`, `underground` or
+  `flooded_cave`.
+- `weight` is how likely the entry is against others that fit the same climate.
+- `temperature` and `moisture` run from 0 to 1. Leave them out to allow any climate.
+- `layers` limits an underground biome, for example `[1, 9]` for the second layer and deeper.
+- `resources` is a second roll table: resource id and weight, with `none` for an empty spot.
+- `props` is what the 3D view draws there, as a share of the ground from 0 to 1. Choose from
+  `conifer`, `broadleaf`, `jungle`, `acacia`, `dead_tree`, `cactus`, `rock`, `spire`, `mushroom`,
+  `kelp`, `coral` and `tuft` (grass, close up only). It is scenery and does not affect the world.
+- `weight` 0 keeps a biome out of generation. Cards and the paint brush can still use it.
+- New resources go in a `"resources"` list with `id`, `name`, `color`, `amount`, `value` and
+  `starter` (how many each nation gets near its start). Set `home` to `land` or `sea` to give the
+  starter nodes only to those nations. Keep the two kits worth the same.
+
+On an old seed, a new entry only changes the regions it wins. Saved worlds never change.
+When you export the game, add `*.json` to the export preset's non-resource include filter.
+
+## Add cards to the world deck
+
+Cards go in the same files, in a `"cards"` list. The built-in ones are in
+`addons/world_generator/tables/20_world_deck.json`.
+
+```json
+{"cards": [
+	{"id": "slow_thaw", "name": "The Slow Thaw", "kind": "weather", "where": "river", "radius": 2000,
+	 "lasts": 2, "color": "#6fa3b8", "text": "Shown on the card.", "rule": "What it does, in short.",
+	 "effects": [{"do": "water", "metres": 6}]}
+]}
+```
+
+- `kind` is `biome`, `weather` or `disaster`. It is only a label.
+- `where` is `land`, `coast`, `mountain`, `forest`, `dry`, `river` (or lake), `sea`, `deep`, `cave`,
+  `flooded_cave`, `any` or a biome id.
+- `radius` is in metres. `lasts` counts draws, and 0 stays for good. `grow` is how many draws it takes
+  to reach full size. `once` takes the card out of the deck after use. `copies` 0 retires a card.
+- `effects` can hold several of these, each with an optional `size` against the radius:
+  - `biome`: a new `biome` spreads.
+  - `turn`: `biomes` lists which biomes, or whole zones, become which.
+  - `water`: rivers, lakes and sea go up or down by `metres`.
+  - `freeze`: water turns to ice.
+  - `ground`: a `shape` of `rift`, `volcano`, `crater`, `island` or `hill`, with its `metres`.
+  - `pits`: shell holes, `metres` deep.
+- For a picture, add `world_cards/<id>.png`, 232 x 144 pixels.
+- `scene` picks the cutscene: `meteor`, `volcano`, `rift`, `island`, `quake`, `rain`, `drought`, `frost`,
+  `snow`, `fire`, `spores`, `golden_rain`, `moon` or `growth`.
+  Without it, the card gets one that fits its effects.
+
+## Add bodies, animals and creature cards
+
+They are in `addons/world_generator/tables/40_creatures.json`. Add your own in a file in `world_tables/`, or
+change one by writing its `id` again with the fields you want to change. A card's `copies` 0 takes it out of the deck
+and the book. What creatures say when poked or changed is under `creature_lines`.
+
+```json
+{
+"bodies": [{"id": "blob", "name": "Blob", "text": "Shown on the card.", "draw": 9, "play": 4, "size": 2.0,
+	"moves": ["land"], "traits": {"speed": 0.6}, "shape": {"length": 0.4, "waist": 0.4, "pairs": 0}, "paint": {"main": "#7fae24"}}],
+"animals": [{"id": "gate_goat", "name": "Gate Goat", "body": "four_legged", "text": "Shown on the card.",
+	"near": ["wood", "food"], "home": ["land"], "size": 1.8, "herd": [3, 6], "mind": "roam",
+	"shape": {"leg": 0.4, "foot": "hoof"}, "paint": {"main": "#d8c9a4", "pattern": "patches"}, "parts": [{"part": "horn"}]}],
+"creature_cards": [{"id": "tall_story", "name": "A Tall Story", "slot": "head", "word": "Long-Necked", "color": "#c49a62",
+	"text": "Shown on the card.", "rule": "What it does, in short.",
+	"effects": [{"do": "shape", "times": {"neck": 2.5}}, {"do": "trait", "sight": 1.5}]}]
+}
+```
+
+- `draw` and `play` balance a body: how many cards it gets, and how many it may play.
+- `near` lists resources, and `home` is `land`, `sea`, `cave` or `flooded`. Every resource should keep at least
+  one animal in each place it is found, and the tests check that.
+- `slot` is `size`, `skin`, `head`, `back`, `limbs`, `tail`, `element` or `mind`. One card of each fits on a
+  creature. `word` goes in front of its name, or behind it if it starts with "of".
+- `effects` can hold several of these:
+  - `shape`: `set`, `add` or `times` for anything in `SHAPE` in `view3d/wg_creature_mesh.gd`. `most` only makes larger.
+  - `part`: one of the parts in `PARTS` in `core/wg_creatures.gd`, with a `size` and a `color`.
+  - `legs`: `add` pairs of legs, or `times` their length.
+  - `paint`: `main`, `belly`, `mark`, `eye`, `glow` and `pattern`, mixed in by `mix`.
+  - `trait`: multiplies `speed`, `strength`, `toughness`, `sight` or `stealth`, or sets `healing`.
+  - `moves`: `add` `land`, `sea` or `air`. `size` and `herd`: by `times`. `element`: a name. `mind`: `graze`,
+	`shy`, `guard`, `roam`, `hunt` or `hide`, which sets how it wanders.
+- For a picture, add `world_cards/<id>.png`, or `world_cards/body_<id>.png` for a body or an animal.
+
+## Add giants, or change the dragon
+
+Giants are in `tables/50_giants.json` and are built like bodies, with some fields of their own. A file in
+`world_tables/` can add more:
+
+```json
+{
+	"giants": [{
+		"id": "mud_uncle", "name": "Mud Uncle", "text": "He was a hill once. It was quieter.",
+		"body": "four_legged", "shape": {"leg": 0.3, "nose": "bulb"}, "paint": {"main": "#6f4629"}, "parts": [{"part": "mushrooms"}],
+		"home": "land", "via": ["cave", "edge"], "size": 75, "speed": 15,
+		"arrives": "The ground clears its throat.", "leaves": "Mud Uncle has gone back to bed."
+	}]
+}
+```
+
+`home` is `land`, `sea` or `air`. `via` says how it comes: `edge` (out of the sea at the rim), `cave` or `sky`.
+`size` is in meters and `speed` in meters a second. `weight` 0 keeps it from coming by itself. `giant_rules`
+sets how often they come and how long they stay.
+
+The dragon is in `tables/60_dragon.json`: its looks, everything it says, and the numbers under `rules`, such as
+how much a gift is liked and what a raid takes. Write only what you want to change under `"dragon"`.
+
+## Change the towns
+
+`tables/70_towns.json` has everything about towns. `town` holds the rules: goods to begin with, seconds to gather,
+walking speed, what a villager eats, and the `plan` that nations follow when they run themselves.
+`town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
+`beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
+be hauled on) and `train` (makes fighters) say what it does. `fight` under `town` has the price of a club, health,
+how often a strike hits, how far fighters see, and when the others begin to raid. A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
+hut. `town_lines` is what goblins say.
+
+## Bogarite numbers
+
+Crystals, spheres and shrines are set in `addons/world_generator/tables/30_bogarite.json`. To change
+some, put only those in a file in `world_tables/`, for example
+`{"bogarite": {"sphere_power": 250, "wild": {"count": 3}}}`.
+
+- `home`: crystals per nation, at the same `distances` in metres. `wild`: per nation, out towards its
+  closest rival. `deep`: per nation, spread through every cave layer.
+- `power` is what a full crystal holds and `regrow` what comes back each minute.
+- `sphere_power` and `distill_seconds` make one sphere. `spheres_per_draw` fill a shrine.
+- `rest_seconds` is the shortest time between two draws. A shrine filled earlier waits its turn.
+- `towers`: the tiers of the extraction tower. `gather` is the power a minute it draws, and `regrow`
+  multiplies how fast its crystal comes back. The list can be shorter, but only four tiers have a look.
+- The outer `gather` is the power a minute of the stand-in workers in the World tab.
+
+Counts, power and regrowth apply to newly generated worlds, the rest to every world.
+
+## Use a world in code
+
+```gdscript
+var config := WGConfig.new()
+config.world_seed = 42
+var world := WGGenerator.new().generate(config)  # Blocks for seconds. Call it from a Thread.
+world.save("user://campaign.bgw")
+var again := WGWorld.load_file("user://campaign.bgw")
+```
+
+To change terrain by hand or during a game:
+
+```gdscript
+var editor := WGEditor.new(world)
+editor.begin(-1, WGEditor.Tool.LOWER, cell)  # Layer -1 is the surface.
+editor.stamp(cell, 12.0, 40.0)  # Radius in cells, amount in metres. Repeat along a stroke.
+var result := editor.rebuild(editor.edits, -1, editor.finish())  # Can run on a Thread.
+editor.accept(result)  # editor.world is now the changed world.
+terrain.replace_relief(terrain.relief.updated(editor.world, result.areas[-1]))
+```
+
+`editor.survey()` then brings resources and fairness up to date. It takes longer, so do it at rest.
+
+Nations earn a draw with bogarite. Units do the gathering and carrying:
+
+```gdscript
+var bogarite := WGBogarite.new(world, WGTables.load_default())
+bogarite.draw_due.connect(func(player): draw_cards())  # The next example.
+bogarite.gather(player, crystal.id, 20.0)  # From world.crystals. Returns what there was.
+bogarite.build_tower(player, crystal.id)  # Gathers by itself. upgrade_tower() makes it better.
+bogarite.distill(player)  # In the workshop. WGBogarite.workshop_spots() says where it stands.
+bogarite.pick_up(player)  # A unit takes a finished sphere...
+bogarite.offer(player)  # ...and has reached world.shrines[player].
+bogarite.pass_time(delta)  # Every frame.
+bogarite.use(editor.world)  # After the map changed.
+```
+
+Each nation makes its creature at the start of a match:
+
+```gdscript
+var creatures := WGCreatures.new(world, WGTables.load_default())
+await $Hud/WGCreatureHud.choose(creatures, player)  # Or choose_for(player) for a nation without a player.
+var made := creatures.creature(player)  # name, traits, moves, mind, element, size, and what it looks like.
+view.herds.creatures = creatures
+view.herds.show_world(world)  # Wild herds, and the finished creatures beside their home bases.
+world.creatures = creatures.to_dict()  # Before world.save(). WGCreatures.from_dict() reads it.
+```
+
+The same seed gives every nation the same hand for a body, and herds move by `view.herds.clock` alone. Give all
+players the same clock and they see the same animals in the same places.
+
+To draw from the world deck:
+
+```gdscript
+var deck := WGDeck.new(WGTables.load_default(), world.final_seed)
+var draw := deck.trigger(editor.world)  # The same for every player with the same seed.
+await $Hud/WGDeckHud.present(draw.drawn)  # Pauses the game until the cards are read.
+editor.plays = deck.plays
+editor.accept(editor.rebuild_all(editor.edits, draw.areas, deck.plays))
+```
+
+A cutscene for one card in a `WGView3D`, before its change is accepted:
+
+```gdscript
+var cutscene := WGCutscene.new()
+cutscene.view = view
+view.stage().add_child(cutscene)
+
+var area: Rect2i = made.areas[play.layer]     # made comes from editor.rebuild_all().
+var before := view.terrain.relief             # The card's layer has to be on show.
+var after := before.updated(made.world, area)
+await cutscene.show_card(deck.cards[play.card], play, WGRelief.bridge(before, after, area), after, made.world, area)
+editor.accept(made)
+```
+
+To let a player pick the place, do this before the card's change is worked out:
+
+```gdscript
+var why := deck.refusal(play, editor.world, cell)  # "" if it may go there.
+view.terrain.show_zone(play, cell, Color.RED if why else Color.GOLD, ImageTexture.create_from_image(deck.allowed_map(play, editor.world)))
+if deck.move(play, editor.world, cell):  # Send the cell to the other players.
+	view.terrain.show_zone({})
+```
+
+`deck.spare_starts = false` lets cards hit home bases. `WGDeckTools` does this for three cards in a row and works out each change while the one before plays.
+
+In a match with several players, let the host decide when to go on, for example by setting
+`reading_seconds` the same for everyone.
+
+To show a world in 3D in your own scene:
+
+```gdscript
+var terrain := WGTerrain3D.new()
+add_child(terrain)
+terrain.camera = $Camera3D
+terrain.relief = WGRelief.build(world, -1)  # -1 is the surface, 0 and up are cave layers.
+
+func _process(_delta):
+	terrain.refresh()
+```
+
+`WGView3D` is the whole viewer with camera, look, scenery and car. Set `sketch` for the drawn look and
+`scenery.world` for the plants.
+
+Each start and entrance has a `home` of `land` or `sea`. `passable` marks usable land and
+`sea_passable` marks usable seafloor. In each `underground` layer, `open` marks cavern and `flooded`
+marks the parts under water.
+
+`addons/world_generator/core/wg_world.gd` lists everything a world holds.
+
+### Giants and the dragon
+
+```gdscript
+var tables := WGTables.load_default()
+var giants := WGGiants.new(world, tables)
+var dragon := WGDragon.new(world, tables, bogarite)
+dragon.people = [0]    # Player 0 answers the dragon. The others answer by themselves.
+giants.arrived.connect(func(visit): print(giants.kinds[visit.giant].arrives))
+dragon.raided.connect(func(player, loot): print("Nation %d lost %s" % [player + 1, loot]))
+dragon.treaty_changed.connect(func(player, treaty): print(player, " ", treaty))
+
+view.visitors.creatures = creatures    # WGView3D draws them.
+view.visitors.giants = giants
+view.visitors.dragon = dragon
+view.landmarks.dragon = dragon
+
+func _process(delta):
+	giants.pass_time(delta)
+	dragon.pass_time(delta)
+	view.visitors.dirty = true
+	view.wake()
+
+func talk():
+	await dragon_hud.talk(dragon, creatures, 0)    # A WGDragonHud
+```
+
+`giants.whereabouts(visit)` and `dragon.whereabouts()` say where they are, for battles or fog of war. The same
+seed and the same time give the same visits for every player. `dragon.act(player, id)` does without the screen
+what a player can do on it, and `dragon.options(player)` lists what is possible. What a raid or an alliance does
+in a battle is left to the game.
+
+### Towns
+
+```gdscript
+var towns := WGTowns.new(world, tables)
+towns.happened.connect(func(player, what, id): print(player, " ", what))
+towns.assign(0, villager_id, {"node": cell})     # Or {"id": building} or {"cell": place}
+towns.build(0, "hut", cell)                      # Both return why not, or ""
+view.towns.world = world                         # WGView3D draws them.
+view.towns.towns = towns
+
+func _process(delta):
+	towns.pass_time(delta)
+```
+
+Orders are the only thing that changes a town, and time moves in fixed steps without chance. The same orders at
+the same time give the same towns on every computer. `towns.owner_at(cell)` says whose land it is,
+`towns.supply_lines(player)` gives the way from every camp to the hearth, and `towns.intercept(raider, player, id)`
+takes the load of a villager on the way at once, for your own kinds of raids. Fighters do it by themselves:
+`towns.assign(0, id, {"raid": 2})` sends one to nation 3. `towns.clash` tells when raiders are seen, take a load or
+are beaten, and where, which is the place to start a battle.
+
+## Test
+
+`godot --headless --path . --import` once, then
+`godot --headless --path . -s res://tests/run_tests.gd`

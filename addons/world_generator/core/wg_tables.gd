@@ -1,0 +1,481 @@
+@tool
+class_name WGTables
+extends RefCounted
+## Loads the biome and resource roll tables and the cards of the world deck from every .json file in the table folders.
+## Later files win, so an update can add an entry, replace one by id, or retire it with weight 0.
+
+const BUILT_IN := "res://addons/world_generator/tables"
+const GAME := "res://world_tables"
+const ZONES: PackedStringArray = ["land", "coast", "mountain", "ocean", "deep_ocean", "underground", "flooded_cave"]
+
+var biomes: Array[Dictionary] = []
+var resources: Array[Dictionary] = []
+var cards: Array[Dictionary] = []
+## Bodies, base animals and the cards that change them. See WGCreatures and 40_creatures.json.
+var bodies: Array[Dictionary] = []
+var animals: Array[Dictionary] = []
+var creature_cards: Array[Dictionary] = []
+## What creatures say in the creator, by situation.
+var creature_lines := {}
+## Giants that visit the map, and when. See WGGiants and 50_giants.json.
+var giants: Array[Dictionary] = []
+var giant_rules := {}
+## The dragon and how it deals with nations. See WGDragon and 60_dragon.json.
+var dragon := {}
+## Numbers for crystals, spheres and shrines. See 30_bogarite.json.
+var bogarite := {}
+## The towns and what can be built in them. See WGTowns and 70_towns.json.
+var town := {}
+var town_buildings: Array[Dictionary] = []
+var town_lines := {}
+var errors: PackedStringArray = []
+
+
+static func load_default() -> WGTables:
+	return load_from([BUILT_IN, GAME])
+
+
+static func load_from(folders: Array) -> WGTables:
+	var t := WGTables.new()
+	for folder: String in folders:
+		if not DirAccess.dir_exists_absolute(folder):
+			continue
+		var files := DirAccess.get_files_at(folder)
+		files.sort()
+		for f in files:
+			if f.get_extension().to_lower() == "json":
+				t._add_file(folder.path_join(f))
+	t.validate()
+	return t
+
+
+func _add_file(path: String) -> void:
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK:
+		errors.append("%s line %d: %s" % [path, json.get_error_line() + 1, json.get_error_message()])
+		return
+	if not json.data is Dictionary:
+		errors.append("%s: the top level must be an object" % path)
+		return
+	add_data(json.data, path)
+
+
+func add_data(data: Dictionary, source := "data") -> void:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings]]:
+		var list: Variant = data.get(pair[0], [])
+		if not list is Array:
+			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
+			continue
+		for e in list:
+			if not e is Dictionary or not e.get("id") is String or e.id == "":
+				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
+				continue
+			_put(pair[1], e)
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines]]:
+		var numbers: Variant = data.get(pair[0], {})
+		if not numbers is Dictionary:
+			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
+			continue
+		for key: String in numbers:
+			if pair[1].get(key) is Dictionary and numbers[key] is Dictionary:
+				pair[1][key] = pair[1][key].merged(numbers[key], true)
+			else:
+				pair[1][key] = numbers[key]
+
+
+func _put(target: Array[Dictionary], entry: Dictionary) -> void:
+	for i in target.size():
+		if target[i].id == entry.id:
+			# Only the listed fields change, so an update can tweak a single number.
+			target[i] = target[i].merged(entry, true)
+			return
+	target.append(entry.duplicate(true))
+
+
+func validate() -> void:
+	var known := {}
+	for r in resources:
+		known[r.id] = true
+		if not Color.html_is_valid(str(r.get("color", ""))):
+			errors.append("Resource \"%s\" needs a color such as \"#aabbcc\"" % r.id)
+		if not str(r.get("home", "both")) in ["land", "sea", "both"]:
+			errors.append("Resource \"%s\": home must be land, sea or both" % r.id)
+		if not _is_range(r.get("amount", [1, 1])):
+			errors.append("Resource \"%s\": amount must be [low, high]" % r.id)
+	for b in biomes:
+		if not str(b.get("zone", "")) in ZONES:
+			errors.append("Biome \"%s\": zone must be one of %s" % [b.id, ", ".join(ZONES)])
+		if not Color.html_is_valid(str(b.get("color", ""))):
+			errors.append("Biome \"%s\" needs a color such as \"#aabbcc\"" % b.id)
+		for key in ["temperature", "moisture", "layers"]:
+			if b.has(key) and not _is_range(b[key]):
+				errors.append("Biome \"%s\": %s must be [low, high]" % [b.id, key])
+		if not b.get("resources", {}) is Dictionary:
+			errors.append("Biome \"%s\": resources must be an object of id and weight" % b.id)
+			continue
+		for r in b.get("resources", {}):
+			if r != "none" and not known.has(r):
+				errors.append("Biome \"%s\" lists unknown resource \"%s\"" % [b.id, r])
+	for zone in ZONES:
+		if not biomes.any(func(b): return b.get("zone") == zone and float(b.get("weight", 1.0)) > 0.0):
+			errors.append("No biome can be rolled for zone \"%s\"" % zone)
+	_check_cards()
+	_check_bogarite()
+	_check_creatures(known)
+	_check_giants()
+	_check_towns(known)
+	if biomes.size() > 255:
+		errors.append("At most 255 biomes are supported")
+
+
+func _check_cards() -> void:
+	var known := ZONES.duplicate()
+	for b in biomes:
+		known.append(b.id)
+	for c in cards:
+		var title := "Card \"%s\"" % c.id
+		if str(c.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if c.has("scene") and not WGCutscene.SCENES.has(str(c.scene)):
+			errors.append("%s: scene must be one of %s" % [title, ", ".join(WGCutscene.SCENES.keys())])
+		if not c.get("effects") is Array or c.effects.is_empty():
+			errors.append(title + " needs a list of effects")
+			continue
+		for key in ["radius", "size", "copies", "lasts", "grow"]:
+			if c.has(key) and not (c[key] is float or c[key] is int):
+				errors.append("%s: %s must be a number" % [title, key])
+		for e in c.effects:
+			if not e is Dictionary or not str(e.get("do", "")) in WGEffects.KINDS:
+				errors.append("%s: \"do\" must be one of %s" % [title, ", ".join(WGEffects.KINDS)])
+			elif e.do == "biome" and not known.has(str(e.get("biome", ""))):
+				errors.append("%s: unknown biome \"%s\"" % [title, e.get("biome", "")])
+			elif e.do == "ground" and not str(e.get("shape", "hill")) in WGEffects.SHAPES:
+				errors.append("%s: shape must be one of %s" % [title, ", ".join(WGEffects.SHAPES)])
+			elif e.do == "turn":
+				if not e.get("biomes") is Dictionary:
+					errors.append(title + ": turn needs \"biomes\", an object of old and new id")
+					continue
+				for id in e.biomes:
+					for one in [id, e.biomes[id]]:
+						if not known.has(str(one)):
+							errors.append("%s: unknown biome \"%s\"" % [title, one])
+
+
+func _check_bogarite() -> void:
+	if bogarite.is_empty():
+		return
+	if not Color.html_is_valid(str(bogarite.get("color", ""))):
+		errors.append("Bogarite needs a color such as \"#aabbcc\"")
+	for key in ["gather", "sphere_power", "distill_seconds", "spheres_per_draw", "rest_seconds"]:
+		_check_number(bogarite, key, "Bogarite", 1.0 if key in ["sphere_power", "spheres_per_draw"] else 0.0)
+	for kind in ["home", "wild", "deep"]:
+		if not bogarite.get(kind) is Dictionary:
+			errors.append("Bogarite: %s must be an object" % kind)
+			continue
+		for key in ["count", "power", "regrow"]:
+			_check_number(bogarite[kind], key, "Bogarite, " + kind, 0.0)
+	if not bogarite.get("towers") is Array or bogarite.towers.is_empty():
+		errors.append("Bogarite: towers must be a list")
+	else:
+		for t in bogarite.towers:
+			if not t is Dictionary:
+				errors.append("Bogarite: every tower must be an object")
+				continue
+			if not t.get("name") is String:
+				errors.append("Bogarite: every tower needs a name")
+			for key in ["gather", "regrow"]:
+				_check_number(t, key, "Bogarite, tower " + str(t.get("name", "")), 0.0)
+	var home: Variant = bogarite.get("home")
+	if home is Dictionary and not (home.get("distances") is Array and not home.distances.is_empty()
+			and home.distances.all(func(d): return (d is float or d is int) and d > 0)):
+		errors.append("Bogarite, home: distances must be a list of metres")
+
+
+func _check_creatures(resource_ids: Dictionary) -> void:
+	var known := {}
+	for b in bodies:
+		known[b.id] = true
+		var title := "Body \"%s\"" % b.id
+		if str(b.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		_check_number(b, "draw", title, 0.0)
+		_check_number(b, "play", title, 0.0)
+		for key in ["shape", "at_sea", "on_land"]:
+			_check_shape(b.get(key, {}), title)
+		for m in b.get("moves", ["land"]):
+			if not m in WGCreatures.MOVES:
+				errors.append("%s: moves must be among %s" % [title, ", ".join(WGCreatures.MOVES)])
+		_check_paint(b.get("paint", {}), title)
+		_check_traits(b.get("traits", {}), title)
+	for a in animals:
+		var title := "Animal \"%s\"" % a.id
+		if str(a.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if not known.has(a.get("body")):
+			errors.append("%s: unknown body \"%s\"" % [title, a.get("body", "")])
+		for r in a.get("near", []):
+			if not resource_ids.has(r):
+				errors.append("%s: unknown resource \"%s\"" % [title, r])
+		for h in a.get("home", []):
+			if not h in WGCreatures.HOMES:
+				errors.append("%s: home must be among %s" % [title, ", ".join(WGCreatures.HOMES)])
+		if not _is_range(a.get("herd", [3, 5])):
+			errors.append(title + ": herd must be [low, high]")
+		for m in a.get("moves", []):
+			if not m in WGCreatures.MOVES:
+				errors.append("%s: moves must be among %s" % [title, ", ".join(WGCreatures.MOVES)])
+		if not str(a.get("mind", "graze")) in WGCreatures.MINDS:
+			errors.append("%s: mind must be one of %s" % [title, ", ".join(WGCreatures.MINDS)])
+		_check_shape(a.get("shape", {}), title)
+		_check_paint(a.get("paint", {}), title)
+		_check_traits(a.get("traits", {}), title)
+		for p in a.get("parts", []):
+			_check_part(p, title)
+	if not creature_lines.values().all(func(l): return l is Array):
+		errors.append("creature_lines must be lists of sentences")
+	for c in creature_cards:
+		var title := "Creature card \"%s\"" % c.id
+		if str(c.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if not str(c.get("slot", "")) in WGCreatures.SLOTS:
+			errors.append("%s: slot must be one of %s" % [title, ", ".join(WGCreatures.SLOTS)])
+		if not c.get("effects") is Array or c.effects.is_empty():
+			errors.append(title + " needs a list of effects")
+			continue
+		for e in c.effects:
+			if not e is Dictionary or not str(e.get("do", "")) in WGCreatures.EFFECTS:
+				errors.append("%s: \"do\" must be one of %s" % [title, ", ".join(WGCreatures.EFFECTS)])
+				continue
+			match e.do:
+				"part":
+					_check_part(e, title)
+				"shape":
+					for key in ["set", "add", "times"]:
+						_check_shape(e.get(key, {}), title, key != "set")
+				"most":
+					var values: Dictionary = e.duplicate()
+					values.erase("do")
+					_check_shape(values, title, true)
+				"paint":
+					_check_paint(e, title)
+				"trait":
+					_check_traits(e, title)
+				"moves":
+					if not str(e.get("add", "")) in WGCreatures.MOVES:
+						errors.append("%s: moves must add one of %s" % [title, ", ".join(WGCreatures.MOVES)])
+				"mind":
+					if not str(e.get("mind", "")) in WGCreatures.MINDS:
+						errors.append("%s: mind must be one of %s" % [title, ", ".join(WGCreatures.MINDS)])
+				"size", "herd":
+					_check_number(e, "times", title, 0.0)
+				"element":
+					if not e.get("element") is String:
+						errors.append(title + ": element needs a name")
+
+
+func _check_giants() -> void:
+	var all: Array = giants.duplicate()
+	if not dragon.is_empty():
+		all.append(dragon.merged({"id": "dragon", "via": ["sky"], "home": "air", "speed": 1}))
+		for key in ["think_seconds", "start_mood"]:
+			if not _is_range(dragon.get("rules", {}).get(key)):
+				errors.append("Dragon: %s must be [low, high]" % key)
+		for key in ["demand_seconds", "drift_per_minute", "fly_speed", "hover_seconds", "gift_sphere", "gift_power", "power_step", "greet", "greet_rest",
+				"insult", "pay", "refuse", "ignore", "broken", "jealous", "raid_below", "pact_from", "alliance_from", "raid_calms", "raid_spheres",
+				"raid_power", "demand_spheres", "demand_power", "ally_power", "favour_rest"]:
+			_check_number(dragon.get("rules", {}).merged({key: "missing"}), key, "Dragon", 1.0 if key in ["fly_speed", "hover_seconds"] else -1000.0)
+		if not dragon.get("lines") is Dictionary or not dragon.lines.values().all(func(l): return l is Array):
+			errors.append("Dragon: lines must be lists of sentences")
+	for g in all:
+		var title := "Giant \"%s\"" % g.id
+		if str(g.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		if not bodies.any(func(b): return b.id == g.get("body")):
+			errors.append("%s: unknown body \"%s\"" % [title, g.get("body", "")])
+		if not g.get("via") is Array or g.via.is_empty() or not g.via.all(func(v): return v in WGGiants.VIAS):
+			errors.append("%s: via must list some of %s" % [title, ", ".join(WGGiants.VIAS)])
+		if not str(g.get("home", "")) in WGGiants.GIANT_HOMES:
+			errors.append("%s: home must be one of %s" % [title, ", ".join(WGGiants.GIANT_HOMES)])
+		for key in ["size", "speed"]:
+			_check_number(g.merged({key: "missing"}), key, title, 1.0)
+		_check_shape(g.get("shape", {}), title)
+		_check_paint(g.get("paint", {}), title)
+		for p in g.get("parts", []):
+			_check_part(p, title)
+	if not giants.is_empty():
+		for key in ["rest_seconds", "stay_stops", "stop_seconds"]:
+			if giant_rules.has(key) and not _is_range(giant_rules[key]):
+				errors.append("Giants: %s must be [low, high]" % key)
+
+
+func _check_towns(resource_ids: Dictionary) -> void:
+	if town.is_empty():
+		return
+	for key in ["folk", "carry", "gather_seconds", "farm_seconds", "haul", "walk", "birth_seconds", "most_folk"]:
+		_check_number(town, key, "Town", 1.0)
+	for key in ["eat", "birth_food"]:
+		_check_number(town, key, "Town", 0.0)
+	_check_goods(town.get("goods"), "Town")
+	if not town.get("gives") is Dictionary:
+		errors.append("Town: gives must be an object of resource and good")
+	else:
+		for id in town.gives:
+			if not resource_ids.has(id):
+				errors.append("Town: unknown resource \"%s\"" % id)
+			if not town.gives[id] in WGTowns.GOODS:
+				errors.append("Town: %s must give one of %s" % [id, ", ".join(WGTowns.GOODS)])
+	if not town.get("ranks") is Array or not town.ranks.all(func(r): return r is Dictionary and r.get("name") is String and (r.get("folk") is float or r.get("folk") is int)):
+		errors.append("Town: ranks must be a list of name and folk")
+	if not town_lines.values().all(func(l): return l is Array):
+		errors.append("town_lines must be lists of sentences")
+	var known := {}
+	for b in town_buildings:
+		known[b.id] = true
+		var title := "Building \"%s\"" % b.id
+		if str(b.get("name", "")) == "":
+			errors.append(title + " needs a name")
+		_check_goods(b.get("cost"), title)
+		for key in ["border", "radius"]:
+			_check_number(b, key, title, 1.0)
+		if not b.get("start", false):
+			_check_number(b, "seconds", title, 1.0)
+		if b.get("train", false):
+			_check_fight(town.get("fight"))
+		if b.has("farm") and not b.farm in WGTowns.GOODS:
+			errors.append("%s: farm must be one of %s" % [title, ", ".join(WGTowns.GOODS)])
+	if town_buildings.filter(func(b): return b.get("start", false) and b.get("drop", false)).size() != 1:
+		errors.append("Exactly one town building must have \"start\" and \"drop\"")
+	if not town.get("plan") is Array or not town.plan.all(func(id): return known.has(id)):
+		errors.append("Town: plan must list known buildings")
+
+
+func _check_fight(rules: Variant) -> void:
+	if not rules is Dictionary:
+		errors.append("Town: a building that trains needs \"fight\" rules")
+		return
+	_check_goods(rules.get("cost"), "Town fight")
+	for key in ["train_seconds", "health", "heal_seconds", "pace", "sight", "share"]:
+		_check_number(rules, key, "Town fight", 0.1)
+	for key in ["hit", "hit_at_home", "most", "raid_after"]:
+		_check_number(rules, key, "Town fight", 0.0)
+
+
+func _check_goods(goods: Variant, title: String) -> void:
+	if not goods is Dictionary:
+		errors.append(title + ": goods and costs must be objects")
+		return
+	for good in goods:
+		if not good in WGTowns.GOODS or not (goods[good] is float or goods[good] is int):
+			errors.append("%s: goods must be numbers for %s" % [title, ", ".join(WGTowns.GOODS)])
+
+
+func _check_part(p: Variant, title: String) -> void:
+	if not p is Dictionary or not str(p.get("part", "")) in WGCreatures.PARTS:
+		errors.append("%s: part must be one of %s" % [title, ", ".join(WGCreatures.PARTS)])
+	elif p.has("color") and not Color.html_is_valid(str(p.color)):
+		errors.append(title + ": a part's color must look like \"#aabbcc\"")
+
+
+func _check_shape(shape: Variant, title: String, numbers := false) -> void:
+	if not shape is Dictionary:
+		errors.append(title + ": a shape must be an object")
+		return
+	for key in shape:
+		if not WGCreatureMesh.SHAPE.has(key):
+			errors.append("%s: a shape has no \"%s\"" % [title, key])
+		elif (WGCreatureMesh.SHAPE[key] is String) != (shape[key] is String) or (numbers and shape[key] is String):
+			errors.append("%s: wrong kind of value for \"%s\"" % [title, key])
+
+
+func _check_paint(paint: Variant, title: String) -> void:
+	if not paint is Dictionary:
+		errors.append(title + ": paint must be an object")
+		return
+	for key in paint:
+		if key in ["do", "mix"]:
+			continue
+		if not WGCreatureMesh.PAINT.has(key):
+			errors.append("%s: paint has no \"%s\"" % [title, key])
+		elif key == "pattern":
+			if not str(paint[key]) in WGCreatures.PATTERNS:
+				errors.append("%s: pattern must be one of %s" % [title, ", ".join(WGCreatures.PATTERNS)])
+		elif not Color.html_is_valid(str(paint[key])):
+			errors.append("%s: %s must be a color such as \"#aabbcc\"" % [title, key])
+
+
+func _check_traits(traits: Variant, title: String) -> void:
+	if not traits is Dictionary:
+		errors.append(title + ": traits must be an object")
+		return
+	for key in traits:
+		if key != "do" and (not key in WGCreatures.TRAITS or not (traits[key] is float or traits[key] is int)):
+			errors.append("%s: traits must be numbers for %s" % [title, ", ".join(WGCreatures.TRAITS)])
+
+
+func _check_number(from: Dictionary, key: String, title: String, least: float) -> void:
+	if not (from.get(key) is float or from.get(key) is int) or from[key] < least:
+		errors.append("%s: %s must be a number, %d or more" % [title, key, least])
+
+
+## Teaches a saved world the biomes that were added to the tables later, so cards can use them.
+func add_new_biomes(w: WGWorld) -> void:
+	var known := {}
+	for b in w.biomes:
+		known[b.id] = true
+	for b in biomes:
+		if not known.has(b.id) and w.biomes.size() < 255:
+			w.biomes.append(b.duplicate(true))
+
+
+func _is_range(v: Variant) -> bool:
+	return v is Array and v.size() == 2 and (v[0] is float or v[0] is int) \
+			and (v[1] is float or v[1] is int) and v[0] <= v[1]
+
+
+## Rolls one biome. Every candidate draws its own number, so adding an entry only changes
+## the regions the new entry wins. The rest of an existing seed keeps its biomes.
+func roll_biome(zone: String, temp: float, moist: float, layer: int, roll_seed: int) -> int:
+	var best := -1
+	var best_score := INF
+	# If no entry fits the climate, take the closest one.
+	var nearest := -1
+	var nearest_gap := INF
+	for i in biomes.size():
+		var b := biomes[i]
+		var w := float(b.get("weight", 1.0))
+		if b.zone != zone or w <= 0.0:
+			continue
+		var gap := _gap(b.get("temperature"), temp) + _gap(b.get("moisture"), moist) \
+				+ _gap(b.get("layers"), layer)
+		if gap > 0.0:
+			if gap < nearest_gap:
+				nearest_gap = gap
+				nearest = i
+			continue
+		var score := -log(maxf(WGHash.unit(roll_seed, String(b.id).hash()), 1e-12)) / w
+		if score < best_score:
+			best_score = score
+			best = i
+	return best if best >= 0 else nearest
+
+
+func _gap(limits: Variant, v: float) -> float:
+	if limits == null:
+		return 0.0
+	return maxf(maxf(float(limits[0]) - v, v - float(limits[1])), 0.0)
+
+
+## Rolls a resource id for a biome, or "" for nothing.
+func roll_resource(biome: Dictionary, roll_seed: int) -> String:
+	var best := ""
+	var best_score := INF
+	var table: Dictionary = biome.get("resources", {})
+	for id: String in table:
+		var w := float(table[id])
+		if w <= 0.0:
+			continue
+		var score := -log(maxf(WGHash.unit(roll_seed, id.hash()), 1e-12)) / w
+		if score < best_score:
+			best_score = score
+			best = id
+	return "" if best == "none" else best

@@ -1,0 +1,67 @@
+{
+	"town": {
+		"age": "Stone Age",
+		"folk": 6,
+		"goods": {"food": 80, "wood": 90, "stone": 30},
+		"gives": {"food": "food", "wood": "wood", "stone": "stone", "kelp": "wood", "coral": "stone"},
+		"carry": 10,
+		"gather_seconds": 6,
+		"farm_seconds": 11,
+		"haul": 40,
+		"walk": 24,
+		"eat": 2,
+		"birth_seconds": 25,
+		"birth_food": 25,
+		"most_folk": 60,
+		"ranks": [
+			{"name": "Camp", "folk": 0},
+			{"name": "Hamlet", "folk": 10},
+			{"name": "Village", "folk": 18},
+			{"name": "Town", "folk": 30}
+		],
+		"plan": ["hut", "camp", "hut", "garden", "hut", "totem", "bench", "yard", "hut", "camp", "hut", "garden", "hut", "totem", "hut"],
+		"fight": {
+			"cost": {"wood": 10, "stone": 10},
+			"train_seconds": 14,
+			"health": 5,
+			"heal_seconds": 40,
+			"pace": 1.5,
+			"sight": 120,
+			"hit": 0.6,
+			"hit_at_home": 0.65,
+			"share": 5,
+			"most": 8,
+			"raid_after": 420
+		}
+	},
+	"town_buildings": [
+		{"id": "hearth", "name": "Hearth", "text": "Everything is brought here. Nobody says thank you.", "cost": {}, "start": true, "beds": 6, "border": 380, "radius": 30, "drop": true},
+		{"id": "hut", "name": "Bone Hut", "text": "Sleeps three. Four if nobody breathes.", "rule": "3 beds", "cost": {"wood": 40}, "seconds": 20, "beds": 3, "border": 150, "radius": 19},
+		{"id": "camp", "name": "Storage Camp", "text": "A roof, a pile, and a long walk home.", "rule": "Goods are dropped here. Needs a hauler.", "cost": {"wood": 50}, "seconds": 18, "border": 240, "radius": 21, "drop": true, "line": true},
+		{"id": "garden", "name": "Mushroom Patch", "text": "Water twice a day. Do not listen to it.", "rule": "Food that never runs out. 2 workers.", "cost": {"wood": 30, "stone": 10}, "seconds": 22, "border": 130, "radius": 21, "farm": "food", "workers": 2},
+		{"id": "bench", "name": "Flint Bench", "text": "Sharp things, made by people with nine fingers.", "rule": "Everybody gathers faster.", "cost": {"wood": 50, "stone": 50}, "seconds": 30, "border": 130, "radius": 18, "gather": 1.3, "most": 1},
+		{"id": "totem", "name": "Border Totem", "text": "It says keep out in a language nobody speaks.", "rule": "Pushes the border out.", "cost": {"wood": 20, "stone": 50}, "seconds": 25, "border": 400, "radius": 13},
+		{"id": "yard", "name": "Clubbing Ground", "text": "Hit the straw man. He started it.", "rule": "Turns goblins into fighters, for 10 wood and 10 stone each.", "cost": {"wood": 60, "stone": 30}, "seconds": 28, "border": 150, "radius": 19, "train": true, "most": 1}
+	],
+	"town_lines": {
+		"lift": ["Put me down.", "I was standing there.", "My feet. I need those.", "Not the ears."],
+		"gather": ["Fine.", "More of this. Lovely.", "I will carry it. I always do."],
+		"build": ["Who drew this? A hen?", "It will stand. For a while."],
+		"haul": ["It is a long way. I counted.", "Pull, he says."],
+		"farm": ["They look at me when I water them."],
+		"rest": ["Finally.", "I will stand here, then."],
+		"no": ["No.", "What would I do there?", "I am not going in there."],
+		"born": ["I am new. Where is lunch?", "I heard there was a bed."],
+		"built": ["Done. Do not lean on it.", "There. A masterpiece. Nearly straight."],
+		"train": ["Which end do I hold?", "Finally, something to hit."],
+		"armed": ["This is my club. It has a name.", "I hit the straw man. He is fine."],
+		"guard": ["Nobody passes. Except him.", "I will stare at it."],
+		"patrol": ["Up and down. Up and down.", "I walk. He pulls. Fair."],
+		"raid": ["What is theirs is heavy.", "I will ask nicely. Once."],
+		"loot": ["He dropped this. After I asked.", "Heavy. Good."],
+		"robbed": ["They took it. Again.", "I said it was not mine."],
+		"beaten": ["I have had enough.", "He hit me with my own arm."],
+		"empty": ["That was the last of it.", "Nothing left. Only the hole."],
+		"hungry": ["I ate my belt.", "Is anybody using that dog?"]
+	}
+}

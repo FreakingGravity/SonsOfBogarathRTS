@@ -1,0 +1,191 @@
+# Changelog
+
+## 0.18.0 - 2026-12-29
+
+- **Fighters.** Build a **Clubbing Ground** and drop a goblin on it to give it a club, for 10 wood and 10 stone.
+  Dropped there again, it hands the club back and works as before.
+- **Raids on supply lines.** Drop a fighter on another nation's land. It waits along their supply line, takes the
+  load of a hauler and carries it home. Until it gets there, the load can be won back.
+- **Guards.** Drop a fighter on your Storage Camp and it walks up and down the supply line and takes on raiders.
+- Nobody dies in these fights. Who is beaten limps home, rests and is fit again.
+- **The others do it too.** Nations that run themselves train fighters, guard their lines and start raiding after
+  about seven minutes. A red mark shows where, and a click on it takes you there.
+- What you hold in your hand against the edge of the view pulls the land along.
+- Towns saved by 0.17.0 go on.
+
+## 0.17.0 - 2026-12-29
+
+- **Your stone age town.** Press **Town** in the 3D view. Every nation starts with a hearth and six goblins, and
+  you play one of them. The others run themselves.
+- **Played by hand.** Pick up goblins and drop them on berries, trees, stone, buildings or the ground. Take buildings
+  from the shelf and set them down on the map: Bone Hut, Storage Camp, Mushroom Patch, Flint Bench, Border Totem.
+- **Borders.** Finished buildings claim land, marked by stones with a rag in the nation's color. Where two nations
+  meet, the land is split. You can only build on your own.
+- **Supply lines.** Goods at a camp count once a goblin has hauled them to the hearth on its sledge. The game code can
+  already take a load on the way. Raiders to do it come with the fighters.
+- A camp grows into a hamlet, a village and a town with the number of its goblins. The age stays the Stone Age.
+- Towns are kept in saved worlds. Older worlds open as before, with towns at their start.
+- Numbers, buildings and what goblins say are in `tables/70_towns.json`.
+
+## 0.16.0 - 2026-12-29
+
+- **Card book.** **Practice** now opens a book with every creature card, a tab for each part of the body. Pick what
+  you want, one card for each part. **Draw a hand** goes back to drawing by chance, and **Surprise me** fills it in.
+- **Set practice creatures loose.** Press **Set it loose!**, then click the map as often as you like. Shift sets
+  down just one. **Clear practice** takes them off again. They are kept in saved worlds.
+- **Hands on the creature.** Drag it to turn it, use the wheel to zoom, and poke it to hear what it thinks. Pull
+  the brass pins to change its head, neck, belly, legs, tail and wings. This changes its looks, not its strength.
+- A card dragged over the creature shows where it will go, then shrinks into that part in a puff of dust.
+- **Give to nation** makes the practice creature that nation's own.
+- Animals, giants, the dragon, crystals, shrines and the lair stop growing when you zoom out: about twice their
+  size is the most.
+
+## 0.15.0 - 2026-12-28
+
+- **Giants roam the map.** Nine giant creatures walk out of the sea, climb out of caves or fly in, wander about
+  for some minutes with rests on the way, and leave again. They keep away from home bases and harm nobody yet.
+  Under **Creatures**, **Call it** brings one now and the camera goes along.
+- **The dragon is a nation of its own.** Orsmolder the Unpaid lives on a hoard in the mountains. It demands tribute,
+  takes gifts, signs peace pacts, picks a single ally, and flies out to burn those it can't stand. A raid takes
+  spheres and power. **Talk to the dragon** opens a talk for the chosen nation, **Wake it up** makes it act now.
+- **The car drifts.** Hold Space and steer at speed. Letting go gives a push.
+- Fixed: after paging through the animals in **Practice**, **Make creature** showed an empty wall.
+- Saved worlds keep the giants on their way and what the dragon thinks of everybody. Older worlds open as before.
+
+## 0.14.0 - 2026-12-28
+
+- **Creature creator.** Press **Creatures**, then **Make creature**. Each nation chooses one of six bodies, draws
+  a hand of creature cards and plays some of them on it. The creature on the table changes with every card.
+  Then it is let loose beside the nation's home base.
+- A body sets how many cards it draws and plays. Seven and three are the standard. Winged draws 5, many-legged 6,
+  serpent and swimmer 8.
+- **40 creature cards** in eight kinds: size, skin, head, back, limbs, tail, element and behavior. One of each kind
+  fits on a creature.
+- **24 base animals** live near the resource they belong with, on land, in the sea and in caves. They wander,
+  swim and fly when you come close. **Animals** in the toolbar hides them.
+- **Practice** tries cards on any body or animal. **Let the rest choose** gives every other nation a creature.
+- Bodies, animals and cards are data in `40_creatures.json`. Traits such as speed are numbers for the game to
+  use later. Nothing fights yet.
+
+## 0.13.0 - 2026-12-28
+
+- **The car is a spy car now.** Key 2 folds out wings and a jet, 3 blows up floaties for racing over water,
+  and 4 turns it into a slow submarine with fins, propellers and a periscope. The same key folds it away.
+- In the air it pulls up before hills by itself. Under water the camera dives along.
+- **Burnouts.** Hold gas and brake together: the wheels spin, smoke and leave skid marks, steering swings the
+  tail round, and letting go of the brake launches the car. Hard braking leaves skid marks too.
+- The view shows the mode, the height or depth, and what Space and C do.
+- On plain wheels the car drives as before.
+
+## 0.12.0 - 2026-12-28
+
+- **Choose where cards land.** After the draw, each card's area follows the mouse over the 3D map. Places
+  it can't go are darkened, the area turns red there, and a line says why. A click sets it down and its
+  cutscene plays. Works for draws and for **Play this card**.
+- The area shows its size now, the size it grows to, and the line a rift will split along.
+- Enter lets the world pick the place, Esc lets it pick all that are left, and **Choose places** turns it off.
+- When a shrine sets off the draw, that nation picks. While **Let nations work** runs, the world does.
+- **Spare home bases** keeps cards away from starts, as before. Switch it off to allow hits on them.
+- A world generated or opened while cards are in play waits until they are done.
+
+## 0.11.0 - 2026-12-28
+
+- **Extraction towers** stand over the crystals and draw power by themselves. Four tiers: Basic, Refined,
+  Arcane and Grand. Better ones draw faster and make the crystal grow back faster.
+- **Workshops** beside every home shrine: a refinery that fills with power and boils it down, an orb
+  assembly where a claw sets down an orb and fills it, and a storage for the finished spheres.
+- New buttons **Build tower** and **Upgrade tower**. **Distill sphere** now shows the sphere being made.
+- **Let nations work** builds and upgrades towers too. The first draw comes a little earlier, after about
+  15 minutes of game time instead of 21.
+- Towers are saved with the world. Tier numbers are in `30_bogarite.json`. What they cost is up to the game.
+
+## 0.10.0 - 2026-12-28
+
+- **Cutscenes for the world deck.** After the cards are read, the camera flies to each one and it happens
+  there: a star ricochets and hits, a volcano rises, a rift opens, an island surfaces, water rises and
+  falls, frost, snow and fire spread, and strange lands grow. The world stays paused until the last one ends.
+- The land, water and trees on the map change live. Nothing is a recorded video, so every place looks different.
+- Click for the next card, Esc to skip them all. **Cutscenes** in the deck's bar turns them off.
+- New cards get a fitting scene by themselves, or name one with `scene`.
+
+## 0.9.0 - 2026-12-28
+
+- **Bogarite sets off the world deck.** Nations gather power from crystals, distil it into magic spheres
+  and take three of them to the shrine in their home base. Then the world draws.
+- Crystals are placed fairly for land and sea nations: the same ones near every home, richer ones
+  towards the rivals, and the richest in the caves. The fairness list shows how even they are.
+- Crystals and shrines in the 3D view and on the flat map. The balls empty and refill with their power.
+- The World deck bar has buttons to try it, and **Let nations work** to watch it run.
+- Every number is in `30_bogarite.json`. Terrain, starts and resources of old seeds stay the same, and
+  worlds saved earlier get crystals and shrines when opened (format 6).
+
+## 0.8.0 - 2026-12-28
+
+- **World deck:** one trigger pauses the world, shuffles its deck and draws three cards that change the
+  map. `WGDeckHud` shows the draw on every player's screen.
+- 20 cards with pictures: 8 fantasy biomes that spread, 8 kinds of weather that pass, and 4 upheavals
+  that stay (rift, volcano, meteor, new island). Cards are JSON files, like the roll tables.
+- 10 fantasy biomes. They only appear through cards or the paint brush, so old seeds stay the same.
+- Water can rise, fall and freeze. Ice can be crossed on foot.
+- Cards avoid nation starts, follow the seed, and are saved with the world (format 5).
+- No more ink line on the horizon.
+
+## 0.7.0 - 2026-12-28
+
+- **Edit** in the 3D view: raise, lower, smooth and flatten the ground, paint biomes, and dig or fill
+  caves. Works on land, on the seafloor and in every cave layer, with undo and redo.
+- Edits are kept apart from the generated world. They come back when the same seed is generated
+  again, are saved with the world, and can be erased by brush or by layer.
+- Water, cliffs, routes, resources and fairness follow each edit, with warnings for blocked starts,
+  entrances, shafts and caves.
+- Edited worlds save as format 4. Older saves still open.
+
+## 0.6.0 - 2026-12-28
+
+- The sea, rivers, lakes and flooded caves are real spaces: a bed with a see-through surface above it.
+  Shallows are clear and the deep is dark.
+- Zoom in over water to dive. Underwater starts, entrances and growth are on the seafloor.
+- Narrow rivers keep their depth between high banks.
+
+## 0.5.0 - 2026-12-28
+
+- New default look, **Sons of Bogarath**: pixel filter, ink outlines, pencil hatching and warm late light.
+  The 0.4.0 look is still there as **Look: Plain**.
+- **Pixels** slider for the size of the art pixels. The default is 370 across.
+- Low-poly trees, rocks, cave mushrooms and sea growth in the new look, set per biome with `props`.
+- **Drive** a roadster over the surface or through the caves, in eight colours.
+
+## 0.4.0 - 2026-12-28
+
+- 3D view of the surface, the seafloor and every cave layer, from the whole map down to the ground.
+- Terrain drawn in one draw call, with detail that follows the camera (`WGTerrain3D`).
+- Hand-drawn shading: stepped light, pencil hatching, inked cliff edges and melted biome borders.
+- Water can be hidden to see the seafloor, and the height can be exaggerated from 1x to 4x.
+- The flat map is still there: switch **3D** off.
+
+## 0.3.0 - 2026-12-28
+
+- Caves are dry, with a few flooded sections. `flooded_amount` sets how much (up to 10% by default).
+- The dry part of each layer always stays one connected space.
+- Seabed entrances lead into water. Land entrances and shafts are always dry.
+- New `flooded_cave` roll table zone with three biomes.
+- Worlds saved by 0.1.0 and 0.2.0 still open.
+
+## 0.2.0 - 2026-12-28
+
+- Nations can start under water. `sea_player_count` sets how many (2 of 6 by default).
+- The seafloor has shelves, ridges, trenches and cliffs, 11 biomes in the `ocean` and new
+  `deep_ocean` zones, resources (including kelp and coral), and cavern entrances.
+- Land and sea nations share one fairness score. Rival distance counts travel across both.
+- Resources have an optional `home` that decides whose starter kit they go in.
+- Default sea depth is 240 m (was 100) and there are 32 entrances by default (was 24).
+- Worlds saved by 0.1.0 still open. Generating an old seed again gives the same land, but new
+  seafloor, caverns, starts and entrances.
+
+## 0.1.0 - 2026-12-28
+
+- Seeded generation of land, sea, lakes, rivers with fords, cliffs and ramps.
+- Biomes and resources rolled from JSON tables that updates can extend.
+- Up to three underground layers of large connected caverns, with surface entrances and shafts.
+- Start positions scored for fairness, with automatic rerolls.
+- World tab in the editor with map views, saving and opening.

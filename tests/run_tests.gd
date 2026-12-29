@@ -1,0 +1,2232 @@
+extends SceneTree
+## godot --headless --path . -s res://tests/run_tests.gd -- <group>
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids. No group runs all of them.
+
+var _checks := 0
+var _failed := 0
+var _wet: Array[float] = []
+
+
+func _init() -> void:
+	run.call_deferred()
+
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids"]:
+		if args.is_empty() or group in args:
+			print("== ", group)
+			await call(group)
+	if not _wet.is_empty():
+		_wet.sort()
+		print("flooded share: least %.2f, middle %.2f, most %.2f" % [_wet[0], _wet[_wet.size() / 2], _wet[-1]])
+	print("%d checks, %d failed" % [_checks, _failed])
+	quit(1 if _failed else 0)
+
+
+func ok(passed: bool, what: String) -> void:
+	_checks += 1
+	if not passed:
+		_failed += 1
+		print("FAIL ", what)
+
+
+func config(changes := {}) -> WGConfig:
+	return WGConfig.from_dict({"size": 512}.merged(changes, true))
+
+
+func build(changes := {}, tables: WGTables = null) -> WGWorld:
+	return WGGenerator.new(tables).generate(config(changes))
+
+
+func digest(w: WGWorld) -> int:
+	return [w.height, w.water, w.water_level, w.cliff, w.passable, w.sea_passable, w.biome, w.underground, w.starts,
+		w.entrances, w.shafts, w.resources, w.crystals, w.shrines, w.fairness, w.final_seed].hash()
+
+
+func basics() -> void:
+	var a := build({"world_seed": 5})
+	ok(digest(a) == digest(build({"world_seed": 5})), "same seed gives the same world")
+	ok(digest(a) != digest(build({"world_seed": 6})), "another seed gives another world")
+	# Grid size changes detail only.
+	var b := build({"world_seed": 5, "size": 1024})
+	var same := 0
+	for i in 20000:
+		var c := Vector2i(WGHash.unit(1, i) * 512, WGHash.unit(2, i) * 512)
+		same += int((a.height[a.index(c)] < 0.0) == (b.height[b.index(c * 2)] < 0.0))
+	ok(same > 19000, "size keeps the layout (%d of 20000 match)" % same)
+	# Files.
+	var path := "user://test_world.bgw"
+	ok(a.save(path) == OK, "world saves")
+	var back := WGWorld.load_file(path)
+	ok(back != null and digest(back) == digest(a) and back.biomes == a.biomes
+			and back.config.to_dict() == a.config.to_dict(), "world loads unchanged")
+	DirAccess.remove_absolute(path)
+	# A world as version 0.1 wrote it: no seafloor grid and no homes.
+	a.save(path)
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var legacy: Dictionary = f.get_var()
+	f.close()
+	legacy.format = 1
+	legacy.erase("sea_passable")
+	legacy.config.erase("sea_player_count")
+	for cave in legacy.underground:
+		cave.erase("flooded")
+		cave.erase("water_level")
+	for place in legacy.starts + legacy.entrances:
+		place.erase("home")
+	f = FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	f.store_var(legacy)
+	f.close()
+	back = WGWorld.load_file(path)
+	ok(back != null and back.starts.all(func(s): return s.home == "land") and back.height == a.height
+			and back.sea_passable.size() == back.height.size() and back.underground[0].flooded.count(1) == 0 and WGRender.image(back, WGRender.View.ROUTES) != null, "0.1 worlds still open")
+	DirAccess.remove_absolute(path)
+	ok(WGWorld.load_file("user://missing.bgw") == null, "missing file is refused")
+	# Tables.
+	var plain := WGTables.load_from([WGTables.BUILT_IN])
+	ok(plain.errors.is_empty(), "built-in tables are valid: %s" % plain.errors)
+	var more := WGTables.load_from([WGTables.BUILT_IN])
+	more.add_data({"biomes": [{"id": "test_moor", "name": "Test Moor", "zone": "land", "weight": 6,
+			"color": "#123456", "resources": {"stone": 1}}, {"id": "swamp", "weight": 0}]})
+	more.validate()
+	ok(more.errors.is_empty(), "added biome is valid: %s" % more.errors)
+	var kept := 0
+	var gained := 0
+	var wrong := 0
+	for i in 4000:
+		var t := WGHash.unit(3, i)
+		var m := WGHash.unit(4, i)
+		var old: String = plain.biomes[plain.roll_biome("land", t, m, 0, i)].id
+		var now: String = more.biomes[more.roll_biome("land", t, m, 0, i)].id
+		if now == "test_moor": gained += 1
+		elif now == old: kept += 1
+		elif old != "swamp": wrong += 1
+		if now == "swamp": wrong += 1
+	ok(gained > 300 and wrong == 0, "a new entry only changes the regions it wins (%d won, %d wrong)" % [gained, wrong])
+	var w := build({"world_seed": 5}, more)
+	ok(w.biome.has(w.biomes.size() - 1) and w.biomes[-1].id == "test_moor", "new biome appears in a world")
+	var bad := WGTables.load_from(["res://tests/broken_tables"])
+	ok(bad.errors.size() >= 4, "broken tables are reported")
+	ok(WGGenerator.new(bad).generate(config()) == null, "broken tables stop generation")
+
+
+func worlds() -> void:
+	var fair: Array[float] = []
+	var rerolls := 0
+	for s in range(100, 120):
+		var w := build({"world_seed": s})
+		check_world(w, "seed %d" % s)
+		fair.append(w.fairness.total)
+		rerolls += w.attempts - 1
+	fair.sort()
+	print("fairness: worst %.2f, middle %.2f, best %.2f, rerolls %d" % [fair[0], fair[10], fair[-1], rerolls])
+	ok(fair[0] >= 0.75, "all 20 seeds meet the fairness target")
+
+
+## Land and sea nations must do equally well over many worlds, not just inside one.
+func homes() -> void:
+	var sums := {"land": {}, "sea": {}}
+	var count := {"land": 0, "sea": 0}
+	for s in range(200, 214):
+		var w := build({"world_seed": s, "sea_player_count": 3})
+		check_world(w, "homes seed %d" % s)
+		for start in w.starts:
+			count[start.home] += 1
+			for key in ["land", "resource_value", "rival_distance", "entrance_distance"]:
+				sums[start.home][key] = sums[start.home].get(key, 0.0) + start[key]
+	for key in sums.land:
+		var ratio: float = (sums.sea[key] / count.sea) / (sums.land[key] / count.land)
+		print("sea to land, %s: %.2f" % [key, ratio])
+		ok(absf(ratio - 1.0) < 0.1, "%s is even between land and sea (%.2f)" % [key, ratio])
+
+
+func extremes() -> void:
+	for changes: Dictionary in [{"player_count": 12}, {"player_count": 12, "sea_player_count": 6}, {"sea_player_count": 6},
+			{"sea_player_count": 0}, {"player_count": 2, "size": 256}, {"land_amount": 0.2},
+			{"land_amount": 0.85, "mountain_amount": 1.0, "cliff_amount": 1.0, "river_amount": 1.0},
+			{"underground_layers": 0}, {"underground_layers": 3, "underground_amount": 0.75},
+			{"underground_amount": 0.15}, {"entrance_count": 0}, {"flooded_amount": 0.0}, {"flooded_amount": 0.4}, {"river_amount": 0.0, "cliff_amount": 0.0},
+			{"temperature_shift": 0.5, "moisture_shift": -0.5}, {"temperature_shift": -0.5}]:
+		var w := build(changes)
+		print("%s fairness %.2f, attempts %d, starts %d" % [changes, w.fairness.total, w.attempts, w.starts.size()])
+		check_world(w, str(changes), false)
+
+
+func large() -> void:
+	for size in [1024, 2048]:
+		var t := Time.get_ticks_msec()
+		var w := build({"size": size, "world_seed": 9})
+		print("%d cells: %.1f s, attempts %d" % [size, (Time.get_ticks_msec() - t) / 1000.0, w.attempts])
+		check_world(w, "size %d" % size)
+
+
+func view3d() -> void:
+	var w := build({"world_seed": 5})
+	var view := WGView3D.new()
+	view.size = Vector2(1280, 720)
+	root.add_child(view)
+	await process_frame
+	for layer in range(-1, w.underground.size()):
+		var t := Time.get_ticks_msec()
+		var r := WGRelief.build(w, layer)
+		print("layer %d prepared in %d ms" % [layer, Time.get_ticks_msec() - t])
+		var wet: PackedByteArray = w.water if layer < 0 else w.underground[layer].flooded
+		var level: PackedFloat32Array = w.water_level if layer < 0 else w.underground[layer].water_level
+		var ground: PackedFloat32Array = w.height if layer < 0 else w.underground[layer].floor
+		var bad := 0
+		for i in range(0, w.size * w.size, 7):
+			var middle := Vector2(i % w.size + 0.5, i / w.size + 0.5)
+			if layer >= 0 and not w.underground[layer].open[i]:
+				continue
+			var top := maxf(level[i], ground[i] + 0.3) if wet[i] else ground[i]
+			if absf(r.top_at(middle.x, middle.y) - top) > 0.1 or (absf(r.ground_at(middle.x, middle.y) - ground[i]) > 0.1 and not (layer < 0 and wet[i] >= WGWorld.Water.RIVER)):
+				bad += 1
+		ok(bad == 0, "layer %d has the right heights in 3D (%d wrong)" % [layer, bad])
+		view.show_relief(r)
+		check_patches(view, "layer %d" % layer)
+	var terrain := view.terrain
+	view.show_relief(WGRelief.build(w, -1))
+	for i in 200:
+		var cell := Vector2(WGHash.unit(7, i), WGHash.unit(8, i)) * w.size
+		var p := terrain.to_world(cell)
+		if terrain.to_cell(p).distance_to(cell) > 0.01 or terrain.pick(p + Vector3(0, 5000, 0), Vector3.DOWN).distance_to(p) > 2.0:
+			ok(false, "picking finds the ground at %s" % cell)
+			break
+	ok(terrain.pick(Vector3(0, 9000, 0), Vector3.UP) == Vector3.INF, "picking the sky finds nothing")
+	# Hands on the controls.
+	view.show_all(true)
+	var far := view.distance()
+	for i in 60:
+		var turn := InputEventMouseButton.new()
+		turn.button_index = MOUSE_BUTTON_WHEEL_UP
+		turn.pressed = true
+		turn.position = Vector2(700, 380)
+		view.overlay.gui_input.emit(turn)
+	for i in 400:
+		view._process(0.05)
+	ok(far > w.config.world_meters and is_equal_approx(view.distance(), WGView3D.NEAREST), "zooming goes from the whole map to the ground (%.0f m to %.0f m)" % [far, view.distance()])
+	ok(view.camera.position.y > terrain.surface_height(Vector2(view.camera.position.x, view.camera.position.z)), "the camera stays above ground")
+	ok(not view.is_processing(), "the view rests when nothing moves")
+	var before := view.looking_at()
+	var key := InputEventKey.new()
+	key.keycode = KEY_D
+	key.pressed = true
+	view.overlay.gui_input.emit(key)
+	for i in 20:
+		view._process(0.05)
+	key = key.duplicate()
+	key.pressed = false
+	view.overlay.gui_input.emit(key)
+	ok(view.looking_at().x > before.x and view._keys.is_empty(), "D flies right and stops on release")
+	view.queue_free()
+	await process_frame
+
+
+## Water as a space: a bed, a flat surface above it, and a camera that can go between them.
+func water() -> void:
+	var w := build({"world_seed": 5})
+	var view := WGView3D.new()
+	view.size = Vector2(1480, 800)
+	root.add_child(view)
+	await process_frame
+	view.sketch = true
+	for layer in range(-1, w.underground.size()):
+		var r := WGRelief.build(w, layer)
+		var kind: PackedByteArray = w.water if layer < 0 else w.underground[layer].flooded
+		var level: PackedFloat32Array = w.water_level if layer < 0 else w.underground[layer].water_level
+		var ground: PackedFloat32Array = w.height if layer < 0 else w.underground[layer].floor
+		var n := w.size
+		# By kind: cells looked at, cells that show water, cells whose surface is off, depth shown and real.
+		var seen := {}
+		var spilled := 0
+		var missed := 0
+		var rims := 0
+		var rims_dry := 0
+		for i in range(n * 3 + 3, n * n - n * 3, 5):
+			var x := i % n + 0.5
+			var y := i / n + 0.5
+			if x < 3 or x > n - 3:
+				continue
+			# Pools are shallow at the rim, and the smoothed bank or wall beside it may cover that cell.
+			var rim: bool = layer >= 0 and kind[i] and [-n - 1, -n, -n + 1, -1, 1, n - 1, n, n + 1].any(func(d): return kind[i + d] == 0)
+			var bed := r.smooth_top_at(x, y, false)
+			var top := r.smooth_top_at(x, y, true)
+			if kind[i]:
+				if rim:
+					rims += 1
+					rims_dry += int(top - bed <= 0.05)
+					continue
+				var s: Array = seen.get_or_add(kind[i], [0, 0, 0, 0.0, 0.0])
+				s[0] += 1
+				s[1] += int(top - bed > 0.05)
+				s[2] += int(top - bed > 0.05 and absf(top - level[i]) > 1.5)
+				s[3] += top - bed
+				s[4] += level[i] - ground[i]
+				if r.wet[0][(i / n) / (n / WGRelief.TILES) * WGRelief.TILES + (i % n) / (n / WGRelief.TILES)] == 0:
+					missed += 1
+			elif top - bed > 1.0 and not (kind[i - 1] or kind[i + 1] or kind[i - n] or kind[i + n]
+					or kind[i - n - 1] or kind[i - n + 1] or kind[i + n - 1] or kind[i + n + 1]):
+				spilled += 1
+		ok(spilled == 0 and missed == 0, "layer %d: water stays where it belongs (%d spilled, %d missed)" % [layer, spilled, missed])
+		if rims > 0:
+			print("layer %d: %d of %d pool rim cells are covered by their bank" % [layer, rims_dry, rims])
+		for k in seen:
+			var s: Array = seen[k]
+			var title: String = ["", "sea", "lakes", "rivers", "fords"][k] if layer < 0 else "pools"
+			print("layer %d %s: %d%% show water, surface off in %.1f%%, depth %.1f m drawn, %.1f m real" % [layer, title, s[1] * 100 / s[0], s[2] * 100.0 / s[0], s[3] / s[0], s[4] / s[0]])
+			ok(s[1] >= s[0] * (0.7 if title == "fords" else (0.93 if layer < 0 else 0.995)), "layer %d: %s are filled with water (%d of %d)" % [layer, title, s[1], s[0]])
+			ok(s[2] <= s[0] * 0.05 or title in ["rivers", "fords"], "layer %d: the surface of %s is level (%d of %d off)" % [layer, title, s[2], s[0]])
+			ok(s[3] >= s[4] * 0.6, "layer %d: %s have their real depth" % [layer, title])
+	view.show_relief(WGRelief.build(w, -1))
+	var home: Dictionary = w.starts.filter(func(s): return s.home == "sea")[0]
+	var spot := Vector2(home.pos) + Vector2(0.5, 0.5)
+	for step in [[6000.0, false], [60.0, true], [6000.0, false]]:
+		view.look_at_cell(spot, step[0])
+		for i in 300:
+			view._process(0.05)
+		ok(view.terrain.submerged == step[1], "%.0f m from an underwater start the camera is %s" % [step[0], "below the surface" if step[1] else "above it"])
+		ok(view.camera.position.y > view.terrain.surface_height(Vector2(view.camera.position.x, view.camera.position.z), true), "the camera stays above the bed")
+		ok(not view.is_processing(), "the view rests again")
+	view.look_at_cell(spot, 60.0, true)
+	view._process(0.05)
+	ok(view.to_screen(spot) != Vector2.INF, "an underwater start is marked on the seafloor")
+	view.terrain.show_water = false
+	view._process(0.05)
+	ok(not view.terrain.submerged, "without water there is nothing to dive into")
+	view.terrain.show_water = true
+	view.terrain.set_overlay(ImageTexture.create_from_image(WGRender.image(w, WGRender.View.ROUTES)))
+	view._process(0.05)
+	ok(not view.terrain._water.visible and not view.terrain.submerged, "map overlays lie on the dry bed")
+	view.queue_free()
+	await process_frame
+
+
+## The Sons of Bogarath look, its scenery and the car.
+func look() -> void:
+	var w := build({"world_seed": 5})
+	var before := digest(w)
+	var view := WGView3D.new()
+	view.size = Vector2(1480, 800)
+	root.add_child(view)
+	await process_frame
+	view.sketch = true
+	ok(view._holder.stretch_shrink == 4, "370 art pixels on a 1480 pixel wide view are 4 pixels each")
+	for b in w.biomes:
+		for id in b.get("props", {}):
+			ok(id in WGScenery.KINDS, "%s has a known prop (%s)" % [b.id, id])
+	for layer in range(-1, w.underground.size()):
+		view.scenery.world = w
+		view.show_relief(WGRelief.build(w, layer))
+		var wrong := 0
+		var seen := 0
+		for shot in 10:
+			view.look_at_cell(Vector2(WGHash.unit(19, shot), WGHash.unit(20, shot)) * w.size, pow(10.0, 1.8 + shot * 0.25), true)
+			view._place_camera()
+			view.terrain.refresh()
+			while view.scenery.refresh():
+				pass
+			seen += view.scenery.count
+		for key in view.scenery._patches:
+			var patch: Dictionary = view.scenery._patches[key]
+			for k in patch:
+				for i in range(0, patch[k].size(), 20):
+					var c := Vector2i(view.terrain.to_cell(Vector3(patch[k][i + 3], 0, patch[k][i + 11])))
+					var j := w.index(c.clampi(0, w.size - 1))
+					if (w.water[j] > 1 or w.cliff[j]) if layer < 0 else (w.underground[layer].open[j] == 0 or w.underground[layer].flooded[j] == 1):
+						wrong += 1
+		print("layer %d: %d plants over ten views" % [layer, seen])
+		ok(seen > 200 and wrong == 0, "layer %d: plants stand on open ground (%d wrong)" % [layer, wrong])
+		# Where a patch gives way to the next size, one plant in four must carry on in the same place.
+		var lost := 0
+		for i in 60:
+			var big := Vector4i(2, WGHash.combine(30, i) & 15, WGHash.combine(31, i) & 15, 0)
+			var places := {}
+			for q in 4:
+				var part := view.scenery._fill(Vector4i(1, big.y * 2 + (q & 1), big.z * 2 + (q >> 1), 0))
+				for k in part:
+					for n in range(0, part[k].size(), 20):
+						if part[k][n + 17] > 0.5:
+							places[Vector3(k, part[k][n + 3], part[k][n + 11])] = true
+			var whole := view.scenery._fill(big)
+			for k in whole:
+				for n in range(0, whole[k].size(), 20):
+					if not places.erase(Vector3(k, whole[k][n + 3], whole[k][n + 11])):
+						lost += 1
+			lost += places.size()
+		ok(lost == 0, "layer %d: plants stay in place when patches change size (%d moved)" % [layer, lost])
+		# Drive about at random, always at full throttle.
+		view.start_driving(w)
+		ok(view.driving and view.car.visible, "layer %d: the car starts" % layer)
+		var from := view.car.position
+		var sunk := 0
+		var broken := 0
+		var fastest := 0.0
+		var flown := 0
+		for i in 6000:
+			view.car.drive(0.0166, 1.0 if i % 700 < 560 else -1.0, sin(i * 0.013) * float(i % 900 > 500), i % 1500 > 700, i % 1100 > 1080)
+			var p := view.car.position
+			if p.y < view.terrain.smooth_height(Vector2(p.x, p.z)) - 0.01:
+				sunk += 1
+			if not p.is_finite() or not view.car.basis.is_finite() or absf(p.x) > 8192 or absf(p.z) > 8192 or view.car.basis.y.y < 0.1:
+				broken += 1
+			fastest = maxf(fastest, absf(view.car.speed))
+			flown += int(view.car.airborne)
+		print("layer %d: drove %.1f km away, top speed %.0f, airborne %d%%" % [layer, from.distance_to(view.car.position) / 1000.0, fastest, flown / 60])
+		ok(sunk == 0 and broken == 0, "layer %d: the car stays on its wheels (%d sunk, %d broken)" % [layer, sunk, broken])
+		ok(fastest > 60.0 and fastest < 320.0, "layer %d: the car gets going (%.0f)" % [layer, fastest])
+		view.car.speed = 0.0
+		for i in 400:
+			view._process(0.05)
+		ok(not view.is_processing(), "layer %d: the view rests when the car stands still" % layer)
+		view.stop_driving()
+		ok(not view.car.visible and view.looking_at().distance_to(view.terrain.to_cell(view.car.position)) < 1.0, "layer %d: leaving the car stays where it stopped" % layer)
+	# How long the processor needs per frame while racing across the map.
+	view.show_relief(WGRelief.build(w, -1))
+	view.start_driving(w)
+	view._keys[KEY_W] = true
+	view._keys[KEY_SHIFT] = true
+	var times := PackedInt32Array()
+	for i in 600:
+		var t := Time.get_ticks_usec()
+		view._process(0.0166)
+		times.append(Time.get_ticks_usec() - t)
+	times.sort()
+	print("frame work while driving: middle %.1f ms, slowest in twenty %.1f ms" % [times[300] / 1000.0, times[570] / 1000.0])
+	view.stop_driving()
+	view.sketch = false
+	ok(view._holder.stretch_shrink == 1 and not view.scenery.visible and not view._ink.visible, "the plain look is back as it was")
+	ok(digest(w) == before, "the view never changes the world")
+	view.queue_free()
+	await process_frame
+
+
+## The patches must cover the map exactly once and meet without cracks.
+func edits() -> void:
+	var made := build({"world_seed": 3})
+	var before := digest(made)
+	var e := WGEditor.new(made)
+	var n := made.size
+	var all := Rect2i(0, 0, n, n)
+	for l in range(-1, made.underground.size()):
+		ok(digest(e.rebuild(e.edits, l, all).world) == before, "layer %d stays the same without edits" % l)
+	ok(digest(e.survey(e.world).world) == before, "scores stay the same without edits")
+	var reliefs := {}
+	for l in range(-1, made.underground.size()):
+		reliefs[l] = WGRelief.build(made, l)
+	var spots := {-1: [], 0: [], 1: []}
+	for i in 20000:
+		var c := Vector2i(WGHash.unit(1, i) * n, WGHash.unit(2, i) * n).clampi(30, n - 31)
+		for l: int in spots:
+			if spots[l].size() < 8 and (l < 0 or made.underground[l].open[made.index(c)]):
+				spots[l].append(Vector2(c))
+	for l: int in spots:
+		for tool: int in WGEditor.Tool.values():
+			if l < 0 and tool in [WGEditor.Tool.DIG, WGEditor.Tool.FILL]:
+				continue
+			e.begin(l, tool, spots[l][tool])
+			for i in 8:
+				e.stamp(spots[l][tool] + Vector2(i, i * 2), 18.0, 30.0 if tool < 2 else 0.5, "grassland" if l < 0 else "crystal_cavern")
+			var area := e.finish()
+			if not area.has_area():
+				continue
+			var result := e.rebuild(e.edits, l, area)
+			e.accept(result)
+			for k: int in result.areas:
+				reliefs[k] = reliefs[k].updated(e.world, result.areas[k])
+				var fresh := WGRelief.build(e.world, k)
+				ok(reliefs[k].shape.get_data() == fresh.shape.get_data() and reliefs[k].light.get_data() == fresh.light.get_data()
+						and reliefs[k].color.get_data() == fresh.color.get_data() and reliefs[k].bounds == fresh.bounds,
+						"3D view of layer %d after tool %d matches a full build" % [k, tool])
+	ok(digest(made) == before, "the generated world is never touched")
+	e.accept(e.survey(e.world))
+	check_world(e.world, "edited world", false, true)
+	var steps := digest(e.world)
+	ok(steps != before, "edits change the world")
+	# The same edits put on a fresh copy, and a save.
+	var again := WGEditor.new(build({"world_seed": 3}), e.edits)
+	again.apply_all()
+	ok(digest(again.world) == steps, "edits survive generating the world again")
+	e.world.base = e.base
+	e.world.edits = e.edits
+	ok(e.world.save("user://test_edited.bgw") == OK, "edited world saves")
+	var loaded := WGWorld.load_file("user://test_edited.bgw")
+	ok(digest(loaded) == steps and digest(loaded.base) == before, "edited world loads with its original")
+	again = WGEditor.new(loaded.base, loaded.edits)
+	again.apply_all()
+	ok(digest(again.world) == steps, "loaded edits can be changed further")
+	DirAccess.remove_absolute("user://test_edited.bgw")
+	# Other detail.
+	again = WGEditor.new(build({"world_seed": 3, "size": 1024}), e.edits)
+	again.apply_all()
+	check_world(again.world, "edits at more detail", false, true)
+	# Undo and redo.
+	var count := 0
+	while e.can_undo():
+		var step := e.undo()
+		e.accept(e.rebuild(e.edits, step.layer, step.area))
+		count += 1
+	e.accept(e.survey(e.world))
+	ok(count > 10 and digest(e.world) == before, "undo goes back to the generated world")
+	while e.can_redo():
+		var step := e.redo()
+		e.accept(e.rebuild(e.edits, step.layer, step.area))
+	e.accept(e.survey(e.world))
+	ok(digest(e.world) == steps, "redo brings every edit back")
+	# Water.
+	e = WGEditor.new(made)
+	var basins := e._basins_of(-1)
+	var lake: Dictionary = basins.lakes.reduce(func(a, b): return a if a.cells.size() > b.cells.size() else b)
+	var inside: int = lake.cells[lake.cells.size() / 2]
+	var at := Vector2(inside % n, inside / n)
+	_stroke(e, -1, WGEditor.Tool.RAISE, at, 12.0, 400.0)
+	ok(e.world.water[inside] == WGWorld.Water.NONE and e.world.height[inside] > lake.level, "an island in a lake is dry")
+	_stroke(e, -1, WGEditor.Tool.LOWER, at, 12.0, 400.0)
+	ok(e.world.water[inside] != WGWorld.Water.NONE, "digging the island away floods it again")
+	# A trench from the lake to the sea drains it.
+	e = WGEditor.new(made)
+	var sea := Vector2.INF
+	for i in n * n:
+		var p := Vector2(i % n, i / n)
+		if made.water[i] == WGWorld.Water.OCEAN and made.height[i] < -20.0 and (sea == Vector2.INF or p.distance_squared_to(at) < sea.distance_squared_to(at)):
+			sea = p
+	e.begin(-1, WGEditor.Tool.LOWER, at)
+	for i in 200:
+		e.stamp(at.lerp(sea, i / 199.0), 6.0, 500.0)
+	e.accept(e.rebuild(e.edits, -1, e.finish()))
+	ok(e.world.water[inside] == WGWorld.Water.OCEAN, "a trench below sea level joins the lake to the sea")
+	ok(e._basins_of(-1).lakes[basins.label[inside]].owned.size() < lake.cells.size(), "and drains the lake")
+	# Blocked places are reported.
+	e = WGEditor.new(made)
+	for s in made.starts:
+		if s.home == "land":
+			_stroke(e, -1, WGEditor.Tool.LOWER, Vector2(s.pos), 20.0, 900.0)
+			break
+	ok(e.survey(e.world).warnings.size() > 0, "a drowned start is reported")
+	await _edit_by_mouse()
+
+
+func deck() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and tables.cards.size() >= 20, "the deck loads")
+	var broken := WGTables.load_default()
+	broken.add_data({"cards": [{"id": "a", "name": "A", "effects": [{"do": "sing"}]}, {"id": "b", "effects": []},
+			{"id": "c", "name": "C", "effects": [{"do": "biome", "biome": "nowhere"}]}]})
+	broken.validate()
+	ok(broken.errors.size() == 4, "mistakes in cards are reported (%d)" % broken.errors.size())
+	var made := build({"world_seed": 3})
+	var before := digest(made)
+	ok(not _has_fantasy(made), "fantasy biomes never generate by themselves")
+	# Every card changes the world by the rules, and leaves without a trace.
+	for id: String in WGDeck.new(tables, 1).cards:
+		var one := WGDeck.new(tables, 11)
+		var e := WGEditor.new(made)
+		var result := one.play_card(id, made)
+		if result.play.is_empty():
+			ok(false, id + " finds room")
+			continue
+		result.play.age = result.play.grow
+		var full := {result.play.layer: WGEffects.area_of(result.play, made.config.world_meters, made.size)}
+		var changed := e.rebuild_all(e.edits, full, one.plays)
+		var relief := WGRelief.build(made, result.play.layer)
+		e.accept(changed)
+		e.plays = one.plays
+		for l: int in changed.areas:
+			if l == result.play.layer:
+				var fresh := WGRelief.build(e.world, l)
+				var quick := relief.updated(e.world, changed.areas[l])
+				ok(quick.shape.get_data() == fresh.shape.get_data() and quick.light.get_data() == fresh.light.get_data()
+						and quick.color.get_data() == fresh.color.get_data(), id + ": the 3D view shows all of it")
+		e.accept(e.survey(e.world))
+		ok(digest(e.world) != before or not e.world.ice.is_empty(), id + " changes the world")
+		check_world(e.world, id, true, true)
+		e.accept(e.rebuild_all(e.edits, one.end(result.play, e.world), one.plays))
+		e.accept(e.survey(e.world))
+		ok(digest(e.world) == before and e.world.ice.is_empty(), id + " leaves the generated world behind")
+	# Many draws in a row, with hand edits underneath.
+	var e := WGEditor.new(made)
+	_stroke(e, -1, WGEditor.Tool.RAISE, Vector2(200, 200), 20.0, 60.0)
+	var a := WGDeck.new(tables, 7)
+	var b := WGDeck.new(tables, 7)
+	for i in 8:
+		var drawn := a.trigger(e.world)
+		ok(drawn.drawn.size() == 3, "draw %d has three cards (%d)" % [i + 1, drawn.drawn.size()])
+		var other := b.trigger(e.world)
+		ok(str(drawn.plays) == str(other.plays), "every player sees the same draw")
+		var ids: Array = drawn.drawn.map(func(c): return c.id)
+		ok(ids.size() == 3 and ids[0] != ids[1] and ids[1] != ids[2] and ids[0] != ids[2], "no card twice in one draw")
+		for p in drawn.plays:
+			if p.layer < 0:
+				ok(made.starts.all(func(s): return Vector2(s.pos).distance_to(p.at * made.size) * made.cell_meters() > p.radius * 0.5), "%s keeps away from starts" % p.card)
+		e.plays = a.plays
+		if not drawn.areas.is_empty():
+			e.accept(e.rebuild_all(e.edits, drawn.areas, a.plays))
+	e.accept(e.survey(e.world))
+	check_world(e.world, "after eight draws", true, true)
+	# Saving, and putting everything on a fresh world at once.
+	e.world.base = e.base
+	e.world.edits = e.edits
+	e.world.deck = a.to_dict()
+	ok(e.world.save("user://test_deck.bgw") == OK, "a world with cards saves")
+	var loaded := WGWorld.load_file("user://test_deck.bgw")
+	DirAccess.remove_absolute("user://test_deck.bgw")
+	ok(digest(loaded) == digest(e.world) and loaded.ice == e.world.ice, "it loads the same")
+	var c := WGDeck.from_dict(loaded.deck, tables)
+	ok(str(c.trigger(loaded).plays) == str(a.trigger(e.world).plays), "a loaded deck draws the same cards")
+	var again := WGEditor.new(loaded.base, loaded.edits)
+	again.plays.assign(loaded.deck.plays)
+	again.apply_all()
+	ok(digest(again.world) == digest(e.world), "cards come back when the world is made again")
+	# Cards change size with the detail.
+	again = WGEditor.new(build({"world_seed": 3, "size": 1024}))
+	again.plays.assign(loaded.deck.plays)
+	again.apply_all()
+	check_world(again.world, "cards at more detail", true, true)
+	# Picking places by hand.
+	var hand := WGDeck.new(tables, 21)
+	for id: String in hand.cards:
+		var play := hand.place(hand.cards[id], made)
+		if play.is_empty():
+			continue
+		ok(hand.refusal(play, made, play.at * made.size) == "", id + " may go where the world puts it")
+		var map := hand.allowed_map(play, made, 64)
+		var agree := 0
+		var free := 0
+		for i in 64 * 64:
+			var cell := Vector2(i % 64 + 0.5, i / 64 + 0.5) * made.size / 64.0
+			var may := hand.refusal(play, made, cell) == ""
+			free += int(may)
+			agree += int(may == (map.get_pixel(i % 64, i / 64).r > 0.5))
+		ok(agree == 64 * 64 and free < 64 * 64, "%s: the map shows where it may go (%d)" % [id, free])
+		if play.layer < 0:
+			var home := Vector2(made.starts[0].pos) + Vector2(0.5, 0.5)
+			var was: Vector2 = play.at
+			ok(not hand.move(play, made, home) and play.at == was, id + " can't be put on a home base")
+		ok(hand.refusal(play, made, Vector2(-3, 5)) != "", id + " can't leave the map")
+	var star := hand.place(hand.cards.ricochet, made)
+	var base: Dictionary = made.starts.filter(func(s): return s.home != "sea")[0]
+	hand.spare_starts = false
+	var hits := 0
+	for y in range(-20, 21):
+		for x in range(-20, 21):
+			hits += int(hand.refusal(star, made, Vector2(base.pos) + Vector2(x, y)) == "")
+	ok(hits > 0 and not WGDeck.from_dict(hand.to_dict(), tables).spare_starts, "unless that rule is off, which is saved")
+	# The HUD pauses the game and hands it back.
+	root.size = Vector2i(1280, 720)
+	var hud := WGDeckHud.new()
+	root.add_child(hud)
+	hud.reading_seconds = 0.05
+	hud.present([tables.cards[0], tables.cards[1], tables.cards[8]])
+	ok(paused and hud.visible, "the world pauses for a draw")
+	hud._time = hud._all_turned()
+	await hud.finished
+	ok(not paused and not hud.visible, "and goes on afterwards")
+	for card in tables.cards:
+		ok(WGDeckHud.picture(card.id) != null, card.id + " has a picture")
+	hud.queue_free()
+	await process_frame
+
+
+func bogarite() -> void:
+	var tables := WGTables.load_default()
+	var rules := tables.bogarite
+	var broken := WGTables.load_default()
+	broken.add_data({"bogarite": {"wild": {"power": "much"}, "sphere_power": 0, "towers": [{"name": "Hut", "gather": 5}]}})
+	broken.validate()
+	ok(broken.errors.size() == 3 and broken.bogarite.wild.count == rules.wild.count, "mistakes in the numbers are reported (%d)" % broken.errors.size())
+	var least := 1.0
+	for s in [1, 3, 6]:
+		for changes: Dictionary in [{}, {"sea_player_count": 0, "underground_layers": 0}, {"player_count": 9, "sea_player_count": 9}, {"size": 256, "player_count": 2, "sea_player_count": 1}]:
+			var w := build({"world_seed": s}.merged(changes))
+			var name := "seed %d %s" % [s, changes]
+			ok(w.shrines.size() == w.starts.size(), name + ": every nation has a shrine")
+			for st in w.starts:
+				var at: Vector2i = w.shrines[st.player].pos
+				var grid := w.sea_passable if st.home == "sea" else w.passable
+				ok(grid[w.index(at)] == 1 and Vector2(at - st.pos).length() * w.cell_meters() < 260.0, name + ": it stands in the home base")
+				for spot in WGBogarite.workshop_spots(w, w.shrines[st.player]):
+					var cell := Vector2i(spot.floor())
+					ok(Rect2i(0, 0, w.size, w.size).has_point(cell) and w.cliff[w.index(cell)] == 0
+							and (w.water[w.index(cell)] == 0) == (st.home != "sea"), name + ": the workshop of nation %d has good ground" % st.player)
+				var mine := w.crystals.filter(func(c): return c.near == st.player)
+				ok(mine.filter(func(c): return c.kind == "home").size() == rules.home.count, name + ": home crystals")
+				ok(mine.all(func(c): return grid[w.index(c.pos)] == 1), name + ": in its own environment")
+			for c in w.crystals:
+				ok(c.id == w.crystals.find(c) and (c.layer < 0 or w.underground[c.layer].open[w.index(c.pos)] == 1), name + ": crystal %d is well placed" % c.id)
+			ok(w.crystals.any(func(c): return c.kind == "deep") == (w.underground.size() > 0), name + ": caves hold the rich ones")
+			if not w.starts.is_empty():
+				least = minf(least, w.fairness.bogarite)
+	ok(least > 0.8, "bogarite is shared fairly (%.2f at worst)" % least)
+	print("least even bogarite: %.2f" % least)
+	# From crystal to draw.
+	var w := build({"world_seed": 3})
+	var b := WGBogarite.new(w, tables)
+	var draws: Array[int] = []
+	b.draw_due.connect(func(p: int): draws.append(p))
+	ok(b.untouched() and not b.distill(0), "nothing to distil at first")
+	var id := b.best_crystal(0)
+	var full := b.power_of(id)
+	ok(b.gather(0, id, 1e9) == full and b.power_of(id) == 0.0 and b.gather(0, id, 5.0) == 0.0, "a crystal gives what it has")
+	b.pass_time(60.0)
+	ok(is_equal_approx(b.power_of(id), w.crystals[id].regrow), "it grows back")
+	b.pass_time(1e6)
+	ok(b.power_of(id) == full, "but never past full")
+	b.nations[0].power = rules.sphere_power * 3.0
+	for i in 3:
+		ok(b.distill(0) and not b.distill(0), "one sphere at a time")
+		b.pass_time(rules.distill_seconds * 0.5)
+		ok(b.nations[0].spheres == i, "distilling takes time")
+		b.pass_time(rules.distill_seconds * 0.6)
+	ok(b.nations[0].power == 0.0 and b.nations[0].spheres == 3, "power became spheres")
+	b.offer(0, b.pick_up(0, 2))
+	b.pass_time(1.0)
+	ok(draws.is_empty() and b.nations[0].shrine == 2, "two spheres do not draw")
+	ok(b.offer(0, b.pick_up(0, 5)) == 1 and b.offer(0) == 0, "the shrine takes three")
+	b.offer(1, 3)
+	b.pass_time(1.0)
+	ok(draws == [0] and b.nations[0].shrine == 0 and b.nations[1].shrine == 3, "a full shrine draws")
+	var again := WGBogarite.from_dict(b.to_dict(), w, tables)
+	ok(str(again.to_dict()) == str(b.to_dict()) and again.waiting == [1], "the score saves")
+	b.pass_time(rules.rest_seconds - 2.0)
+	ok(draws == [0], "the deck rests")
+	b.pass_time(5.0)
+	ok(draws == [0, 1] and b.nations[1].shrine == 0, "then the next shrine draws")
+	# Towers.
+	var t := WGBogarite.new(w, tables)
+	var site := t.next_site(2)
+	ok(w.crystals[site].near == 2 and t.build_tower(2, site) and not t.build_tower(3, site) and not t.untouched(), "one tower on a crystal")
+	t.pass_time(60.0)
+	ok(is_equal_approx(t.nations[2].power, rules.towers[0].gather) and t.nations[3].power == 0.0, "a tower gathers for its nation")
+	for i in rules.towers.size() - 1:
+		ok(t.next_upgrade(2) == site and t.upgrade_tower(site), "it gets better")
+	ok(not t.upgrade_tower(site) and t.next_upgrade(2) == -1 and t.tower_rules(site).name == rules.towers[-1].name, "up to the last tier")
+	t.gather(2, site, 1e9)
+	var before: float = t.nations[2].power
+	t.pass_time(60.0)
+	ok(is_equal_approx(t.nations[2].power - before, w.crystals[site].regrow * rules.towers[-1].regrow), "an empty crystal gives what grows back")
+	while t.next_site(2) >= 0:
+		t.build_tower(2, t.next_site(2))
+	ok(w.crystals.all(func(c): return (c.near == 2) == t.towers.has(c.id)), "a tower for every crystal of the nation")
+	ok(str(WGBogarite.from_dict(t.to_dict(), w, tables).to_dict()) == str(t.to_dict()), "towers save")
+	var plain := b.to_dict()
+	plain.erase("towers")
+	for n in plain.nations:
+		n.erase("made")
+	ok(WGBogarite.from_dict(plain, w, tables).nations[0].made == 0, "a score from before the towers loads")
+	t.remove_tower(site)
+	ok(t.next_site(2) == site, "a lost tower frees its crystal")
+	# Files, and worlds from before there was bogarite.
+	var path := "user://test_bogarite.bgw"
+	w.bogarite = b.to_dict()
+	w.save(path)
+	var back := WGWorld.load_file(path)
+	ok(digest(back) == digest(w) and str(back.bogarite) == str(w.bogarite), "a world with bogarite loads the same")
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var old: Dictionary = f.get_var()
+	f.close()
+	old.format = 5
+	for key in ["crystals", "shrines", "bogarite"]:
+		old.erase(key)
+	old.fairness.erase("bogarite")
+	f = FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	f.store_var(old)
+	f.close()
+	ok(digest(WGWorld.load_file(path)) == digest(w), "an older world gets the bogarite a new one would have")
+	DirAccess.remove_absolute(path)
+	# Digging one away.
+	var e := WGEditor.new(w)
+	var c: Dictionary = w.crystals.filter(func(one): return one.kind == "home" and w.passable[w.index(one.pos)])[0]
+	_stroke(e, -1, WGEditor.Tool.LOWER, Vector2(c.pos), 10.0, 200.0)
+	e.accept(e.survey(e.world))
+	ok(e.world.crystals.all(func(one): return one.id != c.id) and e.world.fairness.bogarite < w.fairness.bogarite, "a flooded crystal is gone")
+	b.use(e.world)
+	ok(b.power_of(c.id) == 0.0 and b.gather(0, c.id, 9.0) == 0.0, "and gives nothing")
+
+
+## Cutscenes in the World tab: three cards one after another end in the same world as all at once.
+func scenes() -> void:
+	var tables := WGTables.load_default()
+	for card in tables.cards:
+		ok(WGCutscene.SCENES.has(WGCutscene.scene_for(card)), card.id + " has a cutscene")
+	tables.add_data({"cards": [{"id": "x", "name": "X", "scene": "opera", "effects": [{"do": "freeze"}]}]})
+	tables.validate()
+	ok(tables.errors.size() == 1, "an unknown scene is reported")
+	root.size = Vector2i(1280, 720)
+	var tab: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	tab._config.size = 512
+	tab._config.world_seed = 3
+	root.add_child(tab)
+	var rest := func() -> void:
+		while tab.world == null or tab._thread.is_started() or tab._relief_thread or tab._edit_tools.busy():
+			await process_frame
+	await rest.call()
+	tab._show_deck.button_pressed = true
+	tab._hud.reading_seconds = 0.01
+	var tools: WGDeckTools = tab._deck_tools
+	tools._choose.button_pressed = false
+	var scene: WGCutscene = tools._cutscene
+	var view: WGView3D = tab._space
+	var all: Array = tools.deck.cards.keys()
+	for id: String in all:
+		tools.play(id)
+		while not scene.is_processing() and tab._hud.visible:
+			await process_frame
+		ok(paused and view.directed, id + " plays while the world is paused")
+		var step := scene._length / 3.0
+		for i in 3:
+			scene.clock = maxf(scene.clock, step * i)
+			await process_frame
+			ok(view.camera.position.is_finite() and view.camera.position.y > scene._height(scene._before, view.camera.position.clampf(-8192, 8192), false),
+					"%s: the camera stays above the ground (%d)" % [id, i])
+		var target: WGRelief = scene._after
+		if id == all[0]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = true
+			tab._hud._gui_input(click)
+		else:
+			scene.clock = 100.0
+		while tab._hud.visible:
+			await process_frame
+		ok(not paused and not view.directed, id + " hands the view and the game back")
+		ok(view.terrain.relief == target and view.terrain.relief == tab._reliefs[tab._layer()], id + " leaves the new land on show")
+		ok(view.materials().all(func(m): return m.get_shader_parameter("scene_time") == Vector4.ZERO), id + " switches its shader part off")
+		await rest.call()
+		var layer: int = tab._layer()
+		var fresh := WGRelief.build(tab.world, layer)
+		ok(fresh.shape.get_data() == view.terrain.relief.shape.get_data() and fresh.color.get_data() == view.terrain.relief.color.get_data(), id + ": the 3D view matches the world")
+	# Now draws, where cards grow and end as well. Esc skips to the end.
+	for i in 3:
+		tools.trigger()
+		while not scene.is_processing() and tab._hud.visible:
+			await process_frame
+		var esc := InputEventKey.new()
+		esc.keycode = KEY_ESCAPE
+		esc.pressed = true
+		tab._hud._gui_input(esc)
+		while tab._hud.visible:
+			await process_frame
+		ok(not paused and not view.directed, "Esc skips draw %d" % (i + 1))
+	await rest.call()
+	var editor: WGEditor = tab._edit_tools.editor
+	var once := WGEditor.new(editor.base, editor.edits)
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world) and once.world.ice == tab.world.ice, "cards one by one and all at once make the same world")
+	# A player picks the places: by click, not where it is refused, and Enter and Esc leave it to the world.
+	tools._choose.button_pressed = true
+	tools._scenes.button_pressed = false
+	tools.trigger("", "Nation 1 picks")
+	while tools._placing.is_empty():
+		await process_frame
+	var first := tools._placing
+	ok(paused and view.aiming and tab._hud._aiming and not tab._hud._has_point(tab._hud._stage.get_center()), "the map waits for a click")
+	ok(not tools._editor.plays.has(first), "a card is not on the map before it lands")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	var good := Vector2.INF
+	var bad := Vector2.INF
+	for i in 900:
+		var at := Vector2(i % 30 + 0.5, i / 30 + 0.5) / 30.0 * view.size
+		var cell := view.cell_under(at)
+		if cell == Vector2.INF or tools.deck.refusal(first, tab.world, cell) != "":
+			bad = at
+		elif good == Vector2.INF or i % 7 == 0:
+			good = at
+	press.position = bad
+	view.overlay.gui_input.emit(press)
+	ok(tools._placing == first, "a click on a wrong place does nothing")
+	press.position = good
+	var spot := view.cell_under(good)
+	view.overlay.gui_input.emit(press)
+	ok(first.at.is_equal_approx(spot / tab.world.size), "a click places the card")
+	while tools._placing.is_empty():
+		await process_frame
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ESCAPE
+	enter.pressed = true
+	view.overlay.gui_input.emit(enter)
+	while tab._hud.visible:
+		await process_frame
+	ok(not paused and not view.aiming and tools._placing.is_empty(), "Esc leaves the rest to the world")
+	ok(view.terrain.shared("aim_zone") == Vector4.ZERO, "the marks are gone")
+	await rest.call()
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world), "placed cards make the same world")
+	tools._choose.button_pressed = false
+	# Without cutscenes the old way still works.
+	tools._scenes.button_pressed = false
+	tools.trigger()
+	while tab._hud.visible:
+		await process_frame
+	await rest.call()
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world), "draws without cutscenes match too")
+	tab.queue_free()
+	await process_frame
+
+
+## The spy car: burnouts, wings, floaties and diving gear, on the surface and in the caves.
+func car() -> void:
+	var w := build({"world_seed": 3})
+	var before := digest(w)
+	var view := WGView3D.new()
+	view.size = Vector2(640, 360)
+	root.add_child(view)
+	await process_frame
+	var slid := 0
+	for layer in [-1, 0]:
+		var r := WGRelief.build(w, layer)
+		view.show_relief(r)
+		view.start_driving(w)
+		var c := view.car
+		var run := func(seconds: float, gas: float, turn: float, boost: bool, up: bool, down := false) -> void:
+			for i in int(seconds * 60.0):
+				c.drive(1.0 / 60.0, gas, turn, boost, up, down)
+		# Spinning on the spot, then away.
+		var from := c.position
+		run.call(2.0, 1.0, 1.0, false, true)
+		ok(c.burning and c.position.distance_to(from) < 30.0, "layer %d: a burnout stays in place (%.0f m)" % [layer, c.position.distance_to(from)])
+		ok(c.trail.marks() > 40 and c.trail.busy(), "layer %d: it leaves rubber and smoke (%d marks)" % [layer, c.trail.marks()])
+		run.call(0.05, 1.0, 0.0, false, false)
+		ok(c.speed > 35.0 and not c.burning, "layer %d: letting go of the brake launches the car (%.0f)" % [layer, c.speed])
+		# Drifting to both sides: the car points into the bend while it still goes on, and grips again after.
+		for i in 12:
+			var way := 1.0 if i % 2 else -1.0
+			c.yaw = i * 0.52
+			c.speed = 60.0
+			c._steer = 0.0
+			run.call(0.6, 1.0, way, false, true)
+			var out := c.slide
+			var fast := c.speed
+			var rubber := c.trail.marks()
+			if c.drifting:
+				run.call(0.3, 1.0, way, false, true)
+				ok(out * way < 0.0, "layer %d: the tail goes out the right way (%.2f at %.0f)" % [layer, out, fast])
+				ok(c.trail.marks() >= rubber, "layer %d: a drift leaves rubber" % layer)
+				run.call(1.6, 1.0, 0.0, false, false)
+				ok(not c.drifting and absf(c.slide) < 0.01, "layer %d: the wheels grip again (%.3f)" % [layer, c.slide])
+				# Rough ground can cut a slide short.
+				slid += int(absf(out) > 0.4 and fast > 45.0)
+			c.speed = 0.0
+			c.park(Vector2(from.x, from.z), w)
+		# Every mode at random, changed now and then, also in the middle of things.
+		var sunk := 0
+		var broken := 0
+		var highest := 0.0
+		var deepest := 0.0
+		var seen := {}
+		c.park(Vector2.ZERO, w)
+		for i in 14000:
+			if i % 700 == 0:
+				c.switch_to([1, 3, 2, 3, 0, 1, 2][i / 700 % 7])
+			c.drive(0.0166, 1.0 if i % 500 < 430 else -1.0, sin(i * 0.013) * float(i % 900 > 500), i % 1500 > 900, i % 700 > 180 and i % 700 < 330, i % 700 > 600)
+			var p := c.position
+			var at := Vector2(p.x, p.z)
+			if p.y < (c._bed(at) if c.under else view.terrain.smooth_height(at)) - 0.01 or (c.under and p.y > view.terrain.smooth_height(at) + 0.01):
+				sunk += 1
+			if not p.is_finite() or not c.basis.is_finite() or absf(p.x) > 8192 or absf(p.z) > 8192 or p.y > WGCar.CEILING or c.basis.y.y < 0.1:
+				broken += 1
+			highest = maxf(highest, c.altitude())
+			deepest = minf(deepest, c.altitude())
+			seen[[c.mode, c.airborne, c.under]] = true
+		print("layer %d: up to %.0f high and %.0f deep, %d states" % [layer, highest, -deepest, seen.size()])
+		ok(sunk == 0 and broken == 0, "layer %d: every mode stays where it can (%d sunk, %d broken)" % [layer, sunk, broken])
+		ok(highest > 80.0, "layer %d: the wings carry it" % layer)
+		ok(c.trail._puffs.visible_instance_count <= WGCarTrail.PUFFS and c.trail.marks() <= WGCarTrail.MARKS, "layer %d: the trail stays short" % layer)
+		# Landing again.
+		c.park(Vector2.ZERO, w)
+		c.switch_to(WGCar.Mode.WINGS)
+		c.speed = 100.0
+		run.call(3.0, 1.0, 0.0, false, true)
+		ok(c.airborne and c.altitude() > 30.0, "layer %d: takes off (%.0f)" % [layer, c.altitude()])
+		var landed := false
+		for i in 60 * 60:
+			c.drive(1.0 / 60.0, -1.0 if c.airborne else 0.0, 0.0, false, not c.airborne, c.airborne)
+			landed = landed or not c.airborne
+		ok(landed and not c.airborne and absf(c.speed) < 1.0, "layer %d: lands and stops" % layer)
+		# Deep water.
+		var spot := Vector2i.ZERO
+		for y in range(20, r.size - 20, 3):
+			for x in range(20, r.size - 20, 3):
+				if r.top_at(x, y) - r.ground_at(x, y) > r.top_at(spot.x, spot.y) - r.ground_at(spot.x, spot.y) or spot == Vector2i.ZERO:
+					spot = Vector2i(x, y)
+		var p := ((Vector2(spot) + Vector2(0.5, 0.5)) / r.size - Vector2(0.5, 0.5)) * r.world_meters
+		var water := (r.top_at(spot.x, spot.y) - r.ground_at(spot.x, spot.y)) * view.terrain.height_scale
+		if water > 30.0:
+			var swim := func(mode: int) -> float:
+				c.park(Vector2.ZERO, w)
+				c.position = Vector3(p.x, view.terrain.smooth_height(p), p.y)
+				c.switch_to(mode)
+				var top := 0.0
+				for i in 240:
+					c.drive(1.0 / 60.0, 1.0, 0.0, false, false)
+					if c._depth_here() > 3.0 and not c.airborne:
+						top = maxf(top, c.speed)
+				return top
+			var slow: float = swim.call(WGCar.Mode.WHEELS)
+			var boat: float = swim.call(WGCar.Mode.FLOATIES)
+			var sub: float = swim.call(WGCar.Mode.SUBMARINE)
+			ok(boat > slow * 1.5 and sub < slow + 1.0, "layer %d: floaties are fast and diving is slow (%.0f, %.0f, %.0f)" % [layer, slow, boat, sub])
+			c.park(Vector2.ZERO, w)
+			c.position = Vector3(p.x, view.terrain.smooth_height(p), p.y)
+			c.switch_to(WGCar.Mode.SUBMARINE)
+			run.call(4.0, 0.0, 0.0, false, false, true)
+			var deep := c.altitude()
+			ok(c.under and deep < -minf(water * 0.6, 40.0), "layer %d: it dives (%.0f of %.0f)" % [layer, -deep, water])
+			view._process(0.016)
+			ok(view.terrain.submerged and view.camera.position.y > c._bed(Vector2(view.camera.position.x, view.camera.position.z)), "layer %d: the camera dives along" % layer)
+			run.call(3.0, 0.0, 0.0, false, false)
+			var held := c.altitude()
+			run.call(3.0, 0.0, 0.0, false, false)
+			ok(absf(c.altitude() - held) < 0.5, "layer %d: it holds its depth" % layer)
+			c.switch_to(WGCar.Mode.SUBMARINE)
+			run.call(8.0, 0.0, 0.0, false, false)
+			ok(c.mode == WGCar.Mode.WHEELS and not c.under and absf(c.altitude()) < 0.1, "layer %d: the same key brings it back up" % layer)
+		else:
+			print("layer %d: no deep water" % layer)
+		for i in 400:
+			view._process(0.05)
+		ok(not view.is_processing(), "layer %d: the view rests afterwards" % layer)
+		# The keys.
+		var key := InputEventKey.new()
+		key.keycode = KEY_2
+		key.pressed = true
+		view._on_input(key)
+		ok(c.mode == WGCar.Mode.WINGS and view.is_processing(), "layer %d: key 2 folds out the wings" % layer)
+		view._on_input(key)
+		ok(c.mode == WGCar.Mode.WHEELS, "layer %d: and in again" % layer)
+		view.stop_driving()
+	ok(slid >= 12, "it drifts on open ground (%d of 24 tries)" % slid)
+	ok(digest(w) == before, "driving never changes the world")
+	view.queue_free()
+	await process_frame
+
+
+## A world made while cards are being placed takes over only once they are done.
+func waiting() -> void:
+	root.size = Vector2i(1280, 720)
+	var tab: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	tab._config.size = 512
+	tab._config.world_seed = 3
+	root.add_child(tab)
+	while tab.world == null or tab._relief_thread or tab._edit_tools.busy():
+		await process_frame
+	tab._show_deck.button_pressed = true
+	tab._hud.reading_seconds = 0.01
+	var tools: WGDeckTools = tab._deck_tools
+	var old := tools.deck
+	tools._scenes.button_pressed = false
+	tools.trigger()
+	tab.generate()
+	while tools._placing.is_empty() or tab._thread.is_alive():
+		await process_frame
+	for i in 5:
+		await process_frame
+	ok(tools.deck == old and tab._thread.is_started(), "a new world waits for the cards")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	tab._space.overlay.gui_input.emit(esc)
+	while tab._thread.is_started() or tab._relief_thread or tab._edit_tools.busy():
+		await process_frame
+	ok(old.plays.size() == 3 and not paused, "the cards finish first")
+	ok(tools.deck != old, "then the new world takes over")
+	var once := WGEditor.new(tab._editor.base, tab._editor.edits)
+	once.plays = tools.deck.plays
+	once.apply_all()
+	ok(digest(once.world) == digest(tab.world), "and it matches its cards")
+	tab.queue_free()
+	await process_frame
+
+
+func _has_fantasy(w: WGWorld) -> bool:
+	var fantasy := {}
+	for i in w.biomes.size():
+		if float(w.biomes[i].get("weight", 1.0)) <= 0.0:
+			fantasy[i] = true
+	for i in w.biome.size():
+		if fantasy.has(w.biome[i]):
+			return true
+	return false
+
+
+func _stroke(e: WGEditor, layer: int, tool: WGEditor.Tool, at: Vector2, radius: float, amount: float) -> void:
+	e.begin(layer, tool, at)
+	e.stamp(at, radius, amount)
+	e.accept(e.rebuild(e.edits, layer, e.finish()))
+
+
+## The World tab itself, with a stroke drawn by mouse.
+func _edit_by_mouse() -> void:
+	root.size = Vector2i(1280, 720)
+	var tab: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	tab._config.size = 512
+	tab._config.world_seed = 3
+	root.add_child(tab)
+	var rest := func() -> void:
+		while tab.world == null or tab._thread.is_started() or tab._relief_thread or tab._edit_tools.busy():
+			await process_frame
+	await rest.call()
+	var tools: WGEditTools = tab._edit_tools
+	var view: Control = tab._space.overlay
+	tab._edit.button_pressed = true
+	var before := digest(tab.world)
+	for layer in 2:
+		tab._view.select(0 if layer == 0 else 3)
+		tab._refresh_view()
+		await rest.call()
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = view.size * 0.5
+		view.gui_input.emit(press)
+		for i in 10:
+			var move := InputEventMouseMotion.new()
+			move.position = view.size * 0.5 + Vector2(i * 8, 0)
+			move.button_mask = MOUSE_BUTTON_MASK_LEFT
+			view.gui_input.emit(move)
+			await process_frame
+		press = press.duplicate()
+		press.pressed = false
+		view.gui_input.emit(press)
+		ok(tools.editor.can_undo(), "a mouse stroke edits layer %d" % (layer - 1))
+		await rest.call()
+	ok(digest(tab.world) != before, "strokes reach the world")
+	var after := digest(tab.world)
+	ok(tab.world.height[tab.world.index(Vector2i.ONE * 256)] == tools.editor.world.height[tab.world.index(Vector2i.ONE * 256)], "the tab shows the edited world")
+	tab.generate()
+	await rest.call()
+	ok(digest(tab.world) == after, "generating the same seed keeps the edits")
+	tools._changed(tools.editor.clear_layer(-1), -1)
+	tools._changed(tools.editor.clear_layer(0), 0)
+	await rest.call()
+	ok(digest(tab.world) == before, "clearing the layers brings the generated world back")
+	tab.queue_free()
+	await process_frame
+
+
+func check_patches(view: WGView3D, name: String) -> void:
+	var t := view.terrain
+	var world_m := t.relief.world_meters
+	var area_bad := 0
+	var cracks := 0
+	for shot in 12:
+		view.look_at_cell(Vector2(WGHash.unit(9, shot), WGHash.unit(10, shot)) * t.relief.size, pow(10.0, 1.8 + shot * 0.2), true)
+		view.set_angles(shot, 0.2 + shot * 0.1)
+		view._place_camera()
+		t.refresh()
+		# Again without hiding what is off screen.
+		t._planes = []
+		t._rows.clear()
+		t.patch_count = 0
+		t._visit(WGTerrain3D.LEVELS - 1, 0, 0)
+		var smallest := world_m / (1 << (WGTerrain3D.LEVELS - 1))
+		var across := roundi(world_m / smallest)
+		var owner := {}
+		var area := 0.0
+		for i in t.patch_count:
+			var s: float = t._rows[i * 16]
+			var corner := Vector2(t._rows[i * 16 + 3], t._rows[i * 16 + 11])
+			area += s * s
+			var at := Vector2i(((corner + Vector2(0.5, 0.5) * world_m) / smallest).round())
+			for y in roundi(s / smallest):
+				for x in roundi(s / smallest):
+					owner[at + Vector2i(x, y)] = s
+		if absf(area - world_m * world_m) > 1.0 or owner.size() != across * across:
+			area_bad += 1
+		for tile: Vector2i in owner:
+			for way: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+				var mine: float = owner[tile]
+				var other: float = owner.get(tile + way, mine)
+				if other <= mine:
+					continue
+				# Along this edge the small patch must have fully taken the large one's shape,
+				# and the large one must not have started changing.
+				for step in 5:
+					var edge := (Vector2(tile) + Vector2(0.5, 0.5) + Vector2(way) * 0.5 + Vector2(way.y, way.x) * (step / 4.0 - 0.5)) * smallest - Vector2(0.5, 0.5) * world_m
+					var d := Vector3(edge.x - t._eye.x, t._eye.y, edge.y - t._eye.z).length()
+					if not is_equal_approx(other, mine * 2.0) or d < WGTerrain3D.SPLIT * mine * 1.979 or d > WGTerrain3D.SPLIT * other * 1.681:
+						cracks += 1
+	ok(area_bad == 0, name + ": patches cover the map once")
+	ok(cracks == 0, name + ": patches meet without cracks (%d bad edges)" % cracks)
+
+
+## Rules every finished world must keep.
+func check_world(w: WGWorld, name: String, need_starts := true, by_hand := false) -> void:
+	var n := w.size
+	var cells := n * n
+	ok(w.height.size() == cells and w.biome.size() == cells and w.passable.size() == cells, name + ": grids are complete")
+	ok(w.starts.size() == w.config.player_count or (not need_starts and w.starts.is_empty()), name + ": every player has a start")
+	var bad := 0
+	for i in cells:
+		if w.biome[i] >= w.biomes.size() or (w.passable[i] and (w.cliff[i] or (w.water[i] in [1, 2, 3] and (w.ice.is_empty() or w.ice[i] == 0)))) \
+				or (w.sea_passable[i] and (w.cliff[i] or w.water[i] != 1)) or (w.water[i] == 1 and w.height[i] >= 0.0) or (w.water[i] == 0 and w.height[i] < 0.0):
+			bad += 1
+	ok(bad == 0, name + ": surface rules hold")
+	if not w.starts.is_empty():
+		for home in ["land", "sea"]:
+			var here := w.starts.filter(func(s): return s.home == home)
+			ok(here.size() == (w.config.sea_player_count if home == "sea" else w.config.player_count - w.config.sea_player_count),
+					name + ": right number of %s nations" % home)
+			if here.is_empty():
+				continue
+			var reached := flood(w.passable if home == "land" else w.sea_passable, n, w.index(here[0].pos))
+			ok(here.all(func(s): return reached[w.index(s.pos)] == 1), name + ": %s nations can reach each other" % home)
+			ok(by_hand or w.entrances.all(func(e): return e.home != home or reached[w.index(e.pos)] == 1), name + ": %s entrances can be reached" % home)
+			ok(w.entrances.is_empty() or w.entrances.any(func(e): return e.home == home), name + ": the %s has an entrance" % home)
+		ok(w.starts.all(func(s): return w.biomes[w.biome[w.index(s.pos)]].zone != "mountain"), name + ": nobody starts on a peak")
+	for l in w.underground.size():
+		var u := w.underground[l]
+		var first: int = u.open.find(1)
+		var open: int = u.open.count(1)
+		ok(by_hand or flood(u.open, n, first).count(1) == open, name + ": layer %d is one connected space" % l)
+		var share := float(open) / cells
+		ok(absf(share - w.config.underground_amount) < 0.05, name + ": layer %d covers %.2f" % [l, share])
+		var above: PackedFloat32Array = w.height if l == 0 else w.underground[l - 1].floor
+		var clash := 0
+		for i in cells:
+			if u.open[i] and (u.ceiling[i] - u.floor[i] < 11.9 or above[i] - u.ceiling[i] < 14.9):
+				clash += 1
+		var dry: PackedByteArray = u.open.duplicate()
+		var bad_water := 0
+		for i in cells:
+			if u.flooded[i]:
+				dry[i] = 0
+				if not u.open[i] or u.water_level[i] <= u.floor[i] or u.water_level[i] >= u.ceiling[i] or w.biomes[u.biome[i]].zone != "flooded_cave":
+					bad_water += 1
+				for j: int in [i - 1, i + 1, i - n, i + n]:
+					if u.open[j] and not u.flooded[j] and u.floor[j] < u.water_level[i]:
+						bad_water += 1
+		ok(bad_water == 0, name + ": layer %d water stays in its basins (%d bad)" % [l, bad_water])
+		ok(by_hand or flood(dry, n, dry.find(1)).count(1) == dry.count(1), name + ": layer %d dry caves are one connected space" % l)
+		var wet_share := float(u.flooded.count(1)) / open
+		_wet.append(wet_share)
+		ok(wet_share <= w.config.flooded_amount + 0.05, name + ": layer %d is mostly dry (%.2f flooded)" % [l, wet_share])
+		ok(clash == 0, name + ": layer %d has headroom and a solid roof" % l)
+	ok(w.underground.is_empty() or w.entrances.all(func(e): return w.underground[0].open[w.index(e.pos)] == 1), name + ": entrances open into a cavern")
+	ok(w.underground.is_empty() or w.entrances.all(func(e): return w.underground[0].flooded[w.index(e.pos)] == int(e.home == "sea")),
+			name + ": seabed entrances lead into water and land entrances stay dry")
+	ok(w.shafts.all(func(s): return not w.underground[s.from].flooded[w.index(s.pos)] and not w.underground[s.to].flooded[w.index(s.pos)]), name + ": shafts are dry")
+	ok(by_hand or w.shafts.all(func(s): return w.underground[s.from].open[w.index(s.pos)] and w.underground[s.to].open[w.index(s.pos)]), name + ": shafts join two caverns")
+	ok(w.underground.size() < 2 or w.shafts.size() >= w.underground.size() - 1, name + ": every layer can be reached")
+	ok(w.resources.all(func(r): return (w.passable[w.index(r.pos)] or w.sea_passable[w.index(r.pos)]) if r.layer < 0 else w.underground[r.layer].open[w.index(r.pos)] == 1), name + ": resources can be reached")
+
+
+func flood(mask: PackedByteArray, n: int, from: int) -> PackedByteArray:
+	var seen := PackedByteArray()
+	seen.resize(mask.size())
+	seen[from] = 1
+	var queue := PackedInt32Array([from])
+	var at := 0
+	while at < queue.size():
+		var c := queue[at]
+		at += 1
+		for next: int in [c - 1 if c % n > 0 else c, c + 1 if c % n < n - 1 else c, c - n, c + n]:
+			if next >= 0 and next < mask.size() and mask[next] and not seen[next]:
+				seen[next] = 1
+				queue.append(next)
+	return seen
+
+
+## Bodies, creature cards, wild herds and the screen where a nation makes its creature.
+func creatures() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "creature tables are valid")
+	var bad := "\n".join(WGTables.load_from(["res://tests/broken_tables"]).errors)
+	for word in ["wheels", "nope", "cheese", "land, sea, cave", "herd", "slot", "\"do\"", "part must", "draw"]:
+		ok(bad.contains(word), "a broken creature table is reported (%s)" % word)
+	var w := build({"world_seed": 5, "sea_player_count": 2})
+	var before := digest(w)
+	var c := WGCreatures.new(w, tables)
+	ok(digest(w) == before, "animals leave the world itself alone")
+	# Every body and animal, and every card on every body, gives a proper shape.
+	var slow := 0
+	for base: String in c.bodies.keys() + c.animals.keys():
+		for home in ["land", "sea"]:
+			var t := Time.get_ticks_msec()
+			_check_model(WGCreatureMesh.arrays(c.make(base, [], home), 24), "%s on %s" % [base, home])
+			slow = maxi(slow, Time.get_ticks_msec() - t)
+	for id: String in c.cards:
+		var plain := {}
+		for base: String in c.bodies:
+			var made := c.make(base, [id])
+			plain = c.make(base, [])
+			ok(made.name != plain.name and (made.shape != plain.shape or made.paint != plain.paint or made.parts != plain.parts
+					or made.traits != plain.traits or made.herd != plain.herd), "%s changes a %s" % [id, base])
+			_check_model(WGCreatureMesh.arrays(made, 15), "%s with %s" % [base, id])
+	print("slowest animal model: %d ms" % slow)
+	# Any mix a player can end up with.
+	for i in 60:
+		var played: Array = []
+		for slot in WGCreatures.SLOTS:
+			var fits := c.cards.keys().filter(func(id): return c.cards[id].slot == slot)
+			if WGHash.unit(61, i, slot.hash()) < 0.6:
+				played.append(fits[int(WGHash.unit(62, i, slot.hash()) * fits.size())])
+		var ids: Array = c.bodies.keys() + c.animals.keys()
+		_check_model(WGCreatureMesh.arrays(c.make(ids[i % ids.size()], played), 15), "mix %d" % i)
+	# Drawing and playing.
+	for id: String in c.bodies:
+		ok(c.choose_body(0, id) and c.nations[0].hand.size() == c.draws_of(id), "%s draws %d cards" % [id, c.draws_of(id)])
+		var hand: Array = c.nations[0].hand.duplicate()
+		c.choose_body(0, id)
+		ok(hand == c.nations[0].hand, "choosing %s again draws the same hand" % id)
+		var copies := {}
+		for card in hand:
+			copies[card] = copies.get(card, 0) + 1
+			ok(copies[card] <= int(c.cards[card].get("copies", 1)), "no card is drawn too often")
+	ok(c.draws_of("four_legged") == 7 and c.plays_of("four_legged") == 3 and c.draws_of("winged") < 7 and c.draws_of("serpent") > 7, "bodies draw different hands, 7 is the standard")
+	ok(not c.finish(0), "a creature needs its cards before it is let go")
+	var refused := 0
+	for id in c.nations[0].hand.duplicate():
+		var reason := c.refusal(0, id)
+		refused += int(reason != "")
+		ok(c.play(0, id) == (reason == ""), "a card is played unless there is a reason against it")
+	ok(c.nations[0].cards.size() == 3 and refused == c.nations[0].drawn - 3 and c.plays_left(0) == 0, "three cards are played")
+	var first: String = c.nations[0].cards[0]
+	ok(c.take_back(0, first) and c.nations[0].hand.has(first) and c.play(0, first), "a card can be taken back and played again")
+	ok(c.finish(0) and c.nations[0].hand.is_empty() and not c.choose_body(0, "winged") and not c.take_back(0, first), "a finished creature stays as it is")
+	for i in c.nations.size():
+		c.choose_for(i)
+		ok(c.nations[i].done and c.nations[i].cards.size() == c.plays_of(c.nations[i].body), "nation %d chooses by itself" % (i + 1))
+		if i > 0:
+			ok(c.creature(i).moves.has(w.starts[i].home), "its creature can live at home")
+	ok(c.choose_body(-1, "tar_toad") and c.practice.hand.size() == 7 and c.nations.size() == w.starts.size(), "practice starts from an animal")
+	# Herds.
+	var again := WGCreatures.new(w, tables)
+	ok(c.herds == again.herds and c.herds.size() > w.resources.size() * 0.5, "herds are the same every time (%d for %d markers)" % [c.herds.size(), w.resources.size()])
+	var lost := 0
+	var homes_seen := {}
+	for h in c.herds:
+		var r: Dictionary = w.resources[h.near]
+		var a: Dictionary = c.animals[h.animal]
+		homes_seen[h.home] = true
+		if WGCreatures.home_at(w, h.layer, Vector2i(h.cell)) != h.home or not a.home.has(h.home) or not a.near.has(r.id) or h.layer != r.layer \
+				or Vector2(r.pos).distance_to(h.cell) * w.cell_meters() > 160.0 or h.count < a.herd[0] or h.count > a.herd[1]:
+			lost += 1
+	ok(lost == 0 and homes_seen.size() == 4, "every herd lives by its resource, on land, at sea and in caves (%d lost)" % lost)
+	var alone := {}
+	for r in w.resources:
+		var home := WGCreatures.home_at(w, r.layer, r.pos)
+		if home != "" and c._roll_animal(r.id, home, 1) == "":
+			alone["%s in %s" % [r.id, home]] = true
+	ok(alone.is_empty(), "every resource has an animal (none for %s)" % ", ".join(alone.keys()))
+	var own := c.own_herds(w)
+	ok(own.size() == w.starts.size() and own.all(func(h): return Vector2(w.starts[h.player].pos).distance_to(h.cell) * w.cell_meters() < 200.0), "each nation's creatures live beside its home")
+	# Files.
+	w.creatures = c.to_dict()
+	var path := "user://test_creatures.bgw"
+	ok(w.save(path) == OK, "a world with creatures saves")
+	var back := WGWorld.load_file(path)
+	DirAccess.remove_absolute(path)
+	ok(WGCreatures.from_dict(back.creatures, back, tables).nations == c.nations, "creatures come back from a file")
+	var odd: Dictionary = c.to_dict()
+	odd.nations[0].cards = ["gone"]
+	# Practice: any card from the book, one for each part, pulled into shape and set loose.
+	var in_book := 0
+	for slot in WGCreatures.SLOTS:
+		in_book += c.book(slot).size()
+		ok(c.book(slot).size() >= 4, "the book has a page for %s" % slot)
+	ok(in_book == c.cards.size(), "every card is in the book")
+	c.reset(-1)
+	c.take("stilts")
+	ok(c.practice.cards.is_empty(), "no cards without a body")
+	c.choose_body(-1, "four_legged")
+	for slot in WGCreatures.SLOTS:
+		for id in c.book(slot).slice(0, 2):
+			c.take(id)
+	ok(c.practice.cards.size() == 8, "a card takes the place of the one before it (%d)" % c.practice.cards.size())
+	for base: String in c.bodies.keys() + c.animals.keys():
+		var plain := c.make(base, [])
+		for size in [0.6, 1.6]:
+			var pulled := {}
+			for what in WGCreatures.PULLS:
+				pulled[what] = size
+			var made := c.make(base, [], "land", pulled)
+			_check_model(WGCreatureMesh.arrays(made, 15), "%s pulled to %.1f" % [base, size])
+			ok(made.traits == plain.traits and made.key != plain.key, "pulling a %s only changes its looks" % base)
+		var spots := WGCreatureMesh.spots(plain)
+		var box := WGCreatureMesh.build(plain, 34).get_aabb().grow(0.12)
+		for key in spots:
+			ok(spots[key].is_finite() and (key == "wings" or box.has_point(spots[key])), "%s has its %s where it is" % [base, key])
+	c.pull(-1, "neck", 9.0)
+	ok(is_equal_approx(c.practice.pulled.neck, 1.6), "a neck only gets so long")
+	c.pull(-1, "neck", 1.01)
+	ok(c.practice.pulled.is_empty(), "and can be put right")
+	c.pull(-1, "tail", 1.4)
+	var start := Vector2(w.starts.filter(func(s): return s.home == "land")[0].pos) + Vector2(0.5, 0.5)
+	var spawned := c.spawn(w, -1, start)
+	ok(not spawned.is_empty() and spawned.count > 0 and c.spawn(w, -1, start, 1).count == 1 and c.spawned.size() == 2, "practice creatures are set loose")
+	ok(c.spawned[0].id != c.spawned[1].id and c.kind_of(c.spawned_herds()[0]).key == c.creature(-1).key, "they look like the one on the table")
+	ok(c.spawn(w, -1, Vector2(0, 0)).is_empty(), "but not off the map")
+	for seed_now in 30:
+		c.surprise(seed_now)
+		_check_model(WGCreatureMesh.arrays(c.creature(-1), 15), "surprise %d" % seed_now)
+	ok(c.give(1) and c.nations[1].done and c.creature(1).cards == c.practice.cards, "a nation can have the practice creature")
+	w.creatures = c.to_dict()
+	w.save(path)
+	back = WGWorld.load_file(path)
+	DirAccess.remove_absolute(path)
+	var kept := WGCreatures.from_dict(back.creatures, back, tables)
+	ok(str(kept.spawned) == str(c.spawned) and kept.nations == c.nations, "they come back from a file")
+	ok(WGCreatures.from_dict({"nations": []}, w, tables).spawned.is_empty(), "a world from before the book opens")
+	ok(WGCreatures.from_dict(odd, w, tables).nations[0].body == "", "a card that left the tables does no harm")
+
+
+func _check_model(made: Array, what: String) -> void:
+	var points: PackedVector3Array = made[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = made[Mesh.ARRAY_NORMAL]
+	var sound: bool = points.size() > 900 and points.size() % 3 == 0 and normals.size() == points.size() \
+			and made[Mesh.ARRAY_COLOR].size() == points.size() and made[Mesh.ARRAY_TEX_UV].size() == points.size()
+	var box := AABB(points[0], Vector3.ZERO)
+	for i in points.size():
+		sound = sound and points[i].is_finite() and normals[i].is_finite()
+		box = box.expand(points[i])
+	ok(sound and box.size.length() < 12.0 and box.position.y > -0.5, "model of %s is sound" % what)
+
+
+## Herds and the making of a creature in the World tab.
+func creature_screen() -> void:
+	# Without a window the screen would be too small to touch anything.
+	root.size = Vector2i(1280, 720)
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	var space: WGView3D = ui._space
+	ui._show_creatures.button_pressed = true
+	ok(ui._creature_tools.visible and not ui._creature_tools._make.disabled, "the creature row opens")
+	var herd: Dictionary
+	for h in ui._creatures.herds:
+		if h.home == "land":
+			herd = h
+			break
+	space.look_at_cell(herd.cell, 120.0, true)
+	for i in 400:
+		await process_frame
+		space.wake()
+		if not space.herds._awake.is_empty() and space.herds._wanted == "":
+			break
+	ok(space.herds.moving and not space.herds._filled.is_empty(), "animals close by move")
+	var drawn := func() -> int:
+		var sum := 0
+		for key in space.herds._kinds:
+			for m in ["near", "far"]:
+				sum += maxi(space.herds._kinds[key][m].multimesh.visible_instance_count, 0)
+		return sum
+	space.herds.refresh(true)
+	var many: int = drawn.call()
+	for i in 40:
+		space.herds.clock += 0.02
+		space.herds.refresh(true)
+	ok(drawn.call() == many and many > 0, "the number of animals drawn stays the same (%d, then %d)" % [many, drawn.call()])
+	ui._describe(Vector2i(herd.cell))
+	ok(ui._hover.text.contains(ui._creatures.animals[herd.animal].name), "the line below names the animal")
+	var a := space.herds.stroll(herd, 0, WGHerds.WAYS.graze, 1.0)
+	var worst := 0.0
+	for i in 2000:
+		space.herds.clock += 0.05
+		var b := space.herds.stroll(herd, 0, WGHerds.WAYS.graze, 1.0)
+		worst = maxf(worst, a.at.distance_to(b.at))
+		a = b
+	ok(worst < 1.0, "animals walk without jumps (%.2f m at most)" % worst)
+	# After leafing through the animals in practice, a nation still sees the bodies.
+	ui._creature_tools._practice.pressed.emit()
+	await process_frame
+	ui._creature_hud.press("more")
+	# Through the book, by hand, and out onto the map.
+	var table: WGCreatureHud = ui._creature_hud
+	table.press("body", "furrow_hen")
+	table.press("page", "head")
+	table.press("hand", "sunken_lamp")
+	table.press("page", "tail")
+	table.press("hand", "vain_fan")
+	ok(ui._creatures.practice.cards == ["sunken_lamp", "vain_fan"], "cards come from the book")
+	for i in 600:
+		await process_frame
+		if table.settled():
+			break
+	var touch := func(from: Vector2, to: Vector2) -> void:
+		for step in 3:
+			var e: InputEventMouse = InputEventMouseMotion.new() if step == 1 else InputEventMouseButton.new()
+			if step != 1:
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.pressed = step == 0
+			e.position = from if step == 0 else to
+			table._gui_input(e)
+	var pins := table._handles()
+	touch.call(pins.legs, pins.legs + Vector2(0, 60))
+	ok(ui._creatures.practice.pulled.get("legs", 1.0) > 1.1, "legs can be pulled")
+	pins = table._handles()
+	touch.call(pins.tail, pins.tail)
+	ok(table._say_left > 0.0 and ui._creatures.lines.poke_tail.has(table._saying), "it complains when poked")
+	table.press("go")
+	for i in 3:
+		await process_frame
+	ok(not table.visible and ui._creature_tools._placing and space.aiming, "it waits to be set down")
+	space.look_at_cell(herd.cell, 200.0, true)
+	for i in 5:
+		await process_frame
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = space.to_screen(herd.cell)
+	ui._creature_tools._on_view_input(press)
+	ui._creature_tools._on_view_input(press)
+	ok(ui._creatures.spawned.size() == 2 and space.herds.herds.any(func(h): return h.has("base")), "a click sets a herd down, and another click one more")
+	ui._creature_tools._set_placing(false)
+	ok(not space.aiming, "and then the mouse is free again")
+	ui._creature_tools._clear.pressed.emit()
+	ok(ui._creatures.spawned.is_empty() and not space.herds.herds.any(func(h): return h.has("base")), "they can be taken off the map")
+	# A whole choice through the screen.
+	ui._creature_tools._make.pressed.emit()
+	var hud: WGCreatureHud = ui._creature_hud
+	await process_frame
+	ok(hud.visible, "the creature screen opens")
+	ok(hud._choices().slice(hud._bodies_from, hud._bodies_from + 6).size() == 6, "it shows all six bodies")
+	hud.press("body", "many_legged")
+	for id in ui._creatures.nations[0].hand.duplicate():
+		if ui._creatures.refusal(0, id) == "":
+			hud.press("hand", id)
+	for i in 600:
+		await process_frame
+		if hud.settled():
+			break
+	ok(hud.settled() and hud._multi.mesh != null, "the creature is sculpted")
+	hud.press("go")
+	for i in 3:
+		await process_frame
+	ok(not hud.visible and ui._creatures.nations[0].done and space.herds.herds.any(func(h): return h.animal == ""), "it is let loose on the map")
+	var kept: Array = ui._creatures.nations.duplicate(true)
+	ui._build.pressed.emit()
+	await process_frame
+	while ui._thread.is_started():
+		await process_frame
+	ok(ui._creatures.nations == kept, "generating the same world again keeps the creatures")
+	ui.queue_free()
+	await process_frame
+
+
+func giants() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and tables.giants.size() >= 9, "the giants' tables are valid")
+	ok(is_equal_approx(WGVisitors.growth(100.0), 1.0) and is_equal_approx(WGVisitors.growth(1e6), WGVisitors.MOST),
+			"they stop growing when the view is far away")
+	var bad := "\n".join(WGTables.load_from(["res://tests/broken_tables"]).errors)
+	for word in ["via must", "home must be one of", "Giant \"g1\": unknown body", "stay_stops"]:
+		ok(bad.contains(word), "a broken giant is reported (%s)" % word)
+	var shapes := WGCreatures.new(null, tables)
+	for s in [5, 77, 912]:
+		var w := build({"world_seed": s, "sea_player_count": 2})
+		var before := digest(w)
+		var g := WGGiants.new(w, tables)
+		for id: String in g.kinds:
+			if s == 5:
+				_check_model(WGCreatureMesh.arrays(shapes.make(id, []), 30), id)
+			var t := Time.get_ticks_msec()
+			var v := g.call_one(id)
+			t = Time.get_ticks_msec() - t
+			ok(not v.is_empty() and t < 400, "seed %d: %s finds a way (%d ms)" % [s, id, t])
+			if v.is_empty():
+				continue
+			ok(g.call_one(id) == v and g.visits.size() == 1, "there is only one %s" % id)
+			_check_visit(w, g, v)
+			g.visits.clear()
+		ok(digest(w) == before, "giants leave the world itself alone")
+	# By themselves, and the same for every player.
+	var w := build({"world_seed": 5})
+	var a := WGGiants.new(w, tables)
+	var b := WGGiants.new(w, tables)
+	var log_a: Array = []
+	var most := [0]
+	a.arrived.connect(func(v): log_a.append([v.giant, roundi(a.clock)]))
+	a.left.connect(func(v): log_a.append([v.giant, "left"]))
+	for i in 14400:
+		a.pass_time(0.5)
+		b.pass_time(0.5)
+		most[0] = maxi(most[0], a.visits.size())
+	ok(log_a.filter(func(l): return l[1] is String).size() > 5 and most[0] <= int(a.rules.most_at_once), "giants come and go for two hours, %d at most (%d times)" % [most[0], log_a.size()])
+	ok(str(a.to_dict()) == str(b.to_dict()), "the same giants come for everybody")
+	if a.visits.is_empty():
+		a.call_one()
+	var v: Dictionary = a.visits[0]
+	a.send_off(v)
+	a.pass_time(WGGiants.RISE + 0.1)
+	ok(not a.visits.has(v), "a giant can be sent away")
+	a.call_one()
+	w.giants = a.to_dict()
+	w.save("user://test_giants.bgw")
+	var back := WGWorld.load_file("user://test_giants.bgw")
+	DirAccess.remove_absolute("user://test_giants.bgw")
+	ok(str(WGGiants.from_dict(back.giants, back, tables).to_dict()) == str(a.to_dict()), "giants come back from a file")
+	ok(WGGiants.from_dict({}, w, tables).untouched(), "a world from before the giants opens")
+	a.come = false
+	a.visits.clear()
+	for i in 2000:
+		a.pass_time(1.0)
+	ok(a.visits.is_empty(), "they stay away when told to")
+	# A map without anything they need does no harm.
+	var dry := build({"world_seed": 5, "land_amount": 0.85, "entrance_count": 0, "underground_layers": 0})
+	var d := WGGiants.new(dry, tables)
+	for id in d.kinds:
+		d.call_one(id)
+	ok(true, "giants cope with a map without caves (%d of %d come)" % [d.visits.size(), d.kinds.size()])
+
+
+## Follows a visit from its first to its last second.
+func _check_visit(w: WGWorld, g: WGGiants, v: Dictionary) -> void:
+	var kind: Dictionary = g.kinds[v.giant]
+	var cell := w.cell_meters()
+	var first := g.whereabouts(v, v.begun)
+	var last := g.whereabouts(v, v.ends)
+	ok(first.sunk > 0.99 and last.sunk > 0.99 and first.at.distance_to(v.path[0]) < 0.1 and last.at.distance_to(v.path[-1]) < 0.5, "%s comes and leaves out of sight" % v.giant)
+	var old := first
+	var jump := 0.0
+	var spin := 0.0
+	var dry := 0
+	var near := INF
+	var steps := 0
+	var t: float = v.begun
+	while t < v.ends:
+		t += 0.5
+		var now := g.whereabouts(v, t)
+		jump = maxf(jump, now.at.distance_to(old.at) * cell)
+		spin = maxf(spin, absf(angle_difference(now.yaw, old.yaw)))
+		old = now
+		steps += 1
+		var i := w.index(Vector2i(now.at).clampi(0, w.size - 1))
+		if kind.home == "sea" and w.water[i] != WGWorld.Water.OCEAN:
+			dry += 1
+		if kind.home == "land":
+			for s in w.starts:
+				near = minf(near, Vector2(s.pos).distance_to(now.at) * cell)
+	ok(jump < kind.speed * 0.5 * 1.3 + 0.5, "%s moves without jumps (%.1f m in half a second)" % [v.giant, jump])
+	ok(spin < 0.7, "%s doesn't spin round (%.2f at most)" % [v.giant, spin])
+	ok(dry < steps * 0.04, "%s stays in the sea (%d of %d outside)" % [v.giant, dry, steps])
+	ok(near > 150.0, "%s keeps away from home bases (%.0f m)" % [v.giant, near])
+	var minutes: float = (v.ends - v.begun) / 60.0
+	ok(minutes > 1.0 and minutes < 40.0, "%s stays for a while (%.1f minutes)" % [v.giant, minutes])
+
+
+func dragon() -> void:
+	var tables := WGTables.load_default()
+	var bad := "\n".join(WGTables.load_from(["res://tests/broken_tables"]).errors)
+	for word in ["Dragon: lines", "Dragon: think_seconds"]:
+		ok(bad.contains(word), "a broken dragon is reported (%s)" % word)
+	for s in [5, 77]:
+		var w := build({"world_seed": s})
+		var far := INF
+		var at := WGDragon.new(w, tables, WGBogarite.new(w, tables)).lair
+		for start in w.starts:
+			far = minf(far, Vector2(start.pos).distance_to(at) * w.cell_meters())
+		ok(w.water[w.index(Vector2i(at))] == WGWorld.Water.NONE and far > 1200.0, "seed %d: the lair is on dry land, away from everybody (%.0f m)" % [s, far])
+	var w := build({"world_seed": 5})
+	var power := WGBogarite.new(w, tables)
+	var d := WGDragon.new(w, tables, power)
+	_check_model(WGCreatureMesh.arrays(WGCreatures.new(null, tables).make("dragon", []), 30), "the dragon")
+	# Every situation has a line, and every answer does something.
+	for kind in Array(WGDragon.MOODS) + ["greet", "greet_again", "gift", "no_gift", "demand", "pay", "refuse", "ignore", "pact", "alliance", "not_yet", "taken", "tired",
+			"favour", "asked_raid", "insult", "broken", "raid", "offer_pact", "offer_alliance"]:
+		ok(d._line(kind, 0) != "", "the dragon has words for \"%s\"" % kind)
+	var stock := power.nations[0]
+	stock.spheres = 0
+	stock.power = 0.0
+	var liked: float = d.nations[0].attitude
+	d.act(0, "gift_sphere")
+	ok(d.nations[0].attitude == liked and d.hoard.spheres == 3, "an empty hand is no gift")
+	d.act(0, "ask_pact")
+	ok(d.nations[0].treaty == "", "strangers get no pact")
+	stock.spheres = 6
+	d.act(0, "gift_sphere")
+	d.act(0, "gift_sphere")
+	ok(stock.spheres == 4 and d.hoard.spheres == 5 and d.nations[0].attitude > liked + 40.0, "gifts go on the pile and are liked")
+	d.act(0, "ask_pact")
+	ok(d.nations[0].treaty == "pact", "a friend gets a pact")
+	d.act(0, "gift_sphere")
+	d.act(0, "gift_sphere")
+	d.act(0, "ask_alliance")
+	ok(d.nations[0].treaty == "alliance" and d.ally() == 0, "a good friend becomes its ally")
+	d.nations[1].attitude = 90.0
+	d.nations[1].treaty = "pact"
+	d.act(1, "ask_alliance")
+	ok(d.nations[1].treaty == "pact", "it has only one ally")
+	var had: float = stock.power
+	d.act(0, "ask_favour")
+	ok(stock.power > had, "the ally may ask for power")
+	d.pass_time(200.0)
+	d.journey = {}
+	d._next = INF
+	power.nations[2].spheres = 2
+	power.nations[2].power = 500.0
+	var raids: Array = []
+	d.raided.connect(func(p, loot): raids.append([p, loot]))
+	d.act(0, "raid_2")
+	ok(d.journey.get("player", -1) == 2, "the ally may send it to somebody")
+	var place := d.whereabouts()
+	var jump := 0.0
+	var burnt := 0.0
+	for i in 4000:
+		d.pass_time(0.1)
+		if d.journey.is_empty():
+			break
+		var now := d.whereabouts()
+		jump = maxf(jump, now.at.distance_to(place.at) * w.cell_meters())
+		burnt = maxf(burnt, now.breath)
+		place = now
+	ok(raids.size() == 1 and raids[0][0] == 2 and power.nations[2].spheres == 1 and power.nations[2].power < 500.0, "a raid takes spheres and power")
+	ok(d.journey.is_empty() and burnt > 0.9 and jump < 60.0 and place.at.distance_to(d.lair) * w.cell_meters() < 60.0, "it flies there, burns and comes home without jumps (%.0f m at most)" % jump)
+	d.act(0, "break")
+	ok(d.nations[0].treaty == "" and d.nations[0].attitude < 45.0, "a broken alliance is remembered")
+	# A bill.
+	d._arrive(3, "demand")
+	ok(not d.nations[3].demand.is_empty() and d.options(3)[0].id == "pay", "a bill can be paid")
+	power.nations[3].spheres = 2
+	power.nations[3].power = 500.0
+	var before: float = d.nations[3].attitude
+	d.act(3, "pay")
+	ok(d.nations[3].demand.is_empty() and d.nations[3].attitude > before, "paying helps")
+	d._arrive(3, "demand")
+	before = d.nations[3].attitude
+	d.pass_time(d.rules.demand_seconds + 1.0)
+	ok(d.nations[3].demand.is_empty() and d.nations[3].attitude < before - 15.0, "not answering is taken badly")
+	# Three hours by itself. Nobody may be left out, and the others answer for themselves.
+	var a := WGDragon.new(w, tables, WGBogarite.new(w, tables))
+	var b := WGDragon.new(w, tables, WGBogarite.new(w, tables))
+	var seen := {"raid": 0, "demand": 0, "offer": 0}
+	a.raided.connect(func(_p, _l): seen.raid += 1)
+	a.demanded.connect(func(_p): seen.demand += 1)
+	a.offered.connect(func(_p, _t): seen.offer += 1)
+	for one in [a, b]:
+		one.people.assign([0])
+		for i in 21600:
+			if i % 400 == 0:
+				for n in one.bogarite.nations:
+					n.power += 60.0
+			if i % 2000 == 0:
+				one.bogarite.nations[1 + i / 2000 % 5].spheres += 1
+			one.pass_time(0.5)
+	ok(seen.raid > 0 and seen.demand > 20, "it keeps busy: %s" % str(seen))
+	ok(str(a.to_dict()) == str(b.to_dict()), "the same dragon for everybody")
+	ok(a.nations.all(func(n): return absf(n.attitude) <= 100.0), "feelings stay in bounds")
+	print("after three hours: ", a.nations.map(func(n): return "%d %s" % [n.attitude, n.treaty]))
+	w.dragon = a.to_dict()
+	w.save("user://test_dragon.bgw")
+	var back := WGWorld.load_file("user://test_dragon.bgw")
+	DirAccess.remove_absolute("user://test_dragon.bgw")
+	var again := WGDragon.from_dict(back.dragon, back, tables, a.bogarite)
+	ok(str(again.nations) == str(a.nations) and again.lair.distance_to(a.lair) < 0.01 and again.hoard == a.hoard, "it comes back from a file and forgets nothing")
+	ok(WGDragon.from_dict({}, w, tables, power).untouched(), "a world from before the dragon opens")
+	# Tables without a dragon.
+	tables.dragon = {}
+	var none := WGDragon.new(w, tables, power)
+	none.pass_time(1000.0)
+	ok(not none.exists() and none.journey.is_empty(), "no dragon, no trouble")
+
+
+## Giants and the dragon in the World tab.
+func visitor_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	var space: WGView3D = ui._space
+	var tools: WGVisitorTools = ui._visitor_tools
+	ui._show_creatures.button_pressed = true
+	ok(tools.visible and not tools._call.disabled and not tools._talk.disabled, "the row for giants opens")
+	tools._which.select(1)
+	tools._call.pressed.emit()
+	var id: String = tools._which.get_item_metadata(1)
+	for i in 1500:
+		await process_frame
+		if space.visitors._bodies.has(id) and i > 60:
+			break
+	ok(space.following == id and space.visitors.moving and space.visitors._bodies.has(id), "a called giant is drawn and followed")
+	ui._giants.pass_time(60.0)
+	for i in 120:
+		await process_frame
+	var spot := space.visitors.spot_of(id)
+	ok(spot != Vector3.INF and Vector2(spot.x, spot.z).distance_to(space._focus) < 40.0, "the camera goes along")
+	ui._describe(Vector2i(space.visitors.shown.filter(func(v): return v.key == id)[0].at))
+	ok(ui._hover.text.begins_with(ui._giants.kinds[id].name), "the line below names it")
+	space._drag(Vector2(100, 100), Vector2(120, 100))
+	ok(space.following == "" and not tools._follow.button_pressed, "dragging the map lets go")
+	tools._stir.pressed.emit()
+	for i in 200:
+		await process_frame
+	ok(not ui._dragon.journey.is_empty() and space.following == "dragon", "the dragon flies out and is followed")
+	# Talking stops the time.
+	ui._bogarite.nations[0].spheres = 1
+	tools._talk.pressed.emit()
+	var hud: WGDragonHud = ui._dragon_hud
+	for i in 900:
+		await process_frame
+		if hud.settled():
+			break
+	var clock: float = ui._dragon.clock
+	var liked: float = ui._dragon.nations[0].attitude
+	for i in 20:
+		await process_frame
+	ok(hud.visible and hud.settled() and ui._dragon.clock == clock, "the dragon listens, and the world waits")
+	hud.press("say", "gift_sphere")
+	ok(ui._dragon.nations[0].attitude > liked and ui._bogarite.nations[0].spheres == 0, "a sphere changes hands")
+	hud.press("leave")
+	await process_frame
+	ok(not hud.visible, "and the talk ends")
+	tools._lives.button_pressed = false
+	var kept: String = str(ui._dragon.nations)
+	ui._build.pressed.emit()
+	await process_frame
+	while ui._thread.is_started():
+		await process_frame
+	ok(str(ui._dragon.nations) == kept and not ui._giants.visits.is_empty(), "generating the same world again keeps the giants and the dragon's opinions")
+	space.show_all(true)
+	for i in 300:
+		await process_frame
+		if not space.is_processing():
+			break
+	ok(not space.is_processing(), "the view still rests when nothing close by moves")
+	ui.queue_free()
+	await process_frame
+
+
+## Towns: work, goods, buildings, borders, supply lines and nations that run themselves.
+func towns() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5}, tables)
+	var t := WGTowns.new(w, tables)
+	ok(t.towns.size() == w.starts.size() and t.untouched(), "every nation has a town, and nothing happened yet")
+	ok(t.towns.all(func(n): return n.folk.size() == int(tables.town.folk) and n.buildings.size() == 1), "they start with a hearth and a few villagers")
+	ok(not t.towns[0].auto and t.towns.slice(1).all(func(n): return n.auto), "the first nation waits for orders and the others run themselves")
+	for n in t.towns:
+		var home: String = n.home
+		ok(t._stands(home, n.buildings[0].at) and n.buildings[0].at.distance_to(Vector2(w.starts[n.player].pos)) * w.cell_meters() < 400.0, "nation %d has its hearth close to its start" % n.player)
+		ok(t.owner_at(n.buildings[0].at) == n.player, "nation %d owns its hearth" % n.player)
+
+	# Work by hand.
+	var heard: Array = []
+	t.happened.connect(func(who, what, id): heard.append([who, what, id]))
+	var me := t.towns[0]
+	var hearth: Vector2 = me.buildings[0].at
+	var bush := t._find_node(me, "food", hearth, 900.0)
+	var tree := t._find_node(me, "wood", hearth, 900.0)
+	ok(bush.x >= 0 and tree.x >= 0, "there is something to gather near the first town")
+	var first: Dictionary = me.folk[0]
+	ok(t.assign(0, first.id, {"node": tree}) == "" and first.job.do == "gather", "a villager takes work")
+	ok(t.assign(0, first.id, {"node": Vector2i(1, 1)}) != "" and first.job.do == "gather", "bad orders are refused and change nothing")
+	ok(t.assign(0, 9999, {"node": tree}) != "", "nobody can't work")
+	var before: float = me.goods.wood
+	t.pass_time(90.0)
+	ok(me.goods.wood > before, "wood arrives at the hearth (%.0f)" % (me.goods.wood - before))
+	var gone: int = t.node(tree).amount - t.node(tree).left
+	ok(gone >= me.goods.wood - before and gone <= me.goods.wood - before + 10, "what arrives was taken from the trees")
+
+	# Picking up and dropping.
+	t.lift(0, first.id)
+	var held: Vector2 = first.at
+	t.pass_time(5.0)
+	ok(first.at == held and first.phase == "held", "a lifted villager stays in the hand")
+	t.let_go(0, first.id)
+	ok(first.phase in ["go", "back"], "and goes on with its work after that")
+	t.lift(0, first.id)
+	var drop := t._beside(me, {"at": hearth, "radius": 60.0}, 3)
+	ok(t.assign(0, first.id, {"node": bush, "from": drop}) == "" and first.at == drop and first.phase == "dizzy", "it is set down where the hand opens")
+	var away := Vector2(w.starts[1].pos) + Vector2(0.5, 0.5)
+	t.lift(0, first.id)
+	t.assign(0, first.id, {"cell": away, "from": away})
+	ok(first.at.distance_to(away) > 10.0, "a hand can't carry anybody over the border")
+	t.assign(0, first.id, {"node": bush})
+
+	# Building.
+	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0}
+	ok(t.build(0, "hearth", hearth) != "" and t.build(0, "nonsense", hearth) != "", "only known buildings go up")
+	ok(t.build(0, "hut", hearth) != "", "not on top of another building")
+	ok(t.build(0, "hut", away) != "", "not outside the border")
+	ok(me.goods.wood == 400.0 and me.buildings.size() == 1, "a refusal costs nothing")
+	var spot := t._choose_spot(me, "hut")
+	ok(spot != Vector2.INF and t.build(0, "hut", spot) == "", "a hut goes up")
+	ok(me.goods.wood == 400.0 - float(t.kinds.hut.cost.wood) and me.buildings[1].done == 0.0, "it costs its price and has to be built")
+	ok(t.workers(0, me.buildings[1].id) == 1, "somebody comes to build it")
+	var beds := t.beds(0)
+	t.pass_time(120.0)
+	ok(me.buildings[1].done == 1.0 and t.beds(0) > beds, "the hut is done and has beds")
+	ok(heard.any(func(h): return h[0] == 0 and h[1] == "built"), "and somebody says so")
+	ok(me.folk.size() > 6 and heard.any(func(h): return h[0] == 0 and h[1] == "born"), "beds and food bring more villagers")
+	me.goods.wood = 0.0
+	ok("wood" in t.lacks(0, "hut") and t.build(0, "hut", spot) != "", "too little wood is refused")
+
+	# Supply lines.
+	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0}
+	var site := t._choose_spot(me, "camp")
+	ok(t.build(0, "camp", site) == "", "a camp goes up")
+	t.pass_time(120.0)
+	var camp: Dictionary = me.buildings[2]
+	ok(camp.done == 1.0 and t.supply_lines(0).size() == 1, "a finished camp has a supply line")
+	var line: PackedVector2Array = t.supply_lines(0)[0].path
+	ok(line.size() >= 2 and line[0].is_equal_approx(camp.at) and line[-1].is_equal_approx(hearth), "it leads from the camp to the hearth")
+	for v: Dictionary in me.folk:
+		t.assign(0, v.id, {"cell": t._beside(me, me.buildings[0], v.id)})
+	t.pass_time(60.0)
+	camp.store = {"stone": 100.0}
+	var stone: float = me.goods.stone
+	t.pass_time(30.0)
+	ok(me.goods.stone == stone, "goods at a camp don't count until they are hauled")
+	var hauler: Dictionary = me.folk[1]
+	ok(t.assign(0, hauler.id, {"id": camp.id}) == "" and hauler.job.do == "haul", "a villager hauls")
+	for i in 600:
+		t.pass_time(0.2)
+		if not hauler.load.is_empty():
+			break
+	ok(hauler.load.get("stone", 0.0) == float(tables.town.haul), "with a full sledge")
+	var theirs: float = t.towns[1].goods.stone
+	var loot := t.intercept(1, 0, hauler.id)
+	ok(loot.get("stone", 0.0) == 40.0 and t.towns[1].goods.stone == theirs + 40.0 and hauler.load.is_empty(), "another nation can take the load")
+	ok(t.intercept(1, 0, hauler.id).is_empty() and t.intercept(0, 0, hauler.id).is_empty(), "but only once, and not from itself")
+	t.pass_time(120.0)
+	ok(is_equal_approx(me.goods.stone, stone + 60.0), "the rest arrives (%.0f)" % (me.goods.stone - stone))
+
+	# Hunger.
+	me.goods.food = 0.0
+	var many: int = me.folk.size()
+	t.pass_time(20.0)
+	ok(me.hungry and me.folk.size() == many and heard.any(func(h): return h[0] == 0 and h[1] == "hungry"), "without food nobody new comes, and they complain")
+
+	# Saving in the middle of it all goes on in the same way.
+	w.towns = t.to_dict()
+	var path := "user://test_towns.bgw"
+	ok(w.save(path) == OK, "a world with towns saves")
+	var back := WGWorld.load_file(path)
+	DirAccess.remove_absolute(path)
+	var again := WGTowns.from_dict(back.towns, back, tables)
+	w.towns = {}
+	ok(again.towns.size() == t.towns.size() and again.clock == t.clock and again.towns[0].buildings.size() == me.buildings.size(), "towns come back from a file")
+	var twin := WGTowns.from_dict(again.to_dict(), back, tables)
+	again.pass_time(60.0)
+	for i in 300:
+		twin.pass_time(0.2)
+	ok(absf(again.clock - twin.clock) < 0.5 and again.towns.map(func(n): return n.buildings.size()) == twin.towns.map(func(n): return n.buildings.size()), "and go on alike")
+	ok(WGTowns.from_dict(back.towns, build({"world_seed": 5, "size": 256}, tables), tables).untouched(), "with another map size they start over")
+
+	# Everybody for themselves, twice.
+	var a := WGTowns.new(w, tables)
+	var b := WGTowns.new(w, tables)
+	for x: WGTowns in [a, b]:
+		x.towns[0].auto = true
+	var from := Time.get_ticks_msec()
+	a.pass_time(480.0)
+	var took := Time.get_ticks_msec() - from
+	for i in 960:
+		b.pass_time(0.5)
+	ok(a.to_dict().towns.hash() == b.to_dict().towns.hash(), "the same time gives the same towns, in large or small steps")
+	ok(took < 9600, "eight minutes of six towns pass in under ten seconds (%d ms)" % took)
+	for n in a.towns:
+		ok(n.folk.size() >= 14 and n.buildings.size() >= 6, "nation %d grows by itself (%d villagers, %d buildings)" % [n.player, n.folk.size(), n.buildings.size()])
+		ok(GOODS_OK.call(n), "nation %d never owes goods" % n.player)
+		ok(n.folk.all(func(v): return a._stands(n.home, v.at)), "nation %d keeps its villagers on the ground they live on" % n.player)
+		var edge := a.border(n.player)
+		ok(edge.size() > 10 and Array(edge).all(func(p): return a.owner_at(p) == n.player), "nation %d has a border around its own land" % n.player)
+		for i in n.buildings.size():
+			for k in i:
+				var x: Dictionary = n.buildings[i]
+				var y: Dictionary = n.buildings[k]
+				if x.at.distance_to(y.at) * w.cell_meters() < float(a.kinds[x.kind].radius) + float(a.kinds[y.kind].radius):
+					ok(false, "buildings of nation %d stand in each other" % n.player)
+
+	# Without tables there are no towns, and nothing breaks.
+	var none := WGTables.load_default()
+	none.town = {}
+	none.town_buildings.clear()
+	var empty := WGTowns.new(w, none)
+	empty.pass_time(5.0)
+	ok(not empty.exists() and empty.towns.is_empty() and empty.untouched(), "a game can leave towns out")
+	var bad := WGTables.load_from([WGTables.BUILT_IN, "res://tests/broken_tables"])
+	ok(Array(bad.errors).any(func(e): return "Building \"t1\"" in e), "broken town tables are reported")
+
+	# Models.
+	for kind in a.kinds:
+		var mesh := WGTownMeshes.building(kind)
+		ok(mesh.get_faces().size() / 3 in range(100, 6000) and mesh.get_aabb().size.y > 5.0, "%s has a model" % kind)
+	_check_model(WGTownMeshes.goblin(WGTowns3D.COARSE), "villager")
+
+
+var GOODS_OK := func(n: Dictionary) -> bool: return n.goods.values().all(func(g): return g >= 0.0)
+
+
+## The town played by mouse in the World tab.
+func town_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	await process_frame
+	var view: WGView3D = ui._space
+	var hud: WGTownHud = ui._town_hud
+	ok(ui._towns.untouched() and not hud.visible and not ui._town_tools.visible, "towns wait until they are opened")
+	ui._show_town.button_pressed = true
+	for i in 30:
+		await process_frame
+	var t: WGTowns = ui._towns
+	ok(hud.visible and t.clock > 0.0, "time passes for an open town")
+	ok(view.towns.seen.any(func(v): return v.player == 0), "its villagers are on show")
+	ok(hud._shelf.size() == t.kinds.size() - 1, "everything that can be built lies on the shelf")
+	ui._town_tools._pause.button_pressed = true
+	await process_frame
+	var stopped := t.clock
+	for i in 10:
+		await process_frame
+	ok(t.clock == stopped, "pause stops the time")
+	var move := func(at: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = at
+		view.overlay.gui_input.emit(e)
+	var press := func(at: Vector2, down: bool) -> void:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = at
+		view.overlay.gui_input.emit(e)
+	# A villager onto the nearest thing to gather.
+	var home: Vector2 = t.hearth(0).at
+	var cell := t._find_node(t.towns[0], "food", home, 1500.0)
+	view.look_at_cell(home.lerp(Vector2(cell), 0.5), 700.0)
+	for i in 20:
+		await process_frame
+	var some: Array = view.towns.seen.filter(func(v): return v.player == 0)
+	var one: Dictionary = some[0]
+	var from := hud._on_screen(one.at + Vector3(0, one.tall * 0.5, 0))
+	move.call(from)
+	press.call(from, true)
+	ok(hud._held_id >= 0 and view.aiming and t.villager(0, hud._held_id).phase == "held", "the hand picks up a villager")
+	var id := hud._held_id
+	var there := hud._on_screen(view.terrain.to_world(Vector2(cell) + Vector2(0.5, 0.5), true))
+	move.call(there)
+	await process_frame
+	ok(hud._target.has("node") and view.towns.held.id == id, "and holds it over a bush")
+	press.call(there, false)
+	ok(t.villager(0, id).job.get("do", "") == "gather" and hud._held_id < 0 and not view.aiming, "dropped there, it gathers")
+	# A hut from the shelf.
+	view.look_at_cell(home, 500.0)
+	for i in 20:
+		await process_frame
+	var box: Rect2 = hud._shelf.filter(func(s): return s.kind == "hut")[0].box
+	move.call(box.get_center())
+	press.call(box.get_center(), true)
+	ok(hud._held_kind == "hut", "the hand takes a hut from the shelf")
+	press.call(box.get_center(), false)
+	ok(hud._held_kind == "" and t.towns[0].buildings.size() == 1, "and can put it back")
+	var good := Vector2.INF
+	for i in 300:
+		var c: Vector2 = home + Vector2.from_angle(i * 2.4) * sqrt(i) * 12.0 / ui.world.cell_meters()
+		var p := hud._on_screen(view.terrain.to_world(c, true))
+		if t.refusal(0, "hut", c) == "" and Rect2(Vector2(20, 140), hud.size - Vector2(40, 320)).has_point(p) and t.refusal(0, "hut", view.cell_under(p)) == "":
+			good = p
+			break
+	ok(good != Vector2.INF, "there is room for a hut in view")
+	press.call(box.get_center(), true)
+	move.call(good)
+	await process_frame
+	ok(view.towns.ghost.get("fits", false), "it shows where the hut would stand")
+	press.call(good, false)
+	ok(t.towns[0].buildings.size() == 2 and view.towns.ghost.is_empty(), "and sets it down")
+	ok(Array(view.scenery.keep_clear).any(func(c): return c.is_equal_approx(t.towns[0].buildings[1].at)), "trees make room for it")
+	# A fighter onto foreign land, and an alarm.
+	var strong: Dictionary = t.villager(0, id)
+	strong.arm = "club"
+	strong.health = 5.0
+	var foe: int = t.towns.filter(func(n): return n.player != 0 and n.home == t.towns[0].home)[0].player
+	view.look_at_cell(home, 500.0, true)
+	for i in 20:
+		await process_frame
+	strong.at = home + Vector2(0.0, 40.0 / ui.world.cell_meters())
+	strong.was = strong.at
+	strong.path = PackedVector2Array()
+	view.towns.dirty = true
+	view.wake()
+	for i in 3:
+		await process_frame
+	var shown: Dictionary = view.towns.seen.filter(func(v): return v.player == 0 and v.id == id)[0]
+	press.call(hud._on_screen(shown.at + Vector3(0, shown.tall * 0.5, 0)), true)
+	var picked := hud._held_id
+	if picked != id and picked >= 0:
+		strong = t.villager(0, picked)
+		strong.arm = "club"
+		strong.health = 5.0
+	view.look_at_cell(t.hearth(foe).at, 500.0, true)
+	for i in 20:
+		await process_frame
+	move.call(hud._on_screen(view.terrain.to_world(t.hearth(foe).at, true)))
+	await process_frame
+	ok(hud._target.get("raid", -1) == foe, "a fighter held over foreign land would raid it")
+	press.call(hud._mouse, false)
+	ok(strong.job == {"do": "raid", "player": foe}, "and goes there when it is dropped")
+	t.clash.emit(0, foe, "robbed", home)
+	await process_frame
+	ok(hud._alarms.size() == 1 and hud._find(hud._alarm_spot(hud._alarms[0])).has("alarm"), "a robbery puts a mark on the view that can be clicked")
+	# Another world and back again.
+	ui._town_tools._pause.button_pressed = false
+	ui._keep_edits()
+	ok(ui._kept.has(ui._editor.base.config.world_seed), "a town that was played is kept with its world")
+	ui._show_town.button_pressed = false
+	await process_frame
+	var clock := t.clock
+	for i in 5:
+		await process_frame
+	ok(not hud.visible and t.clock == clock, "closed again, time stands still")
+	ui.queue_free()
+	await process_frame
+	root.size = small
+
+
+## Fighters: training, guarding, raids on supply lines, and loads that are won back.
+func raids() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5}, tables)
+	var t := WGTowns.new(w, tables)
+	for n in t.towns:
+		n.auto = false
+	var land: Array = t.towns.filter(func(n): return n.home == "land")
+	var sea: Array = t.towns.filter(func(n): return n.home == "sea")
+	var me: Dictionary = land[0]
+	var p: int = me.player
+	var them: Dictionary = {}
+	for n in land.slice(1):
+		if them.is_empty() and not t.route(p, me.buildings[0].at, n.buildings[0].at).is_empty():
+			them = n
+	ok(not them.is_empty(), "another nation can be reached on foot")
+	var q: int = them.player
+	var way := t.route(p, me.buildings[0].at, them.buildings[0].at)
+	ok(range(way.size() - 1).all(func(i): return t._straight("land", way[i], way[i + 1])), "the long way there only crosses open ground (%d corners)" % way.size())
+	var start := Time.get_ticks_msec()
+	for i in 200:
+		t._routes.clear()
+		t.route(p, me.buildings[0].at + Vector2(i % 9, 0) * 0.2, them.buildings[0].at)
+	var each := (Time.get_ticks_msec() - start) / 200.0
+	ok(each < 60.0, "a long way is found quickly (%.1f ms)" % each)
+	var clashes: Array = []
+	t.clash.connect(func(who, other, what, _at): clashes.append([who, other, what]))
+
+	# Training.
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	them.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	var pupil: Dictionary = me.folk[0]
+	var yard := t._add_building(me, "yard", t._choose_spot(me, "yard"), 1.0)
+	ok(t.assign(p, pupil.id, {"raid": q}) != "", "only fighters go raiding")
+	ok(t.assign(p, pupil.id, {"id": yard.id}) == "" and pupil.job.do == "train", "a villager learns to use a club")
+	t.pass_time(40.0)
+	ok(pupil.arm == "club" and pupil.health == 5.0 and me.goods.wood == 890.0 and me.goods.stone == 890.0, "and has one, for its price")
+	ok(t.fighters(p).size() == 1 and pupil.job.do == "guard", "it stands guard")
+	ok(t.assign(p, pupil.id, {"node": t.nodes()[0]}) != "", "it gathers nothing")
+	ok(t.assign(p, pupil.id, {"id": yard.id}) == "" and pupil.arm == "" and pupil.job.is_empty(), "it can hand the club back")
+	me.goods.wood = 5.0
+	ok("club" in t.assign(p, pupil.id, {"id": yard.id}), "without wood there is no club")
+	me.goods.wood = 900.0
+	var arm := func(v: Dictionary) -> void:
+		v.arm = "club"
+		v.health = 5.0
+	if not sea.is_empty():
+		arm.call(pupil)
+		ok(t.assign(p, pupil.id, {"raid": sea[0].player}) != "", "nobody raids the sea floor on foot")
+
+	# A raid on an unguarded line.
+	var camp := t._add_building(them, "camp", t._choose_spot(them, "camp"), 1.0)
+	camp.store = {"stone": 400.0}
+	var hauler: Dictionary = them.folk[0]
+	t.assign(q, hauler.id, {"id": camp.id})
+	var raider: Dictionary = pupil
+	arm.call(raider)
+	raider.at = t._lurk(me, q)
+	raider.was = raider.at
+	ok(t.owner_at(raider.at) == q, "raiders wait on the land of the others")
+	ok(t.assign(p, raider.id, {"raid": q}) == "" and raider.job == {"do": "raid", "player": q}, "a raid begins")
+	for i in 900:
+		t.pass_time(0.2)
+		if not raider.load.is_empty():
+			break
+	ok(raider.load.get("stone", 0.0) > 0.0, "the raider takes a load of stone")
+	ok(clashes.has([q, p, "seen"]) and clashes.has([q, p, "robbed"]), "the owner hears about both")
+	ok(t.owner_at(raider.at) == q, "the loot is still on their land")
+	var loot: float = raider.load.stone
+	var stone: float = me.goods.stone
+	var long := 0
+	while not raider.load.is_empty() and long < 6000:
+		t.pass_time(0.2)
+		long += 1
+	ok(me.goods.stone == stone + loot, "it counts once the raider is home (%d seconds)" % (long / 5))
+	ok(raider.job.do == "raid" and raider.phase == "go", "then it goes back for more")
+
+	# A guarded line: the guards win the load back.
+	t.assign(p, raider.id, {"cell": t._beside(me, me.buildings[0], 1)})
+	var guards: Array = them.folk.slice(1, 4)
+	for v: Dictionary in guards:
+		arm.call(v)
+		ok(t.assign(q, v.id, {"id": camp.id}) == "" and v.job.do == "patrol", "a fighter guards the line")
+	ok(t.workers(q, camp.id) == 1 and t.fighters(q, camp.id).size() == 3, "guards don't count as haulers")
+	raider.at = guards[0].at
+	raider.was = raider.at
+	raider.load = {"wood": 33.0}
+	raider.job = {"do": "raid", "player": q}
+	t._begin(me, raider)
+	var wood: float = them.goods.wood
+	for i in 300:
+		t.pass_time(0.2)
+		if raider.health <= 0.0:
+			break
+	ok(raider.health <= 0.0 and raider.load.is_empty(), "three guards beat one raider")
+	ok(clashes.has([q, p, "beaten"]), "and say so")
+	ok(raider in me.folk and raider.phase == "limp", "it limps home alive")
+	ok(t.assign(p, raider.id, {"raid": q}) != "", "and can't be sent out again yet")
+	t.pass_time(60.0)
+	ok(them.goods.wood == wood + 33.0, "the load is back where it belongs")
+	t.pass_time(600.0)
+	ok(raider.health == 5.0, "after a rest it is fit again")
+
+	# A cell on foreign land is a raid too.
+	var other: Dictionary = them.folk[1]
+	t.assign(q, other.id, {"cell": me.buildings[0].at})
+	ok(other.job.do == "raid", "a fighter sent to foreign land raids it")
+
+	# Saves from before there were fighters.
+	var old := t.to_dict()
+	for n: Dictionary in old.towns:
+		for v: Dictionary in n.folk:
+			for key: String in WGTowns.FIGHTER:
+				v.erase(key)
+			if v.job.get("do", "") in ["raid", "guard", "patrol"]:
+				v.job = {}
+				v.phase = ""
+				v.path = PackedVector2Array()
+	var again := WGTowns.from_dict(old, w, tables)
+	again.pass_time(30.0)
+	ok(again.towns[0].folk.size() >= t.towns[0].folk.size() and again.fighters(0).is_empty(), "towns saved by 0.17 go on")
+
+	# Everybody against everybody, twice.
+	var a := WGTowns.new(w, tables)
+	var b := WGTowns.new(w, tables)
+	for x: WGTowns in [a, b]:
+		x.towns[0].auto = true
+	var seen := {}
+	a.clash.connect(func(_who, _other, what, _at): seen[what] = true)
+	a.pass_time(840.0)
+	for i in 420:
+		b.pass_time(2.0)
+	ok(a.to_dict().towns.hash() == b.to_dict().towns.hash(), "the same time gives the same raids")
+	ok(seen.has("seen") and seen.has("beaten"), "nations raid each other by themselves: %s" % [seen.keys()])
+	ok(a.towns.all(func(n): return a.fighters(n.player).size() >= 2), "all of them have fighters")
+	ok(a.towns.all(func(n): return n.goods.values().all(func(g): return g >= 0.0)), "nobody owes goods")
+	ok(a.towns.all(func(n): return n.folk.all(func(v): return a._stands(n.home, v.at))), "everybody stands on good ground")
+	var c := WGTowns.from_dict(a.to_dict(), w, tables)
+	a.pass_time(30.0)
+	c.pass_time(30.0)
+	ok(a.towns.map(func(n): return a.fighters(n.player).size()) == c.towns.map(func(n): return c.fighters(n.player).size()), "a save in the middle of a raid goes on")

@@ -1,0 +1,19 @@
+{
+	"bogarite": {
+		"color": "#a45fe0",
+		"home": {"count": 3, "power": 100, "regrow": 2, "distances": [350, 600, 850]},
+		"wild": {"count": 2, "power": 200, "regrow": 3},
+		"deep": {"count": 2, "power": 400, "regrow": 6},
+		"gather": 30,
+		"towers": [
+			{"name": "Basic Extractor", "gather": 6, "regrow": 1},
+			{"name": "Refined Extractor", "gather": 10, "regrow": 1.5},
+			{"name": "Arcane Extractor", "gather": 16, "regrow": 2},
+			{"name": "Grand Extractor", "gather": 25, "regrow": 3}
+		],
+		"sphere_power": 200,
+		"distill_seconds": 45,
+		"spheres_per_draw": 3,
+		"rest_seconds": 300
+	}
+}

@@ -1,0 +1,1317 @@
+@tool
+class_name WGTowns
+extends RefCounted
+## The towns of the nations: villagers who gather, carry and build, the goods in stock, the borders and the
+## supply lines.
+##
+## Everything a player does goes through assign() and build(). Time moves in fixed steps and nothing is
+## rolled by chance, so the same orders at the same time give the same town on every computer. Nations
+## with "auto" set run themselves. All numbers come from "town" and "town_buildings" in the roll tables.
+##
+## Places are in cells of the map. Goods only count once they lie at the hearth. What is dropped at a
+## camp has to be hauled there first, and a load on the way can be taken with intercept().
+
+## Something a player may want to know: "born", "placed", "built", "empty", "hungry" or "rank". id is the villager
+## or building it is about.
+signal happened(player: int, what: String, id: int)
+## Something between two nations. what is "seen" (raiders on the land of player), "robbed" (they took a load
+## from player) or "beaten" (player sent a fighter of theirs home). at is the place in cells.
+signal clash(player: int, them: int, what: String, at: Vector2)
+
+const GOODS: PackedStringArray = ["food", "wood", "stone"]
+## Seconds in one step.
+const STEP := 0.2
+## How far from the hearth a town can reach, in metres.
+const REACH := 1500.0
+## Seconds between two decisions of a nation that runs itself.
+const THINK := 4.0
+## Seconds a villager needs to find its feet after it was carried.
+const DIZZY := 1.2
+## How close a fighter has to be to strike, in metres.
+const ARM := 15.0
+## What a villager has besides the rest. Saved towns from before fighters get these.
+const FIGHTER := {"arm": "", "health": 0.0, "foe": {}, "known": false, "leg": 0}
+## Room that buildings leave around other things, in metres.
+const SHRINE_ROOM := 44.0
+const WORKSHOP_ROOM := 24.0
+const NODE_ROOM := 16.0
+
+var rules := {}
+var kinds := {}
+## What villagers say, by situation.
+var lines := {}
+## One per nation: { player, home, auto, goods, grown (seconds towards the next villager), hungry, folk,
+## buildings, next }. A building is { id, kind, at, turn, done (0 to 1), store }. A villager is { id, at,
+## was, yaw, gone, job, then, phase, wait, load, path, arm, health, foe, known, leg }. A job is { do, node,
+## id, cell or player }. arm is "club" for a fighter. Nobody dies on the map: a beaten fighter limps home.
+var towns: Array[Dictionary] = []
+var clock := 0.0
+
+## What was gathered from each place, by cell.
+var _taken := {}
+var _nodes := {}
+var _world: WGWorld
+var _left := 0.0
+var _grids := {}
+## Which piece of connected ground every cell belongs to, by home. 0 is closed.
+var _pieces := {}
+var _roads := {}
+var _routes := {}
+var _blocked: Array[Vector3] = []
+
+
+func _init(world: WGWorld = null, tables: WGTables = null) -> void:
+	if tables:
+		rules = tables.town
+		lines = tables.town_lines
+		for b in tables.town_buildings:
+			kinds[b.id] = b
+	if world and exists():
+		use(world)
+		for s in world.starts:
+			_found(s)
+
+
+## False when the tables have no towns.
+func exists() -> bool:
+	return not rules.is_empty() and kinds.values().any(func(k): return k.get("start", false))
+
+
+## Call this after the world changed. Villagers look for a new way.
+func use(world: WGWorld) -> void:
+	_world = world
+	_nodes.clear()
+	_grids.clear()
+	_pieces.clear()
+	_roads.clear()
+	_routes.clear()
+	_blocked.clear()
+	for r in world.resources:
+		if r.layer < 0 and rules.gives.has(r.id):
+			_nodes[r.pos] = {"id": r.id, "good": rules.gives[r.id], "amount": r.amount}
+	for s in world.shrines:
+		_blocked.append(Vector3(s.pos.x + 0.5, s.pos.y + 0.5, SHRINE_ROOM))
+		for spot in WGBogarite.workshop_spots(world, s):
+			_blocked.append(Vector3(spot.x, spot.y, WORKSHOP_ROOM))
+	for c in world.crystals:
+		if c.layer < 0:
+			_blocked.append(Vector3(c.pos.x + 0.5, c.pos.y + 0.5, SHRINE_ROOM))
+	for e in world.entrances:
+		_blocked.append(Vector3(e.pos.x + 0.5, e.pos.y + 0.5, SHRINE_ROOM))
+	for t in towns:
+		for v: Dictionary in t.folk:
+			_begin(t, v)
+
+
+# --- Founding ------------------------------------------------------------------------------
+
+func _found(start: Dictionary) -> void:
+	var t := {"player": start.player, "home": start.home, "auto": start.player > 0, "goods": {}, "grown": 0.0, "hungry": false,
+		"folk": [], "buildings": [], "next": 1}
+	for good in GOODS:
+		t.goods[good] = float(rules.goods.get(good, 0))
+	towns.append(t)
+	var kind: String = kinds.keys().filter(func(k): return kinds[k].get("start", false))[0]
+	var at := Vector2(start.pos) + Vector2(0.5, 0.5)
+	# The nearest spot with room for it.
+	for i in 240:
+		var spot := at + Vector2.from_angle(i * 2.4) * sqrt(i) * 12.0 / _world.cell_meters()
+		if _ground_refusal(t, kind, spot) == "":
+			at = spot
+			break
+	_add_building(t, kind, at, 1.0)
+	for i in int(rules.folk):
+		_add_villager(t, i)
+
+
+func _add_building(t: Dictionary, kind: String, at: Vector2, done: float) -> Dictionary:
+	var b := {"id": t.next, "kind": kind, "at": at, "turn": WGHash.unit(t.player, 9101, t.next) * 0.7 - 0.35, "done": done, "store": {}}
+	t.next += 1
+	t.buildings.append(b)
+	return b
+
+
+func _add_villager(t: Dictionary, i: int) -> Dictionary:
+	var at := _beside(t, hearth(t.player), t.next)
+	var v := {"id": t.next, "at": at, "was": at, "yaw": i * 1.3, "gone": 0.0, "job": {}, "then": {}, "phase": "", "wait": 0.0, "load": {}, "path": PackedVector2Array()}.merged(FIGHTER.duplicate(true))
+	t.next += 1
+	t.folk.append(v)
+	return v
+
+
+# --- Looking things up ---------------------------------------------------------------------
+
+func hearth(player: int) -> Dictionary:
+	return towns[player].buildings[0]
+
+
+func building(player: int, id: int) -> Dictionary:
+	for b: Dictionary in towns[player].buildings:
+		if b.id == id:
+			return b
+	return {}
+
+
+func villager(player: int, id: int) -> Dictionary:
+	for v: Dictionary in towns[player].folk:
+		if v.id == id:
+			return v
+	return {}
+
+
+## What is left at a place: { id, good, left }, or {} if nothing can be gathered there.
+func node(cell: Vector2i) -> Dictionary:
+	if not _nodes.has(cell):
+		return {}
+	var n: Dictionary = _nodes[cell]
+	return {"id": n.id, "good": n.good, "left": maxi(n.amount - _taken.get(cell, 0), 0), "amount": n.amount}
+
+
+## Every place to gather at, as cells.
+func nodes() -> Array:
+	return _nodes.keys()
+
+
+func beds(player: int) -> int:
+	return _sum(player, "beds")
+
+
+func _sum(player: int, key: String) -> int:
+	var out := 0
+	for b: Dictionary in towns[player].buildings:
+		if b.done >= 1.0:
+			out += int(kinds[b.kind].get(key, 0))
+	return out
+
+
+## What the town may call itself by the number of its villagers.
+func rank(player: int) -> String:
+	var out := ""
+	for r in rules.ranks:
+		if towns[player].folk.size() >= int(r.folk):
+			out = r.name
+	return out
+
+
+func idle(player: int) -> Array:
+	return towns[player].folk.filter(func(v): return v.job.is_empty())
+
+
+## Villagers at work on a building. Fighters who guard it don't count.
+func workers(player: int, id: int) -> int:
+	return towns[player].folk.filter(func(v): return v.arm == "" and v.job.get("id", -1) == id).size()
+
+
+## The fighters of a nation, or only those who guard one supply line.
+func fighters(player: int, line := -1) -> Array:
+	return towns[player].folk.filter(func(v): return v.arm != "" and (line < 0 or v.job.get("id", -1) == line))
+
+
+## What a nation is short of to train one more fighter, or "".
+func lacks_club(player: int) -> String:
+	var cost: Dictionary = rules.get("fight", {}).get("cost", {})
+	for good in GOODS:
+		var missing: float = float(cost.get(good, 0)) - towns[player].goods[good]
+		if missing > 0.0:
+			return "%d %s short for a club." % [ceili(missing), good]
+	return ""
+
+
+## Whose land a place is, or -1. Every finished building claims a circle. Where the circles of two nations
+## meet, the land goes to the one that is deeper inside its own.
+func owner_at(cell: Vector2) -> int:
+	var best := -1
+	var least := 1.0
+	var m := _world.cell_meters()
+	for t in towns:
+		for b: Dictionary in t.buildings:
+			if b.done < 1.0:
+				continue
+			var share: float = cell.distance_to(b.at) * m / float(kinds[b.kind].get("border", 1.0))
+			if share < least:
+				least = share
+				best = t.player
+	return best
+
+
+## Points along the border of a nation, about so many metres apart, in cells. Places where nobody could
+## stand are left out.
+func border(player: int, apart := 48.0) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var m := _world.cell_meters()
+	for b: Dictionary in towns[player].buildings:
+		if b.done < 1.0:
+			continue
+		var r := float(kinds[b.kind].get("border", 0.0)) * 0.985
+		var n := maxi(int(TAU * r / apart), 6)
+		for i in n:
+			var spot: Vector2 = b.at + Vector2.from_angle(TAU * i / n) * r / m
+			if _stands(towns[player].home, spot) and _on_edge(player, b, spot):
+				out.append(spot)
+	return out
+
+
+func _on_edge(player: int, from: Dictionary, spot: Vector2) -> bool:
+	if owner_at(spot) != player:
+		return false
+	var m := _world.cell_meters()
+	for b: Dictionary in towns[player].buildings:
+		if b != from and b.done >= 1.0 and spot.distance_to(b.at) * m < float(kinds[b.kind].get("border", 0.0)) * 0.98:
+			return false
+	return true
+
+
+## The supply lines of a nation: { id (of the camp), path (cells from the camp to the hearth), haulers }.
+func supply_lines(player: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for b: Dictionary in towns[player].buildings:
+		if b.done >= 1.0 and kinds[b.kind].get("line", false):
+			out.append({"id": b.id, "path": route(player, b.at, hearth(player).at), "haulers": workers(player, b.id)})
+	return out
+
+
+# --- Orders --------------------------------------------------------------------------------
+
+## Sends a villager to work. target is { node: Vector2i }, { id: building } or { cell: Vector2 } to stand
+## somewhere. Fighters guard what they are sent to. { raid: player }, or a cell on foreign land, sends them
+## to rob that nation's supply line. With "from" it was carried by hand and set down there first, which only works inside the
+## border and leaves it dizzy for a moment. Returns why not, or "".
+func assign(player: int, id: int, target: Dictionary) -> String:
+	var t := towns[player]
+	var v := villager(player, id)
+	if v.is_empty():
+		return "Nobody there."
+	if v.arm != "" and v.health <= 0.0:
+		return "That one can hardly walk."
+	var carried: bool = target.has("from") and owner_at(target.from) == player and _stands(t.home, target.from)
+	if carried:
+		v.at = target.from
+		v.was = v.at
+		v.path = PackedVector2Array()
+	var job := {}
+	var goal: Vector2
+	var cell: Vector2 = target.get("cell", Vector2.INF)
+	var them: int = target.get("raid", owner_at(cell) if cell != Vector2.INF else player)
+	if v.arm != "" and them >= 0 and them != player:
+		if towns[them].home != t.home:
+			return "They live where a club is no use."
+		job = {"do": "raid", "player": them}
+		goal = _lurk(t, them)
+	elif target.has("raid"):
+		return "Only fighters go on a raid."
+	elif target.has("node") and v.arm != "":
+		return "It has a club now. It gathers nothing."
+	elif target.has("node"):
+		var n := node(target.node)
+		if n.is_empty() or n.left <= 0:
+			return "Nothing left there."
+		job = {"do": "gather", "node": target.node}
+		goal = Vector2(target.node) + Vector2(0.5, 0.5)
+	elif target.has("id"):
+		var b := building(player, target.id)
+		if b.is_empty():
+			return "Nothing to do there."
+		var kind: Dictionary = kinds[b.kind]
+		goal = b.at
+		if v.arm != "" and b.done >= 1.0 and kind.get("train", false):
+			# Hands the club back.
+			v.arm = ""
+			v.foe = {}
+		elif v.arm != "":
+			job = {"do": "patrol", "id": b.id} if b.done >= 1.0 and kind.get("line", false) else {"do": "guard", "cell": _beside(t, b, v.id)}
+		elif b.done >= 1.0 and kind.get("train", false):
+			var short := lacks_club(player)
+			if short != "":
+				return short
+			job = {"do": "train", "id": b.id}
+		elif b.done < 1.0:
+			job = {"do": "build", "id": b.id}
+		elif kind.has("farm"):
+			if workers(player, b.id) >= int(kind.get("workers", 1)) and v.job.get("id", -1) != b.id:
+				return "Too many hands there already."
+			job = {"do": "farm", "id": b.id}
+		elif kind.get("line", false):
+			job = {"do": "haul", "id": b.id}
+	else:
+		goal = target.cell
+		if not _stands(t.home, goal):
+			return "Nobody can stand there."
+		if v.arm != "":
+			job = {"do": "guard", "cell": goal}
+	if route(player, v.at, goal).is_empty():
+		return "There is no way to it."
+	v.then = {}
+	v.foe = {}
+	v.known = false
+	if carried:
+		v.job = job
+		v.phase = "dizzy"
+		v.wait = DIZZY
+	elif job.is_empty():
+		_send(t, v, _beside(t, {"at": goal, "id": 0}, v.id) if target.has("id") else goal)
+		v.job = {}
+		v.phase = "rest"
+	else:
+		v.job = job
+		_begin(t, v)
+	return ""
+
+
+## Takes a villager off the ground. It does nothing until assign() or let_go().
+func lift(player: int, id: int) -> void:
+	var v := villager(player, id)
+	if v:
+		v.phase = "held"
+		v.was = v.at
+		v.path = PackedVector2Array()
+
+
+## Puts a lifted villager back. It goes on with what it did.
+func let_go(player: int, id: int) -> void:
+	var v := villager(player, id)
+	if v and v.phase == "held":
+		_begin(towns[player], v)
+
+
+## Puts up a building. It costs its goods right away, and the nearest villager with nothing better to do
+## comes to build it. Returns why not, or "".
+func build(player: int, kind: String, cell: Vector2) -> String:
+	var why := refusal(player, kind, cell)
+	if why != "":
+		return why
+	var t := towns[player]
+	for good: String in kinds[kind].cost:
+		t.goods[good] -= float(kinds[kind].cost[good])
+	var b := _add_building(t, kind, cell, 0.0)
+	_call_builder(t, b)
+	happened.emit(player, "placed", b.id)
+	return ""
+
+
+## Why a building can't go up at a place, or "".
+func refusal(player: int, kind: String, cell: Vector2) -> String:
+	if not kinds.has(kind) or kinds[kind].get("start", false):
+		return "Nobody knows how to build that."
+	var short := lacks(player, kind)
+	if short != "":
+		return short
+	var t := towns[player]
+	var why := _ground_refusal(t, kind, cell)
+	if why != "":
+		return why
+	if owner_at(cell) != player:
+		return "That is outside the border."
+	return "There is no way to it." if route(player, hearth(player).at, cell).is_empty() else ""
+
+
+## What a nation is short of for a building, or "".
+func lacks(player: int, kind: String) -> String:
+	var k: Dictionary = kinds[kind]
+	if k.has("most") and towns[player].buildings.filter(func(b): return b.kind == kind).size() >= int(k.most):
+		return "One is enough."
+	for good in GOODS:
+		var missing: float = float(k.cost.get(good, 0)) - towns[player].goods[good]
+		if missing > 0.0:
+			return "%d %s short." % [ceili(missing), good]
+	return ""
+
+
+func _ground_refusal(t: Dictionary, kind: String, cell: Vector2) -> String:
+	var m := _world.cell_meters()
+	var r := float(kinds[kind].radius)
+	for i in 9:
+		var spot := cell + (Vector2.from_angle(i * TAU / 8.0) * r * 0.8 / m if i < 8 else Vector2.ZERO)
+		if not _stands(t.home, spot):
+			return "The ground is no good there."
+	for p in _blocked:
+		if cell.distance_to(Vector2(p.x, p.y)) * m < p.z + r:
+			return "Something stands there already."
+	for other in towns:
+		for b: Dictionary in other.buildings:
+			if cell.distance_to(b.at) * m < float(kinds[b.kind].radius) + r + 4.0:
+				return "Something stands there already."
+	var reach := ceili((NODE_ROOM + r) / m)
+	var here := Vector2i(cell.floor())
+	for y in range(-reach, reach + 1):
+		for x in range(-reach, reach + 1):
+			var c := here + Vector2i(x, y)
+			if _nodes.has(c) and node(c).left > 0 and cell.distance_to(Vector2(c) + Vector2(0.5, 0.5)) * m < NODE_ROOM + r:
+				return "That would bury the %s." % _nodes[c].id
+	return ""
+
+
+func _call_builder(t: Dictionary, b: Dictionary) -> void:
+	var best := {}
+	var least := INF
+	for v: Dictionary in t.folk:
+		if v.arm != "" or v.job.get("do", "") in ["build", "haul", "train"] or v.phase == "held":
+			continue
+		var far: float = v.at.distance_to(b.at) + (0.0 if v.job.is_empty() else 40000.0 / _world.cell_meters())
+		if far < least:
+			least = far
+			best = v
+	if best:
+		best.then = best.job
+		best.job = {"do": "build", "id": b.id}
+		_begin(t, best)
+
+
+## Takes the load of a villager on the way and gives it to another nation. Returns what it was. This is
+## what a raid on a supply line does. Who may do it, and from how close, is up to the game.
+func intercept(raider: int, player: int, id: int) -> Dictionary:
+	var v := villager(player, id)
+	if v.is_empty() or raider == player or v.load.is_empty():
+		return {}
+	var loot: Dictionary = v.load
+	for good: String in loot:
+		towns[raider].goods[good] += loot[good]
+	v.load = {}
+	_begin(towns[player], v)
+	return loot
+
+
+# --- Time ----------------------------------------------------------------------------------
+
+func pass_time(seconds: float) -> void:
+	if towns.is_empty():
+		return
+	_left += seconds
+	# Counted first, so rounding never adds or drops a step.
+	var steps := floori(_left / STEP + 0.0001)
+	_left = maxf(_left - steps * STEP, 0.0)
+	for i in steps:
+		clock += STEP
+		for t in towns:
+			_step(t)
+
+
+## Where a villager is between two steps, in cells.
+func place_of(v: Dictionary) -> Vector2:
+	return v.was.lerp(v.at, clampf(_left / STEP, 0.0, 1.0))
+
+
+func _step(t: Dictionary) -> void:
+	t.goods.food = maxf(t.goods.food - t.folk.size() * float(rules.eat) * STEP / 60.0, 0.0)
+	var hungry: bool = t.goods.food <= 0.0
+	if hungry and not t.hungry:
+		happened.emit(t.player, "hungry", t.folk[0].id)
+	t.hungry = hungry
+	if t.folk.size() < mini(beds(t.player), int(rules.most_folk)) and t.goods.food >= float(rules.birth_food):
+		t.grown += STEP
+		if t.grown >= float(rules.birth_seconds):
+			t.grown = 0.0
+			t.goods.food -= float(rules.birth_food)
+			var before := rank(t.player)
+			var v := _add_villager(t, t.folk.size())
+			happened.emit(t.player, "born", v.id)
+			if rank(t.player) != before:
+				happened.emit(t.player, "rank", v.id)
+	if t.auto and fposmod(clock + t.player * 0.4, THINK) < STEP:
+		_think(t)
+	for v: Dictionary in t.folk:
+		_live(t, v)
+
+
+func _live(t: Dictionary, v: Dictionary) -> void:
+	v.was = v.at
+	var pace := 0.5 if t.hungry else 1.0
+	if v.arm != "" and v.phase != "held" and v.phase != "dizzy" and v.health > 0.0 and _fight(t, v):
+		return
+	if v.arm != "" and v.health > 0.0:
+		pace *= float(rules.fight.pace)
+	if not v.path.is_empty():
+		var reach := float(rules.walk) * STEP * pace / _world.cell_meters()
+		while reach > 0.0 and not v.path.is_empty():
+			var way: Vector2 = v.path[0] - v.at
+			var far := way.length()
+			if far > 0.0001:
+				v.yaw = atan2(-way.x, -way.y)
+			if far <= reach:
+				v.at = v.path[0]
+				v.path.remove_at(0)
+				reach -= far
+			else:
+				v.at += way / far * reach
+				reach = 0.0
+		v.gone += v.was.distance_to(v.at) * _world.cell_meters()
+		if v.path.is_empty():
+			_arrive(t, v)
+		return
+	if v.phase == "dizzy":
+		v.wait -= STEP
+		if v.wait <= 0.0:
+			_begin(t, v)
+		return
+	if v.phase == "heal":
+		v.wait -= STEP
+		if v.wait <= 0.0:
+			v.health = float(rules.fight.health)
+			_begin(t, v)
+		return
+	if v.phase != "work":
+		return
+	match v.job.get("do", ""):
+		"build":
+			var b := building(t.player, v.job.id)
+			if b.done >= 1.0:
+				_free(t, v)
+				return
+			b.done = minf(b.done + STEP * pace / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
+			if b.done >= 1.0:
+				happened.emit(t.player, "built", b.id)
+				_free(t, v)
+		"gather", "farm":
+			v.wait -= STEP * pace * _haste(t)
+			if v.wait <= 0.0:
+				_fill(t, v)
+		"train":
+			v.wait -= STEP * pace
+			if v.wait <= 0.0 and lacks_club(t.player) == "":
+				var cost: Dictionary = rules.fight.cost
+				for good: String in cost:
+					t.goods[good] -= float(cost[good])
+				v.arm = "club"
+				v.health = float(rules.fight.health)
+				v.job = {"do": "guard", "cell": v.at}
+				happened.emit(t.player, "armed", v.id)
+				_begin(t, v)
+		"patrol", "raid":
+			v.wait -= STEP
+			if v.wait <= 0.0:
+				v.leg = 1 - v.leg
+				_begin(t, v)
+		"haul":
+			# Waits beside the camp until there is something worth the walk.
+			var b := building(t.player, v.job.id)
+			v.wait -= STEP * pace
+			if v.wait <= 0.0 and _total(b.store) >= float(rules.carry):
+				var room := float(rules.haul)
+				# What the town has least of goes first.
+				var order: Array = Array(GOODS)
+				order.sort_custom(func(a, c): return t.goods[a] < t.goods[c])
+				for good in order:
+					var some := minf(b.store.get(good, 0.0), room)
+					if some > 0.0:
+						b.store[good] -= some
+						v.load[good] = some
+						room -= some
+				_begin(t, v)
+
+
+## How much faster a nation gathers.
+func _haste(t: Dictionary) -> float:
+	var out := 1.0
+	for b: Dictionary in t.buildings:
+		if b.done >= 1.0:
+			out *= float(kinds[b.kind].get("gather", 1.0))
+	return out
+
+
+static func _total(load: Dictionary) -> float:
+	var out := 0.0
+	for good in load:
+		out += load[good]
+	return out
+
+
+func _fill(t: Dictionary, v: Dictionary) -> void:
+	if v.job.do == "farm":
+		v.load = {kinds[building(t.player, v.job.id).kind].farm: float(rules.carry)}
+	else:
+		var n := node(v.job.node)
+		var some := mini(int(rules.carry), n.get("left", 0))
+		if some > 0:
+			_taken[v.job.node] = _taken.get(v.job.node, 0) + some
+			v.load = {n.good: float(some)}
+	_begin(t, v)
+
+
+## Sets a villager on the way for the job it has. A load goes home first, unless there is something to build.
+func _begin(t: Dictionary, v: Dictionary) -> void:
+	v.wait = 0.0
+	var goal := {}
+	if v.arm != "" and v.health <= 0.0:
+		v.foe = {}
+		v.phase = "limp"
+		if not _send(t, v, _beside(t, hearth(t.player), v.id)):
+			_arrive(t, v)
+		return
+	if not v.load.is_empty() and v.job.get("do", "") != "build":
+		v.phase = "back"
+		goal = _drop_for(t, v)
+	elif v.job.is_empty():
+		if v.phase != "rest":
+			v.phase = ""
+			v.path = PackedVector2Array()
+		return
+	elif v.job.do == "gather":
+		if node(v.job.node).get("left", 0) <= 0 and not _look_further(t, v):
+			happened.emit(t.player, "empty", v.id)
+			_free(t, v)
+			return
+		v.phase = "go"
+		goal = {"at": Vector2(v.job.node) + Vector2(0.5, 0.5), "id": 0, "radius": 13.0}
+	elif v.job.do == "guard":
+		v.phase = "go"
+		goal = {"at": v.job.cell, "id": 0, "radius": 0.0}
+	elif v.job.do == "raid":
+		v.phase = "go"
+		goal = {"at": _lurk(t, v.job.player), "id": 0, "radius": 30.0}
+	elif v.job.do == "patrol":
+		v.phase = "go"
+		goal = building(t.player, v.job.id) if v.leg == 0 else hearth(t.player)
+	else:
+		v.phase = "go"
+		goal = building(t.player, v.job.id)
+		if goal.is_empty():
+			_free(t, v)
+			return
+	if not _send(t, v, _beside(t, goal, v.id)):
+		# Cut off, such as by a flood. It waits for the next order.
+		v.job = {}
+		v.then = {}
+		v.phase = ""
+
+
+## Back to what it did before, or nothing.
+func _free(t: Dictionary, v: Dictionary) -> void:
+	v.job = v.then
+	v.then = {}
+	v.phase = ""
+	if v.job.get("do", "") == "gather" and node(v.job.node).get("left", 0) <= 0 and not _look_further(t, v):
+		v.job = {}
+	_begin(t, v)
+
+
+## When a place is empty, the nearest one with the same good takes over.
+func _look_further(t: Dictionary, v: Dictionary) -> bool:
+	var good: String = _nodes[v.job.node].good if _nodes.has(v.job.node) else ""
+	var next := _find_node(t, good, Vector2(v.job.node), 420.0)
+	if next.x < 0:
+		return false
+	v.job = {"do": "gather", "node": next}
+	return true
+
+
+func _arrive(t: Dictionary, v: Dictionary) -> void:
+	if v.phase == "back":
+		var b := _drop_for(t, v)
+		var into: Dictionary = t.goods if b.id == hearth(t.player).id else b.store
+		for good: String in v.load:
+			into[good] = into.get(good, 0.0) + v.load[good]
+		v.load = {}
+		_begin(t, v)
+	elif v.phase == "go":
+		v.phase = "work"
+		match v.job.do:
+			"gather": v.wait = float(rules.gather_seconds)
+			"farm": v.wait = float(rules.farm_seconds)
+			"haul": v.wait = 2.0
+			"train": v.wait = float(rules.fight.train_seconds)
+			"patrol": v.wait = 3.0
+			"raid": v.wait = 20.0
+	elif v.phase == "limp":
+		v.phase = "heal"
+		v.wait = float(rules.fight.heal_seconds)
+	elif v.phase == "chase":
+		pass
+	else:
+		v.phase = ""
+
+
+## Where a villager brings its load. Haulers and fighters go all the way home.
+func _drop_for(t: Dictionary, v: Dictionary) -> Dictionary:
+	return hearth(t.player) if v.arm != "" or v.job.get("do", "") == "haul" else _nearest_drop(t, v.at)
+
+
+## The drop with the shortest way to it. The hearth if there is no way to any.
+func _nearest_drop(t: Dictionary, at: Vector2) -> Dictionary:
+	var some: Array = t.buildings.filter(func(b): return b.done >= 1.0 and kinds[b.kind].get("drop", false))
+	some.sort_custom(func(a, b): return at.distance_squared_to(a.at) < at.distance_squared_to(b.at))
+	var best: Dictionary = t.buildings[0]
+	var least := INF
+	for b: Dictionary in some:
+		if at.distance_to(b.at) >= least:
+			break
+		var far := _way_long(t.player, at, b.at)
+		if far < least:
+			least = far
+			best = b
+	return best
+
+
+## How long the way between two places is, in cells. INF if there is none.
+func _way_long(player: int, from: Vector2, to: Vector2) -> float:
+	var way := route(player, from, to)
+	if way.is_empty():
+		return INF
+	var out := 0.0
+	for i in way.size() - 1:
+		out += way[i].distance_to(way[i + 1])
+	return out
+
+
+## The place for a good with the shortest way to it that has something left. (-1, -1) if there is none.
+func _find_node(t: Dictionary, good: String, near: Vector2, meters: float) -> Vector2i:
+	var m := _world.cell_meters()
+	var home: Vector2 = hearth(t.player).at
+	var some: Array[Vector3] = []
+	for cell: Vector2i in _nodes:
+		if _nodes[cell].good != good or _nodes[cell].amount <= _taken.get(cell, 0):
+			continue
+		var spot := Vector2(cell) + Vector2(0.5, 0.5)
+		if near.distance_to(spot) * m < meters and home.distance_to(spot) * m < REACH * 0.9:
+			some.append(Vector3(near.distance_to(spot), cell.x, cell.y))
+	some.sort()
+	var best := Vector2i(-1, -1)
+	var least := meters * 1.5 / m
+	for s in some:
+		if s.x >= least:
+			break
+		var far := _way_long(t.player, near, Vector2(s.y + 0.5, s.z + 0.5))
+		if far < least:
+			least = far
+			best = Vector2i(int(s.y), int(s.z))
+	return best
+
+
+# --- Fighters ------------------------------------------------------------------------------
+
+## Where raiders of a nation wait for another one: half way along its nearest supply line, or in front of its
+## hearth if it has none.
+func _lurk(t: Dictionary, them: int) -> Vector2:
+	var home: Vector2 = hearth(t.player).at
+	var there: Vector2 = hearth(them).at
+	var best := {}
+	for b: Dictionary in towns[them].buildings:
+		if b.done >= 1.0 and kinds[b.kind].get("line", false) and (best.is_empty() or home.distance_to(b.at) < home.distance_to(best.at)):
+			best = b
+	if best:
+		var way := route(them, best.at, there)
+		var left := _way_long(them, best.at, there) * 0.5
+		for i in way.size() - 1:
+			var part := way[i].distance_to(way[i + 1])
+			if left <= part and part > 0.0:
+				return way[i].lerp(way[i + 1], left / part)
+			left -= part
+	return _beside(t, {"at": there, "radius": 200.0}, t.player)
+
+
+## One step of a fighter who has seen somebody. True if it stood still to strike.
+func _fight(t: Dictionary, v: Dictionary) -> bool:
+	var m := _world.cell_meters()
+	var sight := float(rules.fight.sight)
+	if v.foe.is_empty():
+		# Everybody looks around once a second, but not all in the same step.
+		if (int(round(clock / STEP)) + v.id) % 5 == 0:
+			_look_out(t, v)
+		if v.foe.is_empty():
+			return false
+		v.wait = 0.0
+	var other := towns[v.foe.player]
+	var f := villager(v.foe.player, v.foe.id)
+	var far: float = v.at.distance_to(f.at) * m if f else INF
+	if far > sight * 1.6 or (f.arm != "" and f.health <= 0.0) or (f.arm == "" and f.load.is_empty()) or f.phase == "held":
+		v.foe = {}
+		_begin(t, v)
+		return false
+	v.wait -= STEP
+	if far > ARM:
+		v.phase = "chase"
+		if v.wait <= 0.0:
+			v.wait = 1.0
+			if not _send(t, v, f.at):
+				v.foe = {}
+				_begin(t, v)
+		return false
+	v.path = PackedVector2Array()
+	v.phase = "chase"
+	var way: Vector2 = f.at - v.at
+	if way.length() > 0.0001:
+		v.yaw = atan2(-way.x, -way.y)
+	if v.wait <= 0.0:
+		v.wait = 1.0
+		_strike(t, v, other, f)
+	return true
+
+
+## Looks for somebody to go after. Guards take on raiders, raiders take on whoever carries something. On
+## foreign land nobody walks past a fighter of the other side.
+func _look_out(t: Dictionary, v: Dictionary) -> void:
+	var m := _world.cell_meters()
+	var sight := float(rules.fight.sight)
+	var land := owner_at(v.at)
+	var raids: int = v.job.player if v.job.get("do", "") == "raid" else -1
+	if raids >= 0 and land == raids and not v.known:
+		v.known = true
+		clash.emit(raids, t.player, "seen", v.at)
+	var least := sight
+	for other in towns:
+		if other.player == t.player or other.home != t.home:
+			continue
+		if land != t.player and other.player != raids:
+			continue
+		for f: Dictionary in other.folk:
+			var far: float = v.at.distance_to(f.at) * m
+			if far >= least:
+				continue
+			if f.arm != "":
+				# On its own land a fighter minds only those who came to take something.
+				if f.health <= 0.0 or (land == t.player and f.job.get("player", -1) != t.player and f.foe.get("player", -1) != t.player):
+					continue
+			elif other.player != raids or not v.load.is_empty() or f.load.is_empty() or f.phase == "held":
+				continue
+			least = far
+			v.foe = {"player": other.player, "id": f.id}
+
+
+func _strike(t: Dictionary, v: Dictionary, other: Dictionary, f: Dictionary) -> void:
+	if f.arm == "":
+		_take(v, f)
+		f.path = PackedVector2Array()
+		f.phase = "dizzy"
+		f.wait = 3.0
+		happened.emit(t.player, "loot", v.id)
+		happened.emit(other.player, "robbed", f.id)
+		clash.emit(other.player, t.player, "robbed", f.at)
+		v.foe = {}
+		_begin(t, v)
+		return
+	if f.foe.is_empty():
+		f.foe = {"player": t.player, "id": v.id}
+		f.wait = 0.5
+	var luck := float(rules.fight.hit_at_home if owner_at(v.at) == t.player else rules.fight.hit)
+	if WGHash.unit(WGHash.combine(int(round(clock / STEP)), t.player, v.id), 9301) >= luck:
+		return
+	f.health -= 1.0
+	if f.health > 0.0:
+		return
+	_take(v, f)
+	happened.emit(other.player, "beaten", f.id)
+	clash.emit(t.player, other.player, "beaten", f.at)
+	_begin(other, f)
+	v.foe = {}
+	_begin(t, v)
+
+
+## Moves the whole load of one villager to another.
+func _take(v: Dictionary, f: Dictionary) -> void:
+	for good: String in f.load:
+		v.load[good] = v.load.get(good, 0.0) + f.load[good]
+	f.load = {}
+
+
+## Fighters for a nation that runs itself: some guard its supply lines, the others go raiding.
+func _think_of_war(t: Dictionary) -> void:
+	var yard := {}
+	for b: Dictionary in t.buildings:
+		if b.done >= 1.0 and kinds[b.kind].get("train", false):
+			yard = b
+	if yard.is_empty():
+		return
+	var some := fighters(t.player)
+	var want := mini(int(t.folk.size() / float(rules.fight.share)), int(rules.fight.most))
+	if some.size() + workers(t.player, yard.id) < want and t.buildings.all(func(b): return b.done >= 1.0):
+		var cost: Dictionary = rules.fight.cost
+		if cost.keys().all(func(good): return t.goods[good] >= float(cost[good]) * 3.0):
+			for v: Dictionary in t.folk:
+				if v.arm == "" and v.job.get("do", "") == "gather" and v.load.is_empty():
+					assign(t.player, v.id, {"id": yard.id})
+					break
+	var lines := supply_lines(t.player)
+	var on_guard := some.filter(func(v): return v.job.get("do", "") == "patrol").size()
+	for v in some:
+		if v.health <= 0.0 or not v.foe.is_empty() or v.job.get("do", "") in ["patrol", "raid"]:
+			continue
+		if clock >= float(rules.fight.raid_after) and on_guard * 2 >= some.size() and _go_raiding(t, v):
+			continue
+		if not lines.is_empty():
+			lines.sort_custom(func(a, b): return fighters(t.player, a.id).size() < fighters(t.player, b.id).size())
+			assign(t.player, v.id, {"id": lines[0].id})
+			on_guard += 1
+
+
+## Picks the nearest nation there is a way to.
+func _go_raiding(t: Dictionary, v: Dictionary) -> bool:
+	var home: Vector2 = hearth(t.player).at
+	var others := towns.filter(func(o): return o.player != t.player and o.home == t.home)
+	others.sort_custom(func(a, b): return home.distance_squared_to(a.buildings[0].at) < home.distance_squared_to(b.buildings[0].at))
+	for o in others:
+		if assign(t.player, v.id, {"raid": o.player}) == "":
+			return true
+	return false
+
+
+# --- Nations that run themselves -----------------------------------------------------------
+
+## One round of decisions: something to build, then work for everybody.
+func _think(t: Dictionary) -> void:
+	for b: Dictionary in t.buildings:
+		if b.done < 1.0:
+			if workers(t.player, b.id) == 0:
+				_call_builder(t, b)
+		elif kinds[b.kind].get("line", false) and workers(t.player, b.id) < mini(ceili(_total(b.store) / 120.0), 3) and _total(b.store) >= float(rules.carry):
+			for v: Dictionary in t.folk:
+				if v.job.get("do", "") == "gather":
+					assign(t.player, v.id, {"id": b.id})
+					break
+	if t.buildings.all(func(b): return b.done >= 1.0):
+		var plan: Array = rules.plan
+		var next: String = plan[t.buildings.size() - 1] if t.buildings.size() <= plan.size() else ("hut" if t.folk.size() >= beds(t.player) and t.folk.size() < int(rules.most_folk) else "")
+		if next != "" and lacks(t.player, next) == "":
+			var spot := _choose_spot(t, next)
+			if spot != Vector2.INF:
+				build(t.player, next, spot)
+	_think_of_war(t)
+	var home: Vector2 = hearth(t.player).at
+	for v in idle(t.player):
+		if v.arm != "":
+			assign(t.player, v.id, {"id": hearth(t.player).id})
+			continue
+		var farm := {}
+		for b: Dictionary in t.buildings:
+			if b.done >= 1.0 and kinds[b.kind].has("farm") and workers(t.player, b.id) < int(kinds[b.kind].get("workers", 1)):
+				farm = b
+		var good := _most_wanted(t)
+		if good == "food" and farm and assign(t.player, v.id, {"id": farm.id}) == "":
+			continue
+		var cell := _find_node(t, good, home, REACH)
+		if cell.x < 0:
+			# Nothing of that here. Anything else is better than standing around.
+			for other in GOODS:
+				if cell.x < 0 and other != good:
+					cell = _find_node(t, other, home, REACH)
+		if cell.x >= 0:
+			assign(t.player, v.id, {"node": cell})
+
+
+func _most_wanted(t: Dictionary) -> String:
+	var best := "food"
+	var least := INF
+	for good in GOODS:
+		var hands := 0
+		for v: Dictionary in t.folk:
+			var does: String = v.job.get("do", "")
+			hands += int((does == "gather" and _nodes.get(v.job.node, {}).get("good", "") == good) or (does == "farm" and good == "food"))
+		var share: float = (hands + t.goods[good] / 80.0) / {"food": 1.2, "wood": 1.2, "stone": 0.7}[good]
+		if share < least:
+			least = share
+			best = good
+	return best
+
+
+## Tries places all over the nation's land and keeps the best for this kind of building.
+func _choose_spot(t: Dictionary, kind: String) -> Vector2:
+	var best := Vector2.INF
+	var most := -INF
+	var m := _world.cell_meters()
+	var home: Vector2 = hearth(t.player).at
+	var salt := WGHash.combine(t.player, 9201, t.next)
+	for i in 48:
+		var from: Dictionary = t.buildings[int(WGHash.unit(salt, 1, i) * t.buildings.size())]
+		if from.done < 1.0:
+			continue
+		var out := float(kinds[from.kind].border)
+		var cell: Vector2 = from.at + Vector2.from_angle(WGHash.unit(salt, 2, i) * TAU) * lerpf(40.0, out, sqrt(WGHash.unit(salt, 3, i))) / m
+		if owner_at(cell) != t.player or _ground_refusal(t, kind, cell) != "":
+			continue
+		var far := cell.distance_to(home) * m
+		var score := -far
+		if kind == "totem":
+			score = far
+		elif kinds[kind].get("line", false):
+			# Close to many places to gather, and away from where goods are dropped already.
+			score = minf(_nearest_drop(t, cell).at.distance_to(cell) * m, 320.0) * 0.5
+			for n: Vector2i in _nodes:
+				if cell.distance_to(Vector2(n)) * m < 170.0:
+					score += 90.0
+		if score > most and _way_long(t.player, home, cell) < cell.distance_to(home) * 1.6 + 60.0 / m:
+			most = score
+			best = cell
+	return best
+
+
+# --- Ways ----------------------------------------------------------------------------------
+
+func _stands(home: String, cell: Vector2) -> bool:
+	var c := Vector2i(cell.floor())
+	if c.x < 1 or c.y < 1 or c.x >= _world.size - 1 or c.y >= _world.size - 1:
+		return false
+	var i := _world.index(c)
+	if home == "sea":
+		return _world.sea_passable[i] == 1
+	return _world.passable[i] == 1 and _world.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]
+
+
+## A place around something for one of many who stand there, so they don't stand in each other.
+func _beside(t: Dictionary, what: Dictionary, id: int) -> Vector2:
+	var r: float = what.get("radius", float(kinds[what.kind].radius) + 2.0 if what.has("kind") else 12.0)
+	for i in 6:
+		var spot: Vector2 = what.at + Vector2.from_angle((id * 0.618 + i * 0.17) * TAU) * r / _world.cell_meters()
+		if _stands(t.home, spot):
+			return spot
+	return what.at
+
+
+func _send(t: Dictionary, v: Dictionary, to: Vector2) -> bool:
+	var way := route(t.player, v.at, to)
+	v.path = way.slice(1)
+	return not way.is_empty()
+
+
+## The way between two places for the people of a nation, in cells, with both ends. Empty if there is none.
+func route(player: int, from: Vector2, to: Vector2) -> PackedVector2Array:
+	var home: String = towns[player].home
+	if _stands(home, to) and _stands(home, from) and _straight(home, from, to):
+		return PackedVector2Array([from, to])
+	var key := [player, Vector2i(from.floor()), Vector2i(to.floor())]
+	if not _routes.has(key):
+		if _routes.size() > 4000:
+			_routes.clear()
+		_routes[key] = _search(player, key[1], key[2])
+	var middle: PackedVector2Array = _routes[key]
+	if middle.is_empty():
+		return middle
+	var out := PackedVector2Array([from])
+	out.append_array(middle.slice(1, -1))
+	out.append(to)
+	return out
+
+
+func _straight(home: String, from: Vector2, to: Vector2) -> bool:
+	var n := ceili(from.distance_to(to) * 2.0)
+	for i in range(1, n):
+		if not _stands(home, from.lerp(to, float(i) / n)):
+			return false
+	return true
+
+
+func _search(player: int, from: Vector2i, to: Vector2i) -> PackedVector2Array:
+	var home: String = towns[player].home
+	var wide := _wide_grid(home)
+	from = _free_cell(wide, from)
+	to = _free_cell(wide, to)
+	if from.x < 0 or to.x < 0:
+		return PackedVector2Array()
+	# Searching for a way that doesn't exist would look at every cell.
+	var piece: PackedInt32Array = _pieces[home]
+	if piece[_world.index(from)] != piece[_world.index(to)]:
+		return PackedVector2Array()
+	var cells: Array[Vector2i] = []
+	var here := _nation_around(player, from, to)
+	if here >= 0:
+		cells = _grid_of(here).get_id_path(from, to)
+	else:
+		cells = _far_cells(player, from, to)
+	if cells.is_empty():
+		cells = wide.get_id_path(from, to)
+	var out := PackedVector2Array()
+	if cells.is_empty():
+		return out
+	# Pull the way straight where nothing is in between.
+	var half := Vector2(0.5, 0.5)
+	out.append(Vector2(cells[0]) + half)
+	for i in range(1, cells.size() - 1):
+		if not _straight(home, out[-1], Vector2(cells[i + 1]) + half):
+			out.append(Vector2(cells[i]) + half)
+	out.append(Vector2(cells[-1]) + half)
+	return out
+
+
+## The land around the hearth of a nation, as a grid to find ways on.
+func _grid_of(player: int) -> AStarGrid2D:
+	if _grids.has(player):
+		return _grids[player]
+	var reach := ceili(REACH / _world.cell_meters())
+	var middle := Vector2i(hearth(player).at.floor())
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(middle - Vector2i.ONE * reach, Vector2i.ONE * (reach * 2 + 1)).intersection(Rect2i(0, 0, _world.size, _world.size))
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	g.update()
+	var piece: PackedInt32Array = _pieces[towns[player].home]
+	for y in range(g.region.position.y, g.region.end.y):
+		for x in range(g.region.position.x, g.region.end.x):
+			if piece[y * _world.size + x] == 0:
+				g.set_point_solid(Vector2i(x, y))
+	_grids[player] = g
+	return g
+
+
+## The nation around whose hearth both cells lie, this one first. -1 if there is none.
+func _nation_around(player: int, a: Vector2i, b: Vector2i) -> int:
+	for i in towns.size():
+		var p := (player + i) % towns.size()
+		if towns[p].home == towns[player].home and _grid_of(p).is_in_boundsv(a) and _grid_of(p).is_in_boundsv(b):
+			return p
+	return -1
+
+
+## The way from the land of one nation to another's. The long part in the middle is the same for everybody, so
+## it is looked for once.
+func _far_cells(player: int, from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+	var a := _nation_around(player, from, from)
+	var b := _nation_around(player, to, to)
+	if a < 0 or b < 0:
+		return []
+	var road: Array[Vector2i] = _road(mini(a, b), maxi(a, b)).duplicate()
+	if a > b:
+		road.reverse()
+	var leaves := -1
+	var enters := -1
+	for i in road.size():
+		if _grid_of(a).is_in_boundsv(road[i]):
+			leaves = i
+	for i in range(road.size() - 1, -1, -1):
+		if _grid_of(b).is_in_boundsv(road[i]):
+			enters = i
+	if leaves < 0 or enters <= leaves:
+		return []
+	var first := _grid_of(a).get_id_path(from, road[leaves])
+	var last := _grid_of(b).get_id_path(road[enters], to)
+	if first.is_empty() or last.is_empty():
+		return []
+	return first + road.slice(leaves + 1, enters) + last
+
+
+## The way between two hearths, over ground that is open for some cells around.
+func _road(a: int, b: int) -> Array[Vector2i]:
+	var key := [a, b]
+	if _roads.has(key):
+		return _roads[key]
+	var home: String = towns[a].home
+	var f := maxi(_world.size / 256, 1)
+	if not _grids.has("rough " + home):
+		_grids["rough " + home] = _rough_grid(home, f)
+	var g: AStarGrid2D = _grids["rough " + home]
+	var ends: Array[Vector2i] = []
+	for p in [a, b]:
+		var at := Vector2i(hearth(p).at.floor())
+		var piece: int = _pieces[home][_world.index(_free_cell(_grids[home], at))]
+		var best := Vector2i(-1, -1)
+		for i in 400:
+			var c := at / f + Vector2i(Vector2.from_angle(i * 2.4) * sqrt(i) * 0.7)
+			if g.is_in_boundsv(c) and not g.is_point_solid(c) and _pieces[home][_world.index(c * f)] == piece:
+				best = c
+				break
+		ends.append(best)
+	var out: Array[Vector2i] = []
+	if ends[0].x >= 0 and ends[1].x >= 0:
+		for c in g.get_id_path(ends[0], ends[1]):
+			out.append(c * f + Vector2i.ONE * (f / 2))
+	if out.is_empty():
+		out = _grids[home].get_id_path(_free_cell(_grids[home], Vector2i(hearth(a).at.floor())), _free_cell(_grids[home], Vector2i(hearth(b).at.floor())))
+	_roads[key] = out
+	return out
+
+
+## The map in blocks of some cells. A block is open when all of it is.
+func _rough_grid(home: String, f: int) -> AStarGrid2D:
+	var n := _world.size / f
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(0, 0, n, n)
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	g.update()
+	var piece: PackedInt32Array = _pieces[home]
+	for y in n:
+		for x in n:
+			var row := y * f * _world.size + x * f
+			for k in f:
+				if piece.slice(row, row + f).has(0):
+					g.set_point_solid(Vector2i(x, y))
+					break
+				row += _world.size
+	return g
+
+## The whole map, for ways that lead far from home. Made when the first one is needed.
+func _wide_grid(home: String) -> AStarGrid2D:
+	if _grids.has(home):
+		return _grids[home]
+	var n := _world.size
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(0, 0, n, n)
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	g.update()
+	var sea := home == "sea"
+	var walk := _world.sea_passable if sea else _world.passable
+	var water := _world.water
+	var ford := WGWorld.Water.FORD
+	var none := WGWorld.Water.NONE
+	var piece := PackedInt32Array()
+	piece.resize(n * n)
+	# Numbers that turned out to be the same piece point to a lower one.
+	var same := PackedInt32Array([0])
+	# Closed cells next to each other in a row are filled in one go.
+	for y in n:
+		var row := y * n
+		var from := -1
+		for x in n:
+			var free := walk[row + x] == 1 and (sea or water[row + x] == none or water[row + x] == ford)
+			if not free and from < 0:
+				from = x
+			elif free and from >= 0:
+				g.fill_solid_region(Rect2i(from, y, x - from, 1))
+				from = -1
+			if free:
+				var left := piece[row + x - 1] if x > 0 else 0
+				var up := piece[row + x - n] if y > 0 else 0
+				if left == 0 and up == 0:
+					piece[row + x] = same.size()
+					same.append(same.size())
+				elif left == 0 or up == 0 or left == up:
+					piece[row + x] = maxi(left, up)
+				else:
+					piece[row + x] = left
+					while same[left] != left:
+						left = same[left]
+					while same[up] != up:
+						up = same[up]
+					same[maxi(left, up)] = mini(left, up)
+		if from >= 0:
+			g.fill_solid_region(Rect2i(from, y, n - from, 1))
+	for i in same.size():
+		same[i] = same[same[i]]
+	for i in piece.size():
+		piece[i] = same[piece[i]]
+	_pieces[home] = piece
+	_grids[home] = g
+	return g
+
+
+## The cell itself, or a free one next to it.
+func _free_cell(grid: AStarGrid2D, cell: Vector2i) -> Vector2i:
+	for r in 3:
+		for y in range(-r, r + 1):
+			for x in range(-r, r + 1):
+				var c := cell + Vector2i(x, y)
+				if maxi(absi(x), absi(y)) == r and grid.is_in_boundsv(c) and not grid.is_point_solid(c):
+					return c
+	return Vector2i(-1, -1)
+
+
+# --- Saving --------------------------------------------------------------------------------
+
+func untouched() -> bool:
+	return clock == 0.0 and _left == 0.0 and towns.all(func(t): return t.buildings.size() == 1 and idle(t.player).size() == t.folk.size())
+
+
+func to_dict() -> Dictionary:
+	return {"towns": towns.duplicate(true), "taken": _taken.duplicate(), "clock": clock, "size": _world.size if _world else 0}
+
+
+## Puts towns back. With another number of nations, or more or less detail, they start over.
+static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGTowns:
+	var out := WGTowns.new(world, tables)
+	if d.get("towns", []).size() != out.towns.size() or d.get("size", 0) != world.size or out.towns.is_empty():
+		return out
+	for t: Dictionary in d.towns:
+		if not t.buildings.all(func(b): return out.kinds.has(b.kind)):
+			return out
+	out.towns.assign(d.towns.duplicate(true))
+	out._taken = d.taken.duplicate()
+	out.clock = d.clock
+	for t in out.towns:
+		for v: Dictionary in t.folk:
+			v.merge(FIGHTER.duplicate(true))
+			if v.phase == "held":
+				out._begin(t, v)
+	return out

@@ -1,0 +1,176 @@
+shader_type spatial;
+// The ground does its own lighting: a few brushed steps, pencil hatching in the shade and ink on
+// cliff edges. That looks the same in every renderer and costs very little.
+render_mode unshaded, world_vertex_coords, fog_disabled;
+
+#include "sketch.gdshaderinc"
+#include "aim.gdshaderinc"
+
+uniform sampler2D shape_map : filter_linear, repeat_disable;
+uniform sampler2D light_map : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D color_map : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+// Shading and colours after a cutscene.
+uniform sampler2D next_light : filter_linear_mipmap, repeat_disable;
+uniform sampler2D next_color : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D overlay : source_color, filter_linear, repeat_disable;
+uniform sampler2D brush : filter_linear_mipmap, repeat_enable;
+uniform bool use_overlay = false;
+uniform bool show_water = true;
+uniform bool underground = false;
+// The Sons of Bogarath look: hard pencil steps, warm light and stronger ink.
+uniform bool sketch = false;
+// True while the camera is under water, and the colour everything fades into there.
+uniform bool submerged = false;
+uniform vec3 murk = vec3(0.05, 0.2, 0.28);
+uniform float world_size = 16384.0;
+uniform float cells = 1024.0;
+uniform float height_scale = 2.0;
+// Camera position along the map, with its height above the ground in y.
+uniform vec3 eye;
+uniform vec3 haze : source_color = vec3(0.72, 0.78, 0.76);
+uniform vec3 cave_haze : source_color = vec3(0.055, 0.06, 0.065);
+// Part of the map under a brush, whose slopes are read from the heights until they are baked again.
+uniform vec4 live_area = vec4(2.0);
+// The brush: its middle along the map and its radius, in metres.
+uniform vec3 ring = vec3(0.0);
+uniform vec3 ink : source_color = vec3(0.14, 0.11, 0.09);
+
+const float PATCH = 64.0;
+const float SPLIT = 2.5;
+
+varying vec3 at;
+
+void vertex() {
+	float s = INSTANCE_CUSTOM.x;
+	vec2 corner = MODEL_MATRIX[3].xz;
+	vec2 grid = floor((VERTEX.xz - corner) / s * PATCH + 0.5);
+	float d = length(vec3(VERTEX.x - eye.x, eye.y, VERTEX.z - eye.z));
+	// Slide odd points onto their neighbours until this patch matches the next size up.
+	float fade = smoothstep(SPLIT * s * 1.68, SPLIT * s * 1.98, d) * INSTANCE_CUSTOM.y;
+	grid -= mod(grid, 2.0) * fade;
+	VERTEX.xz = corner + grid / PATCH * s;
+	vec2 shape = ground_shape(shape_map, VERTEX.xz / world_size + 0.5, cells);
+	// Always the ground. Water has its own surface in water.gdshader.
+	VERTEX.y = shape.r * height_scale;
+	NORMAL = vec3(0.0, 1.0, 0.0);
+	at = VERTEX;
+}
+
+void fragment() {
+	vec2 uv = at.xz / world_size + 0.5;
+	float pixel = max(length(dFdx(at.xz)), length(dFdy(at.xz)));
+	float far = length(at - CAMERA_POSITION_WORLD);
+
+	vec2 soft = texture(brush, at.xz / 1900.0).rg;
+	vec2 mid = texture(brush, at.xz / 260.0 + 0.37).rg;
+	vec2 near = texture(brush, at.xz / 34.0 + 0.71).rg;
+	float close = 1.0 - smoothstep(0.08, 0.7, pixel);
+	float closer = 1.0 - smoothstep(1.0, 9.0, pixel);
+
+	// Close by, follow the drawn ground exactly, so the shoreline sits where the water meets it.
+	vec2 shape = pixel < 5.0 ? ground_shape(shape_map, uv, cells) : rough_shape(shape_map, uv);
+	vec4 light = texture(light_map, uv);
+	if (scene_time.z > 0.5) {
+		light = mix(light, texture(next_light, uv), scene_ground(uv));
+	}
+	vec2 slope = light.xy * height_scale;
+	if (uv.x > live_area.x && uv.y > live_area.y && uv.x < live_area.z && uv.y < live_area.w) {
+		vec2 cell = vec2(1.0 / cells, 0.0);
+		slope = vec2(texture(shape_map, uv + cell).r - texture(shape_map, uv - cell).r,
+				texture(shape_map, uv + cell.yx).r - texture(shape_map, uv - cell.yx).r) * height_scale * cells / (2.0 * world_size);
+	}
+	// Brush strokes also bend the surface a little, so near ground is not smooth plastic.
+	slope += ((mid - 0.5) * 0.35 * closer + (near - 0.5) * 0.45 * close);
+	float steep = length(slope);
+	vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+
+	// Biomes melt into each other along a brushed edge.
+	vec2 wander = (vec2(mid.r, texture(brush, at.zx / 260.0 + 0.11).r) - 0.5) * 2.6 / cells;
+	vec4 ground = texture(color_map, uv + wander);
+	if (scene_time.z > 0.5) {
+		ground = mix(ground, texture(next_color, uv + wander), scene_front(uv + wander * 3.0, scene_time.y));
+	}
+	vec3 paint = colour_in(ground.rgb, OUTPUT_IS_SRGB);
+	paint *= 1.0 + (soft.r - 0.5) * 0.35 + (mid.g - 0.5) * 0.34 * closer + (near.r - 0.5) * 0.5 * close;
+	paint = mix(paint, paint.gbr, (soft.g - 0.5) * 0.12);
+
+	vec3 stone = mix(vec3(0.19, 0.16, 0.13), vec3(0.40, 0.355, 0.30), mid.r * 0.6 + near.g * 0.4 * close + 0.2 * (1.0 - close));
+	// Layers in the rock follow the height, like strata.
+	stone *= 0.86 + 0.28 * smoothstep(0.35, 0.65, texture(brush, vec2(at.y / 90.0 + mid.r * 0.25, 0.3)).r);
+	stone = mix(stone, paint, 0.22);
+	float rock = smoothstep(0.62, 1.0, steep + (mid.r - 0.5) * 0.5);
+	paint = mix(paint, stone, rock);
+	if (underground) {
+		// Solid rock is cut open, so its top is plain and dark.
+		paint = mix(vec3(0.022, 0.024, 0.023) * (0.6 + mid.r * 0.9), paint, max(smoothstep(0.35, 0.65, ground.a), rock * 0.8));
+	}
+
+	// Depth of the water over this spot, in metres.
+	float depth = show_water && !use_overlay ? shape.g : 0.0;
+	float wet = show_water && !use_overlay ? smoothstep(0.0, 0.35, shape.g + (near.r - 0.5) * 0.3 * close) : 0.0;
+	vec3 sun = normalize(vec3(-1.0, 1.25, -1.0));
+	float lit = clamp(dot(normal, sun), 0.0, 1.0);
+	float shadow = light.b * (1.0 - wet * 0.5);
+	float hollow = light.a;
+	lit = lit * (1.0 - shadow * 0.62) * (1.0 - hollow * 0.3);
+
+	// Five steps with a narrow blend, hatched where one step meets the next.
+	float pencil = hatch(at.xz, pixel, mid.r * 2.0 + near.r * close);
+	float tone = lit * 5.0 + (pencil - 0.5) * 0.75 + (mid.g - 0.5) * 0.5 * closer;
+	float base = floor(tone);
+	tone = (base + smoothstep(0.3, 0.7, tone - base)) / 5.0;
+	vec3 shade = mix(vec3(0.22, 0.19, 0.25), vec3(1.08, 1.03, 0.93), clamp(tone * 1.3, 0.0, 1.0));
+
+	if (sketch) {
+		// Muted a little, and warmer, like paint over a pencil drawing.
+		paint = mix(vec3(dot(paint, vec3(0.3, 0.55, 0.15))), paint, 0.88) * vec3(1.10, 1.0, 0.84);
+		shade = sketch_shade(lit * 1.12 + (mid.g - 0.5) * 0.12 * closer + (near.g - 0.5) * 0.16 * close, FRAGCOORD.xy, mid.r * 0.6);
+	}
+
+	if (use_overlay) {
+		paint = colour_in(texture(overlay, uv).rgb, OUTPUT_IS_SRGB);
+		shade = mix(vec3(1.0), shade, 0.35);
+	}
+
+	vec3 result = paint * shade;
+	if (!use_overlay) {
+		// Ink along the edge where a slope turns into a cliff.
+		float edge = smoothstep(0.55, 0.8, steep) * (1.0 - smoothstep(0.95, 1.35, steep));
+		edge *= sketch ? 1.35 : 1.0;
+		result = mix(result, colour_in(ink, OUTPUT_IS_SRGB) * 0.45, edge * 0.5);
+	}
+
+	vec3 way = normalize(at - CAMERA_POSITION_WORLD);
+	if (wet > 0.0) {
+		vec3 bed = result * sunk_light(depth);
+		// Light that ripples over a shallow bed.
+		float web = abs(mid.r - 0.5) + abs(near.g - 0.5) * 0.5;
+		bed *= 1.0 + (1.0 - smoothstep(0.02, 0.07, web)) * close * 0.55 * exp(-depth / 18.0);
+		if (!submerged) {
+			// From far away even a brook has to read as water.
+			float least = mix(0.14, 0.42, smoothstep(1.5, 14.0, pixel));
+			bed = through_water(bed, depth / max(-way.y, 0.3), least, clearness(far), sketch);
+			// The map sinks into open water at its border.
+			vec2 rim = abs(uv - 0.5) * 2.0;
+			bed = mix(bed, WATER_DEEP * water_tint(sketch), underground ? 0.0 : smoothstep(0.94, 0.995, max(rim.x, rim.y)));
+		}
+		result = mix(result, bed, wet);
+	}
+
+	if (submerged) {
+		result = mix(murk, result, exp(-far / DIVE_CLEAR));
+	} else {
+		vec3 air = colour_in(underground ? cave_haze : haze, OUTPUT_IS_SRGB);
+		float reach = max(world_size * 0.55, eye.y * 3.2);
+		result = mix(result, air, (1.0 - exp(-pow(far / reach, 2.0))) * (sketch ? 0.42 : 0.5));
+	}
+	if (ring.z > 0.0) {
+		float band = abs(length(at.xz - ring.xy) - ring.z);
+		float width = max(pixel, ring.z * 0.008);
+		result = mix(result, vec3(0.02), 0.6 * (1.0 - smoothstep(width * 1.2, width * 1.9, band)));
+		result = mix(result, vec3(0.95, 0.85, 0.55), 1.0 - smoothstep(width * 0.5, width * 0.9, band));
+	}
+	vec4 mark = aim_mark(at.xz, uv, pixel, FRAGCOORD.xy, TIME, OUTPUT_IS_SRGB);
+	result = mix(result, mark.rgb, mark.a);
+	ALBEDO = finish(result, FRAGCOORD.xy, sketch, OUTPUT_IS_SRGB);
+}

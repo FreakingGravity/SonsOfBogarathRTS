@@ -1,0 +1,1022 @@
+@tool
+extends Control
+## The World tab in the editor. Also runs on its own as the project's main scene.
+
+const PLAYER_COLORS: Array[Color] = [Color("#e0483b"), Color("#3f7fe0"), Color("#f0c02f"),
+	Color("#9a55d8"), Color("#f08a2f"), Color("#32c7c0"), Color("#e873b5"), Color("#ffffff"),
+	Color("#8a5a2b"), Color("#9be04a"), Color("#2f3f8f"), Color("#7a7a7a")]
+const PANEL := Color("#2b2e2b")
+const SEA_RING := Color("#5fe0ff")
+const INK := Color("#151715")
+const TEXT := Color("#d8dcd0")
+const MUTED := Color("#8f978a")
+const HELP_FLY := "Drag: move    Right-drag: turn    Wheel: zoom    WASD, Q, E: fly"
+const HELP_EDIT := "Drag: brush    Right-drag: turn    Middle-drag: move    Wheel: zoom    [ ]: brush size    Ctrl+Z, Ctrl+Y"
+const HELP_DRIVE := "WASD: drive    Shift: boost    Space: brake, and steer to drift    Gas and brake together: burnout    Drag: look around    Esc: leave the car"
+
+var world: WGWorld
+
+var _config := WGConfig.new()
+var _generator: WGGenerator
+var _thread: Thread
+var _images := {}
+var _fields := {}
+var _fields_size: OptionButton
+var _map: Control
+var _space: WGView3D
+var _in_3d: CheckButton
+var _tools_3d: HFlowContainer
+var _legend: Label
+var _help: Label
+var _pixels_row: HBoxContainer
+var _drive: Button
+var _edit: Button
+var _edit_tools: WGEditTools
+var _editor: WGEditor
+## Hand edits by seed, put back when that seed is generated again. Lasts until Godot closes.
+var _kept := {}
+var _warnings: PackedStringArray = []
+var _pictures := {}
+var _deck: WGDeck
+var _deck_tools: WGDeckTools
+var _hud: WGDeckHud
+var _show_deck: Button
+var _bogarite: WGBogarite
+var _bogarite_tools: WGBogariteTools
+var _creatures: WGCreatures
+var _creature_tools: WGCreatureTools
+var _creature_hud: WGCreatureHud
+var _show_creatures: Button
+var _giants: WGGiants
+var _dragon: WGDragon
+var _visitor_tools: WGVisitorTools
+var _dragon_hud: WGDragonHud
+var _towns: WGTowns
+var _town_tools: WGTownTools
+var _town_hud: WGTownHud
+var _show_town: Button
+## 3D data by layer, made the first time a layer is shown.
+var _reliefs := {}
+var _relief_thread: Thread
+var _view: OptionButton
+var _status: Label
+var _bar: ProgressBar
+var _info: Label
+var _hover: Label
+var _build: Button
+var _save: Button
+var _open: Button
+var _show_resources: CheckBox
+var _dialog: FileDialog
+var _zoom := 1.0
+var _center := Vector2(0.5, 0.5)
+var _dot_colors := {}
+
+
+func _ready() -> void:
+	# The editor instantiates this scene to edit it too. Only build the interface when it is used.
+	if Engine.is_editor_hint() and get_tree().edited_scene_root == self:
+		return
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clip_contents = true
+	_build_ui()
+	if not Engine.is_editor_hint():
+		generate()
+
+
+func _exit_tree() -> void:
+	if _generator:
+		_generator.cancelled = true
+	for t: Thread in [_thread, _relief_thread]:
+		if t and t.is_started():
+			t.wait_to_finish()
+
+
+func generate() -> void:
+	if _thread and _thread.is_started():
+		return
+	var tables := WGTables.load_default()
+	if not tables.errors.is_empty():
+		_status.text = "Fix the roll tables first:\n" + "\n".join(tables.errors)
+		return
+	for key in _fields:
+		_config.set(key, _fields[key].value)
+	_config.size = _fields_size.get_selected_id()
+	_generator = WGGenerator.new(tables)
+	_generator.progress.connect(_on_progress, CONNECT_DEFERRED)
+	_keep_edits()
+	_set_busy(true)
+	_thread = Thread.new()
+	_thread.start(_work.bind(_config.duplicate(), _generator, _kept.get(_config.world_seed, [null, {}, {}, {}, {}, {}, {}])))
+
+
+func _keep_edits() -> void:
+	if _editor == null:
+		return
+	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched() and _giants.untouched() and _dragon.untouched() and _towns.untouched():
+		_kept.erase(_editor.base.config.world_seed)
+	else:
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict(), _towns.to_dict()]
+
+
+func _work(config: WGConfig, generator: WGGenerator, kept: Array) -> void:
+	var t := Time.get_ticks_msec()
+	var made := generator.generate(config)
+	var editor: WGEditor
+	if made:
+		editor = WGEditor.new(made, kept[0])
+		editor.plays.assign(kept[1].get("plays", []))
+		made.deck = kept[1]
+		made.bogarite = kept[2]
+		made.creatures = kept[3]
+		made.giants = kept[4]
+		made.dragon = kept[5]
+		made.towns = kept[6]
+		editor.apply_all()
+	var images := _draw_images(editor.world) if editor else {}
+	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
+
+
+## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
+func _cards_done() -> void:
+	while _hud.visible or _creature_hud.visible or _dragon_hud.visible:
+		_status.text = "The new world waits for the cards."
+		await get_tree().process_frame
+
+
+func _draw_images(w: WGWorld) -> Dictionary:
+	var images := {}
+	for view in [WGRender.View.SURFACE, WGRender.View.HEIGHT, WGRender.View.ROUTES]:
+		images[Vector2i(view, 0)] = WGRender.image(w, view)
+	for layer in w.underground.size():
+		images[Vector2i(WGRender.View.UNDERGROUND, layer)] = WGRender.image(w, WGRender.View.UNDERGROUND, layer)
+	return images
+
+
+func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
+	await _cards_done()
+	_thread.wait_to_finish()
+	_set_busy(false)
+	if editor == null:
+		_status.text = "Stopped."
+		return
+	var made := editor.world
+	show_world(editor, images)
+	_status.text = "Built in %.1f s" % seconds
+	if not editor.edits.is_empty() or not editor.plays.is_empty():
+		_status.text += ", with your edits and cards put back"
+	if made.attempts > 1:
+		_status.text += " after %d rerolls" % (made.attempts - 1)
+	if made.starts.is_empty():
+		_status.text += "\nNo room for %d nations. Use fewer, or change the amount of land." % made.config.player_count
+	elif made.fairness.total < made.config.fairness_target:
+		_status.text += "\nBelow the fairness target. This is the fairest map found."
+
+
+func show_world(editor: WGEditor, images: Dictionary) -> void:
+	_keep_edits()
+	var w := editor.world
+	world = w
+	_editor = editor
+	_images.clear()
+	_reliefs.clear()
+	_warnings.clear()
+	_pictures = images
+	_edit_tools.open(editor)
+	var tables := WGTables.load_default()
+	_deck = WGDeck.from_dict(editor.base.deck, tables) if editor.base.deck else WGDeck.new(tables, w.final_seed)
+	editor.base.deck = {}
+	_deck_tools.open(_deck, editor)
+	_bogarite = WGBogarite.from_dict(editor.base.bogarite, w, tables)
+	editor.base.bogarite = {}
+	_bogarite_tools.open(_bogarite, w)
+	_creatures = WGCreatures.from_dict(editor.base.creatures, w, tables)
+	editor.base.creatures = {}
+	_space.herds.creatures = _creatures
+	_space.herds.show_world(w)
+	_creature_tools.open(_creatures, w)
+	_giants = WGGiants.from_dict(editor.base.giants, w, tables)
+	editor.base.giants = {}
+	_dragon = WGDragon.from_dict(editor.base.dragon, w, tables, _bogarite)
+	editor.base.dragon = {}
+	_space.following = ""
+	_space.visitors.creatures = _creatures
+	_space.visitors.giants = _giants
+	_space.visitors.dragon = _dragon
+	_space.landmarks.dragon = _dragon
+	_towns = WGTowns.from_dict(editor.base.towns, w, tables)
+	editor.base.towns = {}
+	_space.towns.colors = PLAYER_COLORS
+	_space.towns.world = w
+	_space.towns.towns = _towns
+	_clear_ground()
+	_town_hud.open(_towns)
+	_town_tools.open(_towns)
+	_visitor_tools.open(_giants, _dragon)
+	_space.landmarks.bogarite = _bogarite
+	_space.landmarks.color = Color(str(tables.bogarite.color))
+	_space.landmarks.world = w
+	for key in images:
+		_images[key] = ImageTexture.create_from_image(images[key])
+	_dot_colors.clear()
+	for r in w.resource_types:
+		_dot_colors[r.id] = Color(str(r.color))
+	var chosen := maxi(_view.selected, 0)
+	_view.clear()
+	for title in ["Surface", "Height", "Routes and cliffs"]:
+		_view.add_item(title)
+	for layer in w.underground.size():
+		_view.add_item("Underground %d" % (layer + 1))
+	_view.select(mini(chosen, _view.item_count - 1))
+	_describe_world()
+	_save.disabled = false
+	_refresh_view()
+
+
+## Goes to the player's hearth as soon as there is land to look at.
+func _go_to_town() -> void:
+	while _space.terrain.relief == null:
+		await get_tree().process_frame
+	_town_tools.go_home()
+
+
+## Keeps plants off the lair and the towns.
+func _clear_ground() -> void:
+	var cells := PackedVector2Array(_dragon.lair_cells())
+	cells.append_array(_space.towns.clearings())
+	_space.scenery.keep_clear = cells
+
+
+## A building was set down, by the player or by another nation.
+func _on_town_grew(cell: Vector2) -> void:
+	_clear_ground()
+	var reach := 40.0 / world.cell_meters()
+	_space.scenery.clear_area(Rect2(cell - Vector2.ONE * reach, Vector2.ONE * reach * 2.0))
+	_space.towns.dirty = true
+	_space.wake()
+
+
+func _describe_world() -> void:
+	var w := world
+	var f := w.fairness
+	var at_sea := w.starts.filter(func(s): return s.home == "sea").size()
+	_info.text = "Fairness %d%%\n  Land %d%%   Resources %d%%\n  Rivals %d%%   Entrances %d%%\n  Bogarite %d%%\n%d land and %d underwater nations\n%d entrances, %d shafts\n%d resource nodes" % [
+		f.total * 100, f.land * 100, f.resources * 100, f.rivals * 100, f.entrances * 100, f.get("bogarite", 0.0) * 100,
+		w.starts.size() - at_sea, at_sea, w.entrances.size(), w.shafts.size(), w.resources.size()]
+	if not _warnings.is_empty():
+		_info.text += "\n\nCheck the map:\n" + "\n".join(_warnings)
+
+
+## An edit was worked out. Redraws only what changed.
+func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> void:
+	world = w
+	for key: Vector2i in pictures:
+		var area: Rect2i = areas[key.y if key.x == WGRender.View.UNDERGROUND else -1]
+		_pictures[key].blit_rect(pictures[key], Rect2i(Vector2i.ZERO, area.size), area.position)
+		_images[key].update(_pictures[key])
+	if areas.has(_layer()):
+		_space.scenery.replant(w, areas[_layer()])
+	_bogarite.use(w)
+	_bogarite_tools.world = w
+	_creatures.use(w)
+	_creature_tools.world = w
+	_giants.use(w)
+	_towns.use(w)
+	_space.towns.world = w
+	_space.towns.dirty = true
+	_space.visitors.dirty = true
+	_space.herds.show_world(w)
+	_space.landmarks.world = w
+	_describe_world()
+	_map.queue_redraw()
+	_space.wake()
+
+
+func _on_progress(step: String, fraction: float) -> void:
+	_status.text = step
+	_bar.value = fraction
+
+
+func _set_busy(busy: bool) -> void:
+	_build.disabled = busy
+	_open.disabled = busy
+	_bar.visible = busy
+	if busy:
+		_save.disabled = true
+	else:
+		_save.disabled = world == null
+
+
+# --- Map -----------------------------------------------------------------------------------
+
+func _view_key() -> Vector2i:
+	var i := maxi(_view.selected, 0)
+	return Vector2i(i, 0) if i < 3 else Vector2i(WGRender.View.UNDERGROUND, i - 3)
+
+
+## The layer on show: -1 for the surface, 0 and up for caves.
+func _layer() -> int:
+	var key := _view_key()
+	return key.y if key.x == WGRender.View.UNDERGROUND else -1
+
+
+## Brings the flat map or the 3D view up to date with the chosen view.
+func _refresh_view() -> void:
+	_map.visible = not _in_3d.button_pressed
+	_space.visible = _in_3d.button_pressed
+	_tools_3d.visible = _in_3d.button_pressed
+	_legend.visible = not _in_3d.button_pressed
+	_edit_tools.show_layer(_layer(), _in_3d.button_pressed and _edit.button_pressed and not _space.driving)
+	_deck_tools.visible = _in_3d.button_pressed and _show_deck.button_pressed
+	_bogarite_tools.visible = _deck_tools.visible
+	_creature_tools.visible = _in_3d.button_pressed and _show_creatures.button_pressed
+	_visitor_tools.visible = _creature_tools.visible
+	_town_tools.visible = _in_3d.button_pressed and _show_town.button_pressed
+	_town_hud.show_hand(_town_tools.visible and _layer() < 0 and not _space.driving)
+	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
+	_map.queue_redraw()
+	if world == null or not _in_3d.button_pressed:
+		return
+	var layer := _layer()
+	if _reliefs.has(layer):
+		_space.scenery.world = world
+		_space.show_relief(_reliefs[layer])
+		var key := _view_key()
+		_space.terrain.set_overlay(_images[key] if key.x in [WGRender.View.HEIGHT, WGRender.View.ROUTES] else null)
+		_space.wake()
+	elif _relief_thread == null:
+		_hover.text = "Preparing the 3D view..."
+		_relief_thread = Thread.new()
+		_relief_thread.start(_make_relief.bind(world, layer))
+
+
+func _make_relief(w: WGWorld, layer: int) -> void:
+	_on_relief.call_deferred(w, WGRelief.build(w, layer))
+
+
+func _on_relief(w: WGWorld, relief: WGRelief) -> void:
+	_relief_thread.wait_to_finish()
+	_relief_thread = null
+	_hover.text = ""
+	# The world may have been replaced in the meantime.
+	if w == world:
+		_reliefs[relief.layer] = relief
+	_refresh_view()
+
+
+func _map_rect() -> Rect2:
+	var side := minf(_map.size.x, _map.size.y) * _zoom
+	return Rect2(_map.size * 0.5 - _center * side, Vector2(side, side))
+
+
+func _draw_map() -> void:
+	_map.draw_rect(Rect2(Vector2.ZERO, _map.size), INK)
+	if world == null or not _images.has(_view_key()):
+		return
+	var rect := _map_rect()
+	_map.draw_texture_rect(_images[_view_key()], rect, false)
+	var scale_px := rect.size.x / world.size
+	var bounds := Rect2(Vector2.ZERO, _map.size).grow(20.0)
+	_draw_markers(_map, clampf(_zoom * 1.6, 2.0, 6.0), func(cell: Vector2) -> Vector2:
+		var p := rect.position + cell * scale_px
+		return p if bounds.has_point(p) else Vector2.INF)
+
+
+func _draw_markers_3d(canvas: Control) -> void:
+	if world == null or _space.terrain.relief == null or _space.directed:
+		return
+	# Far away the dots would hide the map, so they shrink with it.
+	if _space.driving:
+		# Only the way to the next places, not a screen full of dots.
+		_draw_speed(canvas)
+		return
+	var near := _space.distance() / world.config.world_meters
+	_draw_markers(canvas, clampf(2.0 / sqrt(maxf(near, 0.05)), 2.0, 6.0), _space.to_screen)
+	var text := "%s terrain triangles" % String.num_int64(_space.triangles()).insert(maxi(str(_space.triangles()).length() - 3, 1), ",")
+	canvas.draw_string(get_theme_default_font(), Vector2(10, canvas.size.y - 10), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(TEXT, 0.6))
+
+
+func _draw_speed(canvas: Control) -> void:
+	var car := _space.car
+	var text := "%d km/h" % absf(car.speed * 1.6)
+	if car.under:
+		text += "    %d m deep" % maxf(-car.altitude() / _space.terrain.height_scale, 0.0)
+	elif car.mode == WGCar.Mode.WINGS and car.airborne:
+		text += "    %d m up" % (car.altitude() / _space.terrain.height_scale)
+	_draw_outlined(canvas, Vector2(16, canvas.size.y - 18), text, 28, TEXT)
+	var at := Vector2(16, canvas.size.y - 54)
+	for i in WGCar.MODE_NAMES.size():
+		var title := "%d %s" % [i + 1, WGCar.MODE_NAMES[i]]
+		_draw_outlined(canvas, at, title, 16, SEA_RING if i == car.mode else TEXT)
+		at.x += get_theme_default_font().get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 18.0
+	_draw_outlined(canvas, Vector2(16, canvas.size.y - 80), _car_tip(car), 14, TEXT)
+
+
+## What Space and C do right now.
+func _car_tip(car: WGCar) -> String:
+	if car.under and car.mode != WGCar.Mode.SUBMARINE:
+		return ""
+	if car.under or (car.mode == WGCar.Mode.WINGS and car.airborne):
+		return "Space: up    C: down"
+	if car.mode == WGCar.Mode.WINGS:
+		return "Gas and Space: take off" if car.speed > WGCar.LIFT_SPEED else "Go faster to take off"
+	if car.mode == WGCar.Mode.SUBMARINE:
+		return "Drive into deep water to dive"
+	return ""
+
+
+func _draw_outlined(canvas: Control, at: Vector2, text: String, size: int, color: Color) -> void:
+	var font := get_theme_default_font()
+	canvas.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8 if size > 20 else 5, INK)
+	canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+## Draws every marker of the current layer. place turns a cell into a screen position, or INF.
+func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
+	var layer := _layer()
+	var font := get_theme_default_font()
+	var middle := Vector2(0.5, 0.5)
+	if _show_resources.button_pressed:
+		for n in world.resources:
+			if n.layer != layer:
+				continue
+			var p: Vector2 = place.call(Vector2(n.pos) + middle)
+			if p != Vector2.INF:
+				canvas.draw_circle(p, dot + 1.0, INK)
+				canvas.draw_circle(p, dot, _dot_colors[n.id])
+	# The 3D view shows the crystals themselves.
+	if canvas == _map or _show_resources.button_pressed:
+		for c in world.crystals:
+			var p: Vector2 = place.call(Vector2(c.pos) + middle) if c.layer == layer else Vector2.INF
+			if p != Vector2.INF:
+				var r: float = {"home": 4.0, "wild": 5.0, "deep": 6.0}[c.kind]
+				if _bogarite.towers.has(c.id):
+					canvas.draw_circle(p, r + 5.5, INK)
+					canvas.draw_circle(p, r + 4.0, PLAYER_COLORS[_bogarite.towers[c.id].player % PLAYER_COLORS.size()])
+				canvas.draw_circle(p, r + 1.5, INK)
+				canvas.draw_circle(p, r, _space.landmarks.color)
+				canvas.draw_circle(p - Vector2(r, r) * 0.3, r * 0.3, Color.WHITE)
+	for s in world.shafts:
+		if s.from == layer or s.to == layer:
+			var p: Vector2 = place.call(Vector2(s.pos) + middle)
+			if p != Vector2.INF:
+				canvas.draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), INK)
+				canvas.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color("#ffd23f"))
+	if layer <= 0:
+		for e in world.entrances:
+			var p: Vector2 = place.call(Vector2(e.pos) + middle)
+			var r: float = {"small": 5.0, "medium": 7.0, "huge": 10.0}[e.size]
+			if p != Vector2.INF:
+				canvas.draw_circle(p, r + 2.0, SEA_RING if e.home == "sea" else Color("#e0662b"))
+				canvas.draw_circle(p, r, INK)
+	for play in _editor.plays:
+		if play.layer == layer:
+			var p: Vector2 = place.call(play.at * world.size)
+			if p != Vector2.INF:
+				WGDeckHud.draw_tag(canvas, p, play)
+	if layer < 0 and _dragon:
+		_draw_visitors(canvas, place)
+	if layer < 0:
+		for s in world.starts:
+			var p: Vector2 = place.call(Vector2(s.pos) + middle)
+			if p == Vector2.INF or (_show_town.button_pressed and canvas != _map and _space.distance() < 2500.0):
+				continue
+			if s.home == "sea":
+				canvas.draw_circle(p, 17.0, SEA_RING)
+			canvas.draw_circle(p, 13.0, INK)
+			canvas.draw_circle(p, 11.0, PLAYER_COLORS[s.player % PLAYER_COLORS.size()])
+			canvas.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
+			canvas.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
+			if _show_deck.button_pressed:
+				for i in int(_bogarite.rules.spheres_per_draw):
+					var pip := p + Vector2((i - (_bogarite.rules.spheres_per_draw - 1) * 0.5) * 11.0, 21.0)
+					canvas.draw_circle(pip, 5.0, INK)
+					canvas.draw_circle(pip, 3.5, _space.landmarks.color.lightened(0.2) if i < _bogarite.nations[s.player].shrine else MUTED.darkened(0.5))
+
+
+## Names over the giants and the dragon, so they can be found from far away.
+func _draw_visitors(canvas: Control, place: Callable) -> void:
+	var flat := canvas == _map
+	if not flat and _space.distance() < 1500.0:
+		return
+	var some: Array[Dictionary] = []
+	for v in _giants.visits:
+		some.append({"name": _giants.kinds[v.giant].name, "color": _giants.kinds[v.giant].get("color", "#8f978a"), "at": _giants.whereabouts(v).at})
+	if _dragon.exists() and not _dragon.nations.is_empty():
+		some.append({"name": _dragon.data.name, "color": _dragon.data.color, "at": _dragon.whereabouts().at})
+	for v in some:
+		var p: Vector2 = place.call(v.at)
+		if p == Vector2.INF:
+			continue
+		if flat:
+			canvas.draw_circle(p, 8.0, INK)
+			canvas.draw_circle(p, 6.0, Color(str(v.color)))
+		_draw_outlined(canvas, p + Vector2(-get_theme_default_font().get_string_size(v.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5, 24), v.name, 13, TEXT)
+
+
+## Shows where a card is at work.
+func _go_to(play: Dictionary) -> void:
+	_look_at(play.layer, play.at * world.size, clampf(play.radius * 3.2, 1500.0, 9000.0))
+
+
+func _look_at(layer: int, cell: Vector2, distance: float, yaw := INF) -> void:
+	await _show_layer(layer)
+	_space.look_at_cell(cell, distance, false, yaw)
+
+
+func _show_layer(layer: int) -> void:
+	var item := 0 if layer < 0 else 3 + layer
+	if _view.selected != item:
+		_view.select(item)
+	# Showing the same relief again would plant every tree anew.
+	if not (_space.visible and _space.terrain.relief and _space.terrain.relief == _reliefs.get(layer)):
+		_refresh_view()
+	while _relief_thread:
+		await get_tree().process_frame
+
+
+func _map_input(event: InputEvent) -> void:
+	if world == null:
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var before: Vector2 = (event.position - _map_rect().position) / _map_rect().size
+		_zoom = clampf(_zoom * (1.2 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.2), 1.0, 16.0)
+		# Keep the point under the cursor still.
+		var after: Vector2 = (event.position - _map_rect().position) / _map_rect().size
+		_center = (_center + before - after).clamp(Vector2.ZERO, Vector2.ONE)
+		_map.accept_event()
+	elif event is InputEventMouseMotion:
+		if event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_MIDDLE):
+			_center = (_center - event.relative / _map_rect().size).clamp(Vector2.ZERO, Vector2.ONE)
+		_describe(Vector2i(((event.position - _map_rect().position) / _map_rect().size * world.size).floor()))
+	_map.queue_redraw()
+
+
+func _describe(cell: Vector2i) -> void:
+	if cell.x < 0 or cell.y < 0 or cell.x >= world.size or cell.y >= world.size:
+		_hover.text = ""
+		return
+	var i := world.index(cell)
+	var key := _view_key()
+	for c in world.crystals:
+		if c.layer == _layer() and Vector2(c.pos - cell).length() * world.cell_meters() < 45.0:
+			_hover.text = "Bogarite crystal, %d of %d power, regrows %s a minute" % [_bogarite.power_of(c.id), c.power, c.regrow]
+			if _bogarite.towers.has(c.id):
+				var tower := _bogarite.tower_rules(c.id)
+				_hover.text += ". %s of nation %d, gathers %s a minute" % [tower.name, _bogarite.towers[c.id].player + 1, tower.gather]
+			return
+	var big := _visitor_at(Vector2(cell))
+	if big != "":
+		_hover.text = big
+		return
+	var herd := _space.herds.herd_at(Vector2(cell), _layer(), 50.0) if _space.herds.visible and not _space.driving else {}
+	if herd:
+		_hover.text = _describe_herd(herd)
+		return
+	if key.x == WGRender.View.UNDERGROUND:
+		var cave := world.underground[key.y]
+		if cave.flooded[i]:
+			_hover.text = "%s, water %d m deep" % [world.biomes[cave.biome[i]].name, cave.water_level[i] - cave.floor[i]]
+			return
+		_hover.text = "%s, floor %d m, ceiling %d m" % [world.biomes[cave.biome[i]].name, cave.floor[i], cave.ceiling[i]] \
+				if cave.open[i] else "Solid rock"
+		return
+	var text := "%s, %d m" % [world.biomes[world.biome[i]].name, world.height[i]]
+	match world.water[i]:
+		WGWorld.Water.LAKE: text = "Lake, bed %d m" % world.height[i]
+		WGWorld.Water.RIVER: text = "River, bed %d m" % world.height[i]
+		WGWorld.Water.FORD: text = "River ford"
+	if not world.ice.is_empty() and world.ice[i]:
+		text = "Ice over " + (text[0].to_lower() + text.substr(1))
+	if world.cliff[i]:
+		text += ", cliff"
+	_hover.text = text
+
+
+## The giant or the dragon at a cell, or its empty lair.
+func _visitor_at(cell: Vector2) -> String:
+	if _layer() >= 0:
+		return ""
+	for v in _space.visitors.shown:
+		if cell.distance_to(v.at) * world.cell_meters() < v.size * 0.8:
+			if v.key == "dragon":
+				return "%s, %s. %s" % [v.name, _dragon.data.nation, _dragon.data.text]
+			return "%s. %s" % [v.name, _giants.kinds[v.key].text]
+	if _dragon.exists() and cell.distance_to(_dragon.lair) * world.cell_meters() < 80.0:
+		return "The lair of %s, who is out" % _dragon.data.name
+	return ""
+
+
+func _describe_herd(herd: Dictionary) -> String:
+	var kind := _creatures.kind_of(herd)
+	var words := WGCreatures.describe(kind)
+	var text := "%s, %d in the herd" % [kind.name, herd.count]
+	if herd.has("base"):
+		text = "%s, set loose for practice, %d in the herd" % [kind.name, herd.count]
+	elif herd.animal == "":
+		text = "%s of nation %d, %d in the herd" % [kind.name, herd.player + 1, herd.count]
+	else:
+		for r in world.resource_types:
+			if r.id == world.resources[herd.near].id:
+				text += ", near %s" % str(r.get("name", r.id)).to_lower()
+	return text + (". " + words if words else "")
+
+
+# --- Files ---------------------------------------------------------------------------------
+
+func _ask_file(mode: FileDialog.FileMode) -> void:
+	_dialog.file_mode = mode
+	if mode == FileDialog.FILE_MODE_SAVE_FILE:
+		_dialog.current_file = "world_%d.bgw" % world.config.world_seed
+	_dialog.popup_centered_ratio(0.6)
+
+
+func _on_file(path: String) -> void:
+	if _dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE:
+		while _edit_tools.busy():
+			_status.text = "Finishing your edits..."
+			await get_tree().process_frame
+		if _deck.draws > 0:
+			world.deck = _deck.to_dict()
+		if not _bogarite.untouched():
+			world.bogarite = _bogarite.to_dict()
+		if not _creatures.untouched():
+			world.creatures = _creatures.to_dict()
+		if not _giants.untouched():
+			world.giants = _giants.to_dict()
+		if not _dragon.untouched():
+			world.dragon = _dragon.to_dict()
+		if not _towns.untouched():
+			world.towns = _towns.to_dict()
+		if not _editor.edits.is_empty() or not _editor.plays.is_empty():
+			world.base = _editor.base
+			world.edits = _editor.edits
+		var err := world.save(path)
+		world.base = null
+		world.edits = null
+		world.deck = {}
+		world.bogarite = {}
+		world.creatures = {}
+		world.giants = {}
+		world.dragon = {}
+		world.towns = {}
+		_status.text = "Saved to %s" % path if err == OK else "Could not save: %s" % error_string(err)
+		return
+	_keep_edits()
+	_status.text = "Opening..."
+	_set_busy(true)
+	_thread = Thread.new()
+	_thread.start(_read_file.bind(path))
+
+
+func _read_file(path: String) -> void:
+	var loaded := WGWorld.load_file(path)
+	var editor: WGEditor
+	if loaded:
+		editor = WGEditor.new(loaded.base if loaded.edits else loaded, loaded.edits)
+		editor.base.deck = loaded.deck
+		editor.base.bogarite = loaded.bogarite
+		editor.base.creatures = loaded.creatures
+		editor.base.giants = loaded.giants
+		editor.base.dragon = loaded.dragon
+		editor.base.towns = loaded.towns
+		WGTables.load_default().add_new_biomes(editor.base)
+		editor.world = editor.base.copy()
+		editor.plays.assign(loaded.deck.get("plays", []))
+		editor.apply_all()
+	_on_opened.call_deferred(editor, _draw_images(editor.world) if editor else {}, path)
+
+
+func _on_opened(editor: WGEditor, images: Dictionary, path: String) -> void:
+	await _cards_done()
+	_thread.wait_to_finish()
+	_set_busy(false)
+	if editor == null:
+		_status.text = "That file is not a saved world."
+		return
+	var loaded := editor.world
+	show_world(editor, images)
+	for key in _fields:
+		_fields[key].value = loaded.config.get(key)
+	_fields_size.select(_fields_size.get_item_index(loaded.size))
+	_status.text = "Opened %s" % path.get_file()
+
+
+# --- Interface -----------------------------------------------------------------------------
+
+func _build_ui() -> void:
+	set_anchors_preset(PRESET_FULL_RECT)
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(PRESET_FULL_RECT)
+	row.add_theme_constant_override("separation", 0)
+	add_child(row)
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = PANEL
+	style.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.custom_minimum_size.x = 320
+	row.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = SIZE_EXPAND_FILL
+	scroll.add_child(box)
+
+	var seed_row := HBoxContainer.new()
+	box.add_child(_label("Seed"))
+	box.add_child(seed_row)
+	var seed_box := SpinBox.new()
+	seed_box.max_value = 2147483647
+	seed_box.value = _config.world_seed
+	seed_box.size_flags_horizontal = SIZE_EXPAND_FILL
+	seed_row.add_child(seed_box)
+	_fields["world_seed"] = seed_box
+	var dice := Button.new()
+	dice.text = "Random"
+	dice.pressed.connect(func(): seed_box.value = randi() & 0x7FFFFFFF; generate())
+	seed_row.add_child(dice)
+
+	box.add_child(_label("Detail"))
+	_fields_size = OptionButton.new()
+	for s in [256, 512, 1024, 2048]:
+		_fields_size.add_item("%d x %d cells" % [s, s], s)
+	_fields_size.select(2)
+	box.add_child(_fields_size)
+	_slider(box, "Land", "land_amount", 0.2, 0.85)
+	_slider(box, "Mountains", "mountain_amount", 0.0, 1.0)
+	_slider(box, "Cliffs", "cliff_amount", 0.0, 1.0)
+	_slider(box, "Rivers", "river_amount", 0.0, 1.0)
+	_slider(box, "Temperature", "temperature_shift", -0.5, 0.5)
+	_slider(box, "Rainfall", "moisture_shift", -0.5, 0.5)
+	_slider(box, "Underground size", "underground_amount", 0.15, 0.75)
+	_slider(box, "Underground layers", "underground_layers", 0, 3, 1)
+	_slider(box, "Flooded caves", "flooded_amount", 0.0, 0.4)
+	_slider(box, "Entrances", "entrance_count", 0, 80, 1)
+	_slider(box, "Nations", "player_count", 2, 12, 1)
+	_slider(box, "Of those, underwater", "sea_player_count", 0, 12, 1)
+	_slider(box, "Fairness target", "fairness_target", 0.0, 1.0)
+
+	_build = Button.new()
+	_build.text = "Generate world"
+	_build.pressed.connect(generate)
+	box.add_child(_build)
+	_bar = ProgressBar.new()
+	_bar.max_value = 1.0
+	_bar.visible = false
+	box.add_child(_bar)
+	_status = _label("Choose settings, then generate.", TEXT)
+	box.add_child(_status)
+	_info = _label("", TEXT)
+	box.add_child(_info)
+	var files := HBoxContainer.new()
+	box.add_child(files)
+	_save = Button.new()
+	_save.text = "Save world"
+	_save.disabled = true
+	_save.pressed.connect(_ask_file.bind(FileDialog.FILE_MODE_SAVE_FILE))
+	files.add_child(_save)
+	_open = Button.new()
+	_open.text = "Open world"
+	_open.pressed.connect(_ask_file.bind(FileDialog.FILE_MODE_OPEN_FILE))
+	files.add_child(_open)
+
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 0)
+	row.add_child(right)
+	# Wraps on narrow windows instead of pushing the map under the editor's side docks.
+	var top := HFlowContainer.new()
+	top.add_theme_constant_override("h_separation", 12)
+	right.add_child(top)
+	_view = OptionButton.new()
+	_view.add_item("Surface")
+	_view.item_selected.connect(func(_i): _refresh_view())
+	top.add_child(_view)
+	_in_3d = CheckButton.new()
+	_in_3d.text = "3D"
+	_in_3d.button_pressed = true
+	_in_3d.toggled.connect(func(_on): _refresh_view())
+	top.add_child(_in_3d)
+	_show_resources = CheckBox.new()
+	_show_resources.text = "Resources"
+	_show_resources.toggled.connect(func(_on): _refresh_view())
+	top.add_child(_show_resources)
+	_legend = _label("Numbers: starts    Orange rings: entrances    Blue rings: underwater    Yellow squares: shafts    Blue with a pale edge: flooded caves", MUTED, false)
+	_legend.size_flags_horizontal = SIZE_EXPAND_FILL
+	_legend.custom_minimum_size.x = 200
+	_legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	top.add_child(_legend)
+	_tools_3d = HFlowContainer.new()
+	_tools_3d.size_flags_horizontal = SIZE_EXPAND_FILL
+	_tools_3d.add_theme_constant_override("h_separation", 12)
+	_tools_3d.custom_minimum_size.x = 300
+	top.add_child(_tools_3d)
+	var water := CheckBox.new()
+	water.text = "Water"
+	water.button_pressed = true
+	water.toggled.connect(func(on: bool): _space.terrain.show_water = on; _space.wake())
+	_tools_3d.add_child(water)
+	var wild := CheckBox.new()
+	wild.text = "Animals"
+	wild.button_pressed = true
+	wild.toggled.connect(func(on: bool): _space.herds.visible = on; _space.herds.dirty = true; _space.herds.moving = false; _space.wake())
+	_tools_3d.add_child(wild)
+	_tools_3d.add_child(_label("Height", MUTED, false))
+	var tall := HSlider.new()
+	tall.min_value = 1.0
+	tall.max_value = 4.0
+	tall.step = 0.1
+	tall.value = 2.0
+	tall.custom_minimum_size.x = 90
+	tall.size_flags_vertical = SIZE_SHRINK_CENTER
+	tall.value_changed.connect(func(v: float): _space.terrain.height_scale = v; _space.wake())
+	_tools_3d.add_child(tall)
+	var whole := Button.new()
+	whole.text = "Whole map"
+	whole.pressed.connect(func(): _space.show_all())
+	_tools_3d.add_child(whole)
+	var look := OptionButton.new()
+	for title in ["Look: Sons of Bogarath", "Look: Plain"]:
+		look.add_item(title)
+	look.item_selected.connect(func(i: int): _space.sketch = i == 0; _pixels_row.visible = i == 0)
+	_tools_3d.add_child(look)
+	_pixels_row = HBoxContainer.new()
+	_tools_3d.add_child(_pixels_row)
+	_pixels_row.add_child(_label("Pixels", MUTED, false))
+	var pixels := HSlider.new()
+	pixels.min_value = 160
+	pixels.max_value = 900
+	pixels.step = 10
+	pixels.value = WGView3D.ART_PIXELS
+	pixels.custom_minimum_size.x = 90
+	pixels.size_flags_vertical = SIZE_SHRINK_CENTER
+	_pixels_row.add_child(pixels)
+	var count := _label(str(WGView3D.ART_PIXELS), TEXT, false)
+	count.custom_minimum_size.x = 32
+	_pixels_row.add_child(count)
+	pixels.value_changed.connect(func(v: float): _space.art_pixels = int(v); count.text = str(int(v)))
+	_edit = Button.new()
+	_edit.text = "Edit"
+	_edit.toggle_mode = true
+	_edit.tooltip_text = "Shape the ground and paint biomes by hand"
+	_edit.toggled.connect(func(on: bool): _space.stop_driving(); _refresh_view(); _hover.text = HELP_EDIT if on else "")
+	_tools_3d.add_child(_edit)
+	_show_deck = Button.new()
+	_show_deck.text = "World deck"
+	_show_deck.toggle_mode = true
+	_show_deck.tooltip_text = "Draw cards that change the world"
+	_show_deck.toggled.connect(func(_on): _refresh_view())
+	_tools_3d.add_child(_show_deck)
+	_show_creatures = Button.new()
+	_show_creatures.text = "Creatures"
+	_show_creatures.toggle_mode = true
+	_show_creatures.tooltip_text = "Choose a body, draw cards and make a creature for each nation"
+	_show_creatures.toggled.connect(func(_on): _refresh_view())
+	_tools_3d.add_child(_show_creatures)
+	_show_town = Button.new()
+	_show_town.text = "Town"
+	_show_town.toggle_mode = true
+	_show_town.tooltip_text = "Play your stone age town: pick up goblins and buildings and set them down"
+	_show_town.toggled.connect(func(on: bool): _edit.set_pressed_no_signal(_edit.button_pressed and not on); _refresh_view(); if on: _go_to_town())
+	_tools_3d.add_child(_show_town)
+	_drive = Button.new()
+	_drive.text = "Drive"
+	_drive.toggle_mode = true
+	_drive.toggled.connect(_on_drive)
+	_tools_3d.add_child(_drive)
+	var paint := OptionButton.new()
+	for title: String in WGCar.COLORS:
+		paint.add_icon_item(_swatch(WGCar.COLORS[title]), title)
+	paint.item_selected.connect(func(i: int): _space.car.paint(WGCar.COLORS.values()[i]); _space.wake(); _space.overlay.grab_focus())
+	_tools_3d.add_child(paint)
+	var help := _label(HELP_FLY, MUTED, false)
+	_help = help
+	help.size_flags_horizontal = SIZE_EXPAND_FILL
+	help.custom_minimum_size.x = 120
+	help.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_tools_3d.add_child(help)
+	_map = Control.new()
+	_map.size_flags_vertical = SIZE_EXPAND_FILL
+	_map.clip_contents = true
+	_map.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_map.draw.connect(_draw_map)
+	_map.gui_input.connect(_map_input)
+	_edit_tools = WGEditTools.new()
+	right.add_child(_edit_tools)
+	_deck_tools = WGDeckTools.new()
+	right.add_child(_deck_tools)
+	_bogarite_tools = WGBogariteTools.new()
+	right.add_child(_bogarite_tools)
+	_creature_tools = WGCreatureTools.new()
+	right.add_child(_creature_tools)
+	_visitor_tools = WGVisitorTools.new()
+	right.add_child(_visitor_tools)
+	_town_tools = WGTownTools.new()
+	right.add_child(_town_tools)
+	right.add_child(_map)
+	_space = WGView3D.new()
+	_space.size_flags_vertical = SIZE_EXPAND_FILL
+	_space.sketch = true
+	# Keeps drawing behind the cards while the game is paused.
+	_space.process_mode = PROCESS_MODE_ALWAYS
+	_space.draw_markers.connect(_draw_markers_3d)
+	_space.driving_changed.connect(_on_driving)
+	_space.hovered.connect(func(cell: Vector2i): if world and _relief_thread == null: _describe(cell))
+	right.add_child(_space)
+	_edit_tools.setup(_space)
+	_edit_tools.reliefs = _reliefs
+	_town_hud = WGTownHud.new()
+	_space.add_child(_town_hud)
+	_town_hud.setup(_space)
+	_town_tools.setup(_space, _town_hud)
+	_town_tools.look_at.connect(_look_at)
+	_town_tools.grew.connect(_on_town_grew)
+	_space.towns.built.connect(_space.wake)
+	_hud = WGDeckHud.new()
+	add_child(_hud)
+	_creature_hud = WGCreatureHud.new()
+	add_child(_creature_hud)
+	_creature_tools.setup(_creature_hud, _space)
+	_creature_tools.look_at.connect(_look_at)
+	_creature_tools.changed.connect(func(): _space.herds.show_world(world); _space.wake())
+	_space.herds.built.connect(_space.wake)
+	_space.visitors.built.connect(func(): _space.visitors.dirty = true; _space.wake())
+	_dragon_hud = WGDragonHud.new()
+	add_child(_dragon_hud)
+	_visitor_tools.setup(_space, _dragon_hud, _creature_tools)
+	_visitor_tools.look_at.connect(_look_at)
+	_visitor_tools.show_layer = _show_layer
+	_visitor_tools.paid.connect(func(): _bogarite_tools.refresh())
+	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _space.directed or get_tree().paused
+	_town_tools.busy = _visitor_tools.busy
+	_town_hud.busy = _visitor_tools.busy
+	_deck_tools.setup(_edit_tools, _hud, _space)
+	_deck_tools.show_layer = _show_layer
+	_deck_tools.go_to.connect(_go_to)
+	_bogarite_tools.setup(_deck_tools, _edit_tools, _hud)
+	_bogarite_tools.look_at.connect(_look_at)
+	_bogarite_tools.changed.connect(func(): _space.landmarks.dirty = true; _space.wake())
+	_edit_tools.world_changed.connect(_on_world_changed)
+	_edit_tools.warned.connect(func(warnings: PackedStringArray): _warnings = warnings; _describe_world())
+	_map.visible = false
+	_hover = _label("", TEXT, false)
+	_hover.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	right.add_child(_hover)
+
+	_dialog = FileDialog.new()
+	_dialog.access = FileDialog.ACCESS_RESOURCES if Engine.is_editor_hint() else FileDialog.ACCESS_USERDATA
+	_dialog.add_filter("*.bgw", "Generated world")
+	_dialog.file_selected.connect(_on_file)
+	add_child(_dialog)
+
+
+func _on_driving(on: bool) -> void:
+	_drive.set_pressed_no_signal(on)
+	if on:
+		_edit.set_pressed_no_signal(false)
+	_refresh_view()
+
+
+func _on_drive(on: bool) -> void:
+	if on and world and _relief_thread == null:
+		_space.start_driving(world)
+	else:
+		_space.stop_driving()
+	_drive.set_pressed_no_signal(_space.driving)
+
+
+func _swatch(color: Color) -> ImageTexture:
+	var picture := Image.create_empty(14, 14, false, Image.FORMAT_RGB8)
+	picture.fill(color)
+	return ImageTexture.create_from_image(picture)
+
+
+func _label(text: String, color := MUTED, wrap := true) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", color)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _slider(box: Control, title: String, key: String, low: float, high: float, step := 0.01) -> void:
+	var head := HBoxContainer.new()
+	var name_label := _label(title, MUTED, false)
+	name_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	var value := _label("", TEXT, false)
+	head.add_child(value)
+	box.add_child(head)
+	var s := HSlider.new()
+	s.min_value = low
+	s.max_value = high
+	s.step = step
+	s.value_changed.connect(func(v: float): value.text = str(int(v)) if step >= 1.0 else "%.2f" % v)
+	s.value = _config.get(key)
+	s.value_changed.emit(s.value)
+	box.add_child(s)
+	_fields[key] = s

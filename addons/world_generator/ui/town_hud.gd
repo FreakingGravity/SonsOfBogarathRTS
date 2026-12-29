@@ -1,0 +1,771 @@
+@tool
+class_name WGTownHud
+extends Control
+## The player's hand over a town. Villagers are picked up and dropped on their work, and buildings are
+## taken from the shelf and set down on the map. Lies over a WGView3D and only draws: the mouse is read from
+## the view's own overlay, so the map can still be dragged and turned.
+
+const PAPER := WGDeckHud.PAPER
+const PAPER_SHADE := WGDeckHud.PAPER_SHADE
+const INK := WGDeckHud.INK
+const RULE := WGDeckHud.RULE
+const WOOD := Color("#8a5c37")
+const TILE := Color("#dcc79c")
+const SKIN := Color("#86a838")
+const SKIN_DARK := Color("#5c7f2a")
+## Art pixels along one side of a model on the shelf.
+const ART := 56
+const SAY_SECONDS := 3.4
+
+var towns: WGTowns
+var player := 0
+var view: WGView3D
+## Returns true while the world stands still, such as under a card.
+var busy := func() -> bool: return false
+
+var _on := false
+var _mouse := Vector2.INF
+var _held_kind := ""
+var _held_id := -1
+var _pressed := false
+var _target := {}
+var _why := ""
+var _over := {}
+var _says: Array[Dictionary] = []
+var _said := 0
+var _shelf: Array[Dictionary] = []
+var _models: SubViewport
+var _order: Array[String] = []
+var _note := ""
+var _note_left := 0.0
+## Places where something happens to the player's people: { at, left, bad }.
+var _alarms: Array[Dictionary] = []
+
+
+func _init() -> void:
+	set_anchors_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	clip_contents = true
+	visible = false
+
+
+func setup(over: WGView3D) -> void:
+	view = over
+	view.overlay.gui_input.connect(_on_input)
+	view.overlay.mouse_exited.connect(func(): if not _pressed: _mouse = Vector2.INF; queue_redraw())
+
+
+func open(with: WGTowns) -> void:
+	_let_go()
+	towns = with
+	_says.clear()
+	_over = {}
+	_alarms.clear()
+	towns.happened.connect(_on_happened)
+	towns.clash.connect(_on_clash)
+	if _models:
+		_models.queue_free()
+		_models = null
+	_draw_models()
+
+
+## Turns the hand on or off.
+func show_hand(on: bool) -> void:
+	on = on and towns != null and towns.exists() and player < towns.towns.size()
+	if on == _on:
+		return
+	_on = on
+	visible = on
+	_let_go()
+	view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if not _on:
+		return
+	for s in _says.duplicate():
+		s.left -= delta
+		if s.left <= 0.0:
+			_says.erase(s)
+	for a in _alarms.duplicate():
+		a.left -= delta
+		if a.left <= 0.0:
+			_alarms.erase(a)
+	_note_left = maxf(_note_left - delta, 0.0)
+	if _held_id >= 0 or _held_kind != "":
+		_carry()
+		# Held against the edge of the view, the hand pulls the land along.
+		var push := Vector2(float(_mouse.x > size.x - 26.0) - float(_mouse.x < 26.0), float(_mouse.y > size.y - 14.0) - float(_mouse.y < 26.0))
+		if push != Vector2.ZERO and not _shelf.any(func(s): return s.box.has_point(_mouse)):
+			view.push(push, delta)
+	queue_redraw()
+
+
+func _on_clash(who: int, them: int, what: String, at: Vector2) -> void:
+	if who != player and not (what == "beaten" and them == player):
+		return
+	match what:
+		"seen":
+			if _note_left <= 0.0:
+				tell("Raiders from nation %d are on your land!" % (them + 1))
+		"robbed": tell("Nation %d took a load from you. Beat them before they get home." % (them + 1))
+		"beaten": tell("Your fighters sent one of nation %d home." % (them + 1) if who == player else "Nation %d beat one of your fighters. It limps home." % (who + 1))
+	# One mark for one place.
+	for a in _alarms.duplicate():
+		if a.at.distance_to(at) * towns._world.cell_meters() < 300.0:
+			_alarms.erase(a)
+	_alarms.append({"at": at, "left": 12.0, "bad": who == player and what != "beaten"})
+
+
+func _on_happened(who: int, what: String, id: int) -> void:
+	if who != player:
+		return
+	match what:
+		"born", "hungry", "empty", "armed", "loot", "robbed", "beaten":
+			say(id, what)
+		"built":
+			view.towns.dirty = true
+			for v: Dictionary in towns.towns[player].folk:
+				if v.job.get("id", -1) == id or v.at.distance_to(towns.building(player, id).at) * towns._world.cell_meters() < 50.0:
+					say(v.id, what)
+					break
+		"rank":
+			tell("You may call it a %s now." % towns.rank(player).to_lower())
+
+
+## Lets a villager say something out loud.
+func say(id: int, kind: String) -> void:
+	var some: Array = towns.lines.get(kind, [])
+	if some.is_empty():
+		return
+	_said += 1
+	for s in _says.duplicate():
+		if s.id == id:
+			_says.erase(s)
+	_says.append({"id": id, "text": str(some[_said % some.size()]), "left": SAY_SECONDS})
+	if _says.size() > 4:
+		_says.pop_front()
+
+
+func tell(text: String) -> void:
+	_note = text
+	_note_left = 5.0
+
+
+# --- The hand ------------------------------------------------------------------------------
+
+func _on_input(event: InputEvent) -> void:
+	if not _on or busy.call() or view.driving or view.editing or view.terrain.relief == null:
+		return
+	if event is InputEventMouseMotion:
+		_mouse = event.position
+		if not _pressed:
+			_over = _find(_mouse)
+			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_mouse = event.position
+		if event.pressed:
+			_grab(_mouse)
+		elif _pressed:
+			_drop()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_let_go()
+
+
+## What the hand is over: { kind (on the shelf) }, { villager }, { id (building) } or { node }.
+func _find(at: Vector2) -> Dictionary:
+	for a in _alarms:
+		if at.distance_to(_alarm_spot(a)) < 20.0:
+			return {"alarm": a.at}
+	for s in _shelf:
+		if s.box.has_point(at):
+			return {"kind": s.kind}
+	var best := {}
+	var reach := 1.0
+	for v in view.towns.seen:
+		var foot := _on_screen(v.at)
+		var top := _on_screen(v.at + Vector3(0, v.tall, 0))
+		if foot == Vector2.INF or top == Vector2.INF:
+			continue
+		var r := maxf(foot.distance_to(top) * 0.62, 13.0)
+		var off := at.distance_to((foot + top) * 0.5) / r
+		if off < reach:
+			reach = off
+			best = {"villager": v.id, "player": v.player}
+	return best if best else _place_at(at)
+
+
+## The building or the place to gather at under a point of the screen, or {}.
+func _place_at(at: Vector2) -> Dictionary:
+	var cell := view.cell_under(at)
+	if cell == Vector2.INF:
+		return {}
+	var m: float = towns._world.cell_meters()
+	var best := {}
+	var reach := 1.0
+	for t in towns.towns:
+		for b: Dictionary in t.buildings:
+			var r := float(towns.kinds[b.kind].radius)
+			var off: float = minf(cell.distance_to(b.at) * m / (r + 5.0), _screen_far(b.at, r * 0.5, at) / 34.0)
+			if off < reach:
+				reach = off
+				best = {"id": b.id, "player": t.player}
+	var here := Vector2i(cell.floor())
+	var wide := ceili(34.0 / m) + 1
+	for y in range(-wide, wide + 1):
+		for x in range(-wide, wide + 1):
+			var c := here + Vector2i(x, y)
+			if towns.node(c).get("left", 0) <= 0:
+				continue
+			var middle := Vector2(c) + Vector2(0.5, 0.5)
+			var off := minf(cell.distance_to(middle) * m / 24.0, _screen_far(middle, 10.0, at) / 26.0)
+			if off < reach:
+				reach = off
+				best = {"node": c}
+	return best
+
+
+func _screen_far(cell: Vector2, high: float, at: Vector2) -> float:
+	var p := _on_screen(view.terrain.to_world(cell, true) + Vector3(0, high, 0))
+	return at.distance_to(p) if p != Vector2.INF else INF
+
+
+func _on_screen(p: Vector3) -> Vector2:
+	if view.terrain.relief == null or view.camera.is_position_behind(p):
+		return Vector2.INF
+	return view.camera.unproject_position(p) * view._holder.stretch_shrink
+
+
+func _grab(at: Vector2) -> void:
+	var on := _find(at)
+	if on.has("alarm"):
+		view.look_at_cell(on.alarm, 430.0)
+	elif on.has("kind"):
+		var short := towns.lacks(player, on.kind)
+		if short != "":
+			tell(short)
+		else:
+			_held_kind = on.kind
+	elif on.has("villager"):
+		if on.player != player:
+			tell("That one works for nation %d." % (on.player + 1))
+		else:
+			_held_id = on.villager
+			towns.lift(player, _held_id)
+			say(_held_id, "lift")
+	if _held_kind != "" or _held_id >= 0:
+		_pressed = true
+		# The map stays where it is until the hand is empty again.
+		view.aiming = true
+		view.overlay.grab_focus()
+		_carry()
+
+
+## Shows what would happen if the hand opened now.
+func _carry() -> void:
+	var cell := view.cell_under(_mouse) if _mouse != Vector2.INF else Vector2.INF
+	var shelf := _shelf.any(func(s): return s.box.has_point(_mouse))
+	_target = {}
+	_why = ""
+	if _held_kind != "":
+		if cell == Vector2.INF or shelf:
+			view.towns.ghost = {}
+		else:
+			_why = towns.refusal(player, _held_kind, cell)
+			_target = {"cell": cell}
+			view.towns.ghost = {"kind": _held_kind, "cell": cell, "fits": _why == ""}
+		view.towns.dirty = true
+	elif cell != Vector2.INF:
+		view.towns.held = {"player": player, "id": _held_id, "cell": cell}
+		_target = _place_at(_mouse)
+		if _target.is_empty():
+			_target = {"cell": cell}
+		if _armed():
+			# A fighter dropped on foreign land goes to rob it.
+			var whose: int = _target.get("player", towns.owner_at(cell))
+			if whose >= 0 and whose != player:
+				_target = {"raid": whose}
+				if towns.towns[whose].home != towns.towns[player].home:
+					_why = "They live where a club is no use."
+		elif _target.get("player", player) != player:
+			_why = "That belongs to nation %d." % (_target.player + 1)
+
+
+func _armed() -> bool:
+	return _held_id >= 0 and towns.villager(player, _held_id).arm != ""
+
+
+func _drop() -> void:
+	if _held_kind != "":
+		if _target:
+			var why := towns.build(player, _held_kind, _target.cell)
+			if why == "":
+				for v: Dictionary in towns.towns[player].folk:
+					if v.job.get("id", -1) == towns.towns[player].buildings[-1].id:
+						say(v.id, "build")
+			else:
+				tell(why)
+	elif _held_id >= 0:
+		var why := _why
+		if why == "" and _target:
+			var order := _target.duplicate()
+			var cell := view.cell_under(_mouse)
+			if cell != Vector2.INF:
+				order.from = cell
+			why = towns.assign(player, _held_id, order)
+		if why != "":
+			tell(why)
+			say(_held_id, "no")
+		elif _target:
+			var does: String = towns.villager(player, _held_id).job.get("do", "")
+			say(_held_id, does if does != "" else "rest")
+	_let_go()
+
+
+func _let_go() -> void:
+	if towns and _held_id >= 0:
+		towns.let_go(player, _held_id)
+	_held_kind = ""
+	_held_id = -1
+	_pressed = false
+	_target = {}
+	_why = ""
+	if view:
+		view.aiming = false
+		view.towns.ghost = {}
+		view.towns.held = {}
+		view.towns.dirty = true
+		view.wake()
+
+
+# --- Models on the shelf -------------------------------------------------------------------
+
+## Draws every building and heap once, side by side, into a small picture.
+func _draw_models() -> void:
+	_order.clear()
+	if not towns.exists():
+		return
+	var some: Array[Array] = []
+	for kind: String in towns.kinds:
+		if not towns.kinds[kind].get("start", false):
+			_order.append(kind)
+			some.append([WGTownMeshes.building(kind), 0.036 if kind != "totem" else 0.024])
+	for good in WGTowns.GOODS:
+		_order.append(good)
+		some.append([WGTownMeshes.heap(good), 0.56])
+	_models = SubViewport.new()
+	_models.own_world_3d = true
+	_models.size = Vector2i(ART * some.size(), ART)
+	_models.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(_models)
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://addons/world_generator/view3d/creature.gdshader")
+	look.set_shader_parameter("on_show", true)
+	for i in some.size():
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_colors = true
+		m.use_custom_data = true
+		m.mesh = some[i][0]
+		m.instance_count = 1
+		m.set_instance_transform(0, Transform3D(Basis(Vector3.UP, 0.35).scaled(Vector3.ONE * some[i][1]), Vector3((i - (some.size() - 1) * 0.5) * 1.3, 0, 0)))
+		m.set_instance_color(0, Color.WHITE)
+		m.set_instance_custom_data(0, Color(0, 0, 0, 0))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = m
+		node.material_override = look
+		_models.add_child(node)
+	# A sheet that hides what reaches into the ground.
+	var floor_look := StandardMaterial3D.new()
+	floor_look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	floor_look.albedo_color = TILE
+	var sheet := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(60, 60)
+	sheet.mesh = plane
+	sheet.position.y = 0.02
+	sheet.material_override = floor_look
+	_models.add_child(sheet)
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 1.3
+	camera.near = 0.05
+	_models.add_child(camera)
+	camera.look_at_from_position(Vector3(0, 0.38, 0) + Vector3(0, 2.1, 3.6), Vector3(0, 0.38, 0))
+	var ink_sheet := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	ink_sheet.mesh = quad
+	ink_sheet.extra_cull_margin = 16384.0
+	var ink := ShaderMaterial.new()
+	ink.shader = preload("res://addons/world_generator/view3d/ink.gdshader")
+	ink.render_priority = 100
+	ink_sheet.material_override = ink
+	ink_sheet.position = Vector3(0, 0, -2)
+	camera.add_child(ink_sheet)
+	var air := WorldEnvironment.new()
+	air.environment = Environment.new()
+	air.environment.background_mode = Environment.BG_COLOR
+	air.environment.background_color = TILE
+	_models.add_child(air)
+
+
+func _draw_model(id: String, box: Rect2, tint := Color.WHITE) -> void:
+	var i := _order.find(id)
+	if i >= 0 and _models:
+		draw_texture_rect_region(_models.get_texture(), box, Rect2(i * ART, 0, ART, ART), tint)
+
+
+# --- Drawing -------------------------------------------------------------------------------
+
+func _draw() -> void:
+	if not _on or towns == null:
+		return
+	_draw_idle()
+	for s in _says:
+		_draw_saying(s)
+	for a in _alarms:
+		_draw_alarm(a)
+	_draw_stock()
+	_draw_shelf()
+	_draw_note()
+	if _mouse != Vector2.INF:
+		_draw_tag()
+		_draw_hand()
+
+
+func _line(at: Vector2, text: String, letters: int, color := INK, wide := -1.0, side := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	draw_string(WGDeckHud.text_font(), at, text, side, wide, letters, color)
+
+
+func _wide(text: String, letters: int) -> float:
+	return WGDeckHud.text_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x
+
+
+func _sheet(box: Rect2, color := PAPER) -> void:
+	draw_rect(box.grow(3), INK)
+	draw_rect(box, color)
+	draw_rect(Rect2(box.position.x, box.end.y - 3, box.size.x, 3), color.darkened(0.12))
+
+
+## The goods at the hearth, on a paper nailed to the corner.
+func _draw_stock() -> void:
+	var t := towns.towns[player]
+	var box := Rect2(14, 14, 270, 112)
+	_sheet(box)
+	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 4.0, INK)
+	draw_circle(box.position + Vector2(box.size.x * 0.5, 7), 2.5, Color("#cf9a3e"))
+	draw_string(WGDeckHud.title_font(), box.position + Vector2(12, 27), "%s, %s" % [towns.rank(player), str(towns.rules.get("age", ""))], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, INK)
+	for i in 3:
+		var good := WGTowns.GOODS[i]
+		var at := box.position + Vector2(10 + i * 74, 36)
+		_draw_model(good, Rect2(at, Vector2(40, 40)))
+		_line(at + Vector2(40, 27), str(int(t.goods[good])), 20, RULE if good == "food" and t.hungry else INK)
+	var idle := towns.idle(player).size()
+	_line(box.position + Vector2(12, 98), "%d goblins, %d beds%s" % [t.folk.size(), towns.beds(player), ", %d armed" % towns.fighters(player).size() if towns.fighters(player) else ""], 18)
+	if idle > 0:
+		_line(box.position + Vector2(0, 98), "%d idle" % idle, 18, RULE, box.size.x - 12.0, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## A plank with a small model of everything that can be built, and its price on a tag.
+func _draw_shelf() -> void:
+	_shelf.clear()
+	var some := _order.filter(func(id): return towns.kinds.has(id))
+	var side := clampf(size.x / (some.size() * 1.25 + 2.0), 64.0, 104.0)
+	var gap := side * 0.16
+	var wide := some.size() * (side + gap) + gap
+	var plank := Rect2(floorf((size.x - wide) * 0.5), size.y - 34.0, wide, 26.0)
+	draw_rect(plank.grow(3), INK)
+	draw_rect(plank, WOOD)
+	draw_rect(Rect2(plank.position, Vector2(plank.size.x, 3)), WOOD.lightened(0.2))
+	for i in 3:
+		draw_rect(Rect2(plank.position + Vector2(8 + i * 30, 8 + i * 6), Vector2(plank.size.x * (0.85 - 0.2 * i), 1)), WOOD.darkened(0.25))
+	for i in some.size():
+		var kind: String = some[i]
+		var over: bool = _over.get("kind", "") == kind and not _pressed
+		var out := _held_kind == kind
+		var box := Rect2(plank.position + Vector2(gap + i * (side + gap), -side - (6.0 if over else 0.0)), Vector2(side, side)).abs()
+		box.position = box.position.floor()
+		var short := towns.lacks(player, kind)
+		_shelf.append({"kind": kind, "box": Rect2(box.position, Vector2(side, side + 34.0))})
+		draw_rect(box.grow(3), INK)
+		draw_rect(box, TILE)
+		if not out:
+			_draw_model(kind, box, Color.WHITE if short == "" else Color(0.62, 0.60, 0.58))
+		_draw_price(Vector2(box.get_center().x, plank.position.y + 6.0), towns.kinds[kind].cost)
+		if over:
+			_draw_card(kind, box, short)
+
+
+func _draw_price(middle: Vector2, cost: Dictionary) -> void:
+	var wide := 0.0
+	for good in WGTowns.GOODS:
+		if cost.get(good, 0) > 0:
+			wide += 22.0 + _wide(str(int(cost[good])), 17) + 5.0
+	var box := Rect2((middle - Vector2(wide * 0.5 + 3, 0)).floor(), Vector2(wide + 6, 22))
+	draw_rect(box.grow(2), INK)
+	draw_rect(box, PAPER)
+	var x := box.position.x + 4
+	for good in WGTowns.GOODS:
+		if cost.get(good, 0) > 0:
+			var enough: bool = towns.towns[player].goods[good] >= float(cost[good])
+			_draw_model(good, Rect2(x, box.position.y, 21, 21), Color(1.0, 0.96, 0.9))
+			_line(Vector2(x + 22, box.position.y + 16), str(int(cost[good])), 17, INK if enough else Color("#b03018"))
+			x += 22.0 + _wide(str(int(cost[good])), 17) + 5.0
+
+
+func _draw_card(kind: String, under: Rect2, short: String) -> void:
+	var k: Dictionary = towns.kinds[kind]
+	var wide := 250.0
+	var texts := [str(k.get("text", "")), str(k.get("rule", "")), short]
+	var high := 34.0
+	for text: String in texts:
+		if text != "":
+			high += WGDeckHud.text_font().get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, wide - 20.0, 17).y + 4.0
+	var box := Rect2(clampf(under.get_center().x - wide * 0.5, 8.0, size.x - wide - 8.0), under.position.y - high - 14.0, wide, high)
+	_sheet(box)
+	draw_string(WGDeckHud.title_font(), box.position + Vector2(10, 23), k.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, INK)
+	var y := box.position.y + 30.0
+	for i in 3:
+		if texts[i] != "":
+			var p := TextParagraph.new()
+			p.width = wide - 20.0
+			p.add_string(texts[i], WGDeckHud.text_font(), 17)
+			p.draw(get_canvas_item(), Vector2(box.position.x + 10.0, y), [INK, RULE, Color("#b03018")][i])
+			y += p.get_size().y + 4.0
+
+
+## A small bubble over everybody who waits for something to do.
+func _draw_idle() -> void:
+	if view.distance() > 1600.0:
+		return
+	for v in view.towns.seen:
+		if v.player != player or v.id == _held_id or not towns.villager(player, v.id).get("job", {"do": ""}).is_empty() or _says.any(func(s): return s.id == v.id):
+			continue
+		var p := _on_screen(v.at + Vector3(0, v.tall * 1.25, 0))
+		if p != Vector2.INF:
+			draw_circle(p, 10.0, INK)
+			draw_circle(p, 8.0, PAPER)
+			_line(p + Vector2(-8, 6), "?", 18, RULE, 16.0, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_saying(s: Dictionary) -> void:
+	for v in view.towns.seen:
+		if v.id != s.id or v.player != player:
+			continue
+		var p := _on_screen(v.at + Vector3(0, v.tall * 1.15, 0))
+		if p == Vector2.INF or not Rect2(Vector2.ZERO, size).has_point(p):
+			return
+		var wide := _wide(s.text, 18) + 20.0
+		var box := Rect2(Vector2(clampf(p.x - wide * 0.4, 6.0, size.x - wide - 6.0), p.y - 46.0).floor(), Vector2(wide, 28))
+		draw_rect(box.grow(3), INK)
+		var foot := Vector2(clampf(p.x, box.position.x + 16.0, box.end.x - 16.0), box.end.y)
+		draw_colored_polygon(PackedVector2Array([foot + Vector2(-10, 0), foot + Vector2(10, 0), p + Vector2(0, 2)]), INK)
+		draw_rect(box, PAPER)
+		draw_colored_polygon(PackedVector2Array([foot + Vector2(-6, -1), foot + Vector2(6, -1), p + Vector2(0, -4)]), PAPER)
+		_line(box.position + Vector2(10, 20), s.text, 18)
+		return
+
+
+## Where the mark of an alarm is: over the place, or at the edge of the view on the way there.
+func _alarm_spot(a: Dictionary) -> Vector2:
+	var room := Rect2(Vector2(30, 160), size - Vector2(60, 330)).abs()
+	var world := view.terrain.to_world(a.at, true) + Vector3(0, 24, 0)
+	var p := _on_screen(world)
+	if p == Vector2.INF:
+		# Behind the eye. Point down and to its side.
+		var off := view.camera.global_transform.basis.inverse() * (world - view.camera.global_position)
+		p = Vector2(room.get_center().x + signf(off.x) * room.size.x, room.end.y)
+	return p.clamp(room.position, room.end)
+
+
+func _draw_alarm(a: Dictionary) -> void:
+	var p := _alarm_spot(a)
+	var beat := 1.0 + 0.12 * sin(a.left * 7.0)
+	draw_circle(p, 18.0 * beat, INK)
+	draw_circle(p, 15.0 * beat, Color("#b03018") if a.bad else Color("#5c7f2a"))
+	draw_string(WGDeckHud.title_font(), p + Vector2(-16, 9), "!", HORIZONTAL_ALIGNMENT_CENTER, 32.0, 26, PAPER)
+
+
+## What to do next, as long as the town needs telling.
+func advice() -> String:
+	var t := towns.towns[player]
+	var does := {}
+	for v: Dictionary in t.folk:
+		does[v.job.get("do", "")] = true
+	if t.auto:
+		return ""
+	if not does.has("gather") and not does.has("farm"):
+		return "Pick up a goblin and drop it on a berry bush, some trees or a pile of stone."
+	if t.hungry:
+		return "Nothing left to eat. Drop a few goblins on berry bushes."
+	if t.buildings.size() == 1 and t.goods.wood >= 40.0:
+		return "Take a Bone Hut from the shelf and set it down inside the border stones."
+	for b: Dictionary in t.buildings:
+		if b.done < 1.0 and towns.workers(player, b.id) == 0:
+			return "Something is only half built. Drop a goblin on it."
+		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
+			return "Drop a goblin on the Storage Camp to haul its goods to the hearth."
+	if towns.clock > float(towns.rules.get("fight", {}).get("raid_after", INF)) * 0.6 and towns.fighters(player).is_empty():
+		var yard: Array = t.buildings.filter(func(b): return towns.kinds[b.kind].get("train", false))
+		return "The others will come for your goods. Set down a Clubbing Ground." if yard.is_empty() else "Drop a goblin on the Clubbing Ground to give it a club."
+	if towns.fighters(player).any(func(v): return v.job.get("do", "") == "guard") and not towns.supply_lines(player).is_empty() and towns.fighters(player).all(func(v): return v.job.get("do", "") == "guard"):
+		return "Drop a fighter on your Storage Camp to guard its supply line, or on foreign land to raid."
+	if t.folk.size() >= towns.beds(player):
+		return "Every bed is taken. More huts bring more goblins."
+	return ""
+
+
+func _draw_note() -> void:
+	var text := _note if _note_left > 0.0 else advice()
+	if text == "":
+		return
+	var wide := _wide(text, 20) + 32.0
+	var left := 270.0 if size.x - 270.0 > wide else 14.0
+	var box := Rect2(Vector2(maxf((size.x - wide) * 0.5, left), 14.0 if left > 20.0 else 134.0).floor(), Vector2(wide, 32))
+	_sheet(box)
+	_line(box.position + Vector2(16, 23), text, 20, RULE if _note_left > 0.0 else INK)
+
+
+## What the hand is over, or what would happen if it opened.
+func _draw_tag() -> void:
+	var text := ""
+	var bad := false
+	if _held_kind != "":
+		text = _why if _why != "" else ("Set it down" if _target else "")
+		bad = _why != ""
+	elif _held_id >= 0:
+		text = _why if _why != "" else _order_text(_target)
+		bad = _why != ""
+	elif _over.has("alarm"):
+		text = "Go and look"
+	elif _over.has("villager"):
+		text = describe(_over.player, _over.villager)
+	elif _over.has("id"):
+		text = describe_building(_over.player, _over.id)
+	elif _over.has("node"):
+		var n := towns.node(_over.node)
+		if n:
+			text = "%s, %d left" % [n.id.capitalize(), n.left]
+	if text == "":
+		return
+	var wide := _wide(text, 17) + 16.0
+	var at := _mouse + Vector2(30, 22)
+	at.x = minf(at.x, size.x - wide - 8.0)
+	at.y = minf(at.y, size.y - 34.0)
+	var box := Rect2(at.floor(), Vector2(wide, 24))
+	_sheet(box)
+	_line(box.position + Vector2(8, 17), text, 17, Color("#b03018") if bad else INK)
+
+
+func _order_text(target: Dictionary) -> String:
+	if target.has("raid"):
+		return "Raid nation %d" % (target.raid + 1)
+	if _armed():
+		if target.has("node"):
+			return "Fighters gather nothing"
+		if target.has("id"):
+			var k: Dictionary = towns.kinds[towns.building(player, target.id).kind]
+			return "Hand back the club" if k.get("train", false) else ("Guard the supply line" if k.get("line", false) else "Guard this")
+		return "Stand guard here" if target else ""
+	if target.has("node"):
+		return "Gather " + towns.node(target.node).get("id", "")
+	if target.has("id"):
+		var b := towns.building(player, target.id)
+		var k: Dictionary = towns.kinds[b.kind]
+		if b.done < 1.0:
+			return "Build it"
+		if k.has("farm"):
+			return "Tend the mushrooms"
+		if k.get("train", false):
+			var short := towns.lacks_club(player)
+			return "Learn to use a club" if short == "" else short
+		return "Haul to the hearth" if k.get("line", false) else "Rest here"
+	return "Stand here" if target else ""
+
+
+## What a villager is doing, in a few words.
+func describe(who: int, id: int) -> String:
+	var v := towns.villager(who, id)
+	if v.is_empty():
+		return ""
+	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth", "train": "Learns to use a club", "guard": "Fighter on guard", "patrol": "Fighter, guards the supply line", "raid": "Fighter on a raid"}.get(v.job.get("do", ""), "Has nothing to do")
+	if v.job.get("do", "") == "gather":
+		text += " " + str(towns.node(v.job.node).get("id", ""))
+	if v.phase in ["limp", "heal"]:
+		text = "Beaten fighter, needs a rest"
+	var parts: PackedStringArray = []
+	for good: String in v.load:
+		parts.append("%d %s" % [v.load[good], good])
+	if not parts.is_empty():
+		text += ", carries " + " and ".join(parts)
+	return text if who == player else "Nation %d. %s" % [who + 1, text]
+
+
+func describe_building(who: int, id: int) -> String:
+	var b := towns.building(who, id)
+	if b.is_empty():
+		return ""
+	var k: Dictionary = towns.kinds[b.kind]
+	var text: String = k.name
+	if b.done < 1.0:
+		text += ", %d%% built" % int(b.done * 100.0)
+	elif k.get("line", false):
+		var parts: PackedStringArray = []
+		for good in WGTowns.GOODS:
+			if b.store.get(good, 0.0) >= 1.0:
+				parts.append("%d %s" % [b.store[good], good])
+		text += ", empty" if parts.is_empty() else ", holds " + ", ".join(parts)
+		var hands := towns.workers(who, id)
+		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". Nobody hauls"
+		var guards := towns.fighters(who, id).size()
+		if guards > 0:
+			text += ", %d on guard" % guards
+	elif k.has("farm"):
+		text += ", %d of %d workers" % [towns.workers(who, id), k.get("workers", 1)]
+	return text if who == player else "Nation %d. %s" % [who + 1, text]
+
+
+## The hand itself: open, pointing at something it could take, or closed around it.
+func _draw_hand() -> void:
+	var grips := _pressed
+	var points: bool = not grips and (_over.has("kind") or _over.has("alarm") or _over.get("player", -1) == player and _over.has("villager"))
+	var at := _mouse
+	var bones: Array[Array] = []
+	# Fingers as lines from the palm: from, to, thickness. The tip of the first finger is the mouse.
+	if grips:
+		for i in 4:
+			bones.append([at + Vector2(-9 + i * 7, 5), at + Vector2(-9 + i * 7, 15), 8.0])
+		bones.append([at + Vector2(-14, 20), at + Vector2(-5, 13), 8.0])
+	elif points:
+		bones.append([at + Vector2(1, 3), at + Vector2(5, 24), 8.0])
+		for i in 3:
+			bones.append([at + Vector2(12 + i * 7, 18 + i * 2), at + Vector2(11 + i * 6, 27), 8.0])
+		bones.append([at + Vector2(-7, 27), at + Vector2(3, 33), 8.0])
+	else:
+		for i in 4:
+			bones.append([at + Vector2(1 + i * 8, 4 + absf(i - 1.2) * 3.0), at + Vector2(5 + i * 6, 25), 8.0])
+		bones.append([at + Vector2(-9, 21), at + Vector2(3, 33), 8.0])
+	var palm := at + (Vector2(2, 20) if grips else Vector2(14, 32))
+	for b in bones:
+		_bone(b[0], b[1], b[2] + 5.0, INK)
+	draw_circle(palm, 15.5, INK)
+	_bone(palm, palm + Vector2(8, 18), 19.0, INK)
+	_bone(palm, palm + Vector2(8, 17), 14.0, SKIN_DARK)
+	draw_circle(palm, 13.0, SKIN)
+	for i in bones.size():
+		_bone(bones[i][0], bones[i][1], bones[i][2], SKIN if i < 4 else SKIN.lerp(SKIN_DARK, 0.25))
+		draw_circle(bones[i][0] + Vector2(-1, -1), 2.0, Color("#d8c9a4"))
+		if i > 0 and i < 4:
+			draw_line((bones[i][0] + bones[i - 1][0]) * 0.5 + Vector2(0, 6), (bones[i][1] + bones[i - 1][1]) * 0.5, SKIN_DARK, 2.0)
+	# The cuff of a hide sleeve.
+	_bone(palm + Vector2(3, 22), palm + Vector2(17, 17), 11.0, INK)
+	_bone(palm + Vector2(3, 22), palm + Vector2(17, 17), 6.0, Color("#b98a5a"))
+
+
+func _bone(a: Vector2, b: Vector2, thick: float, color: Color) -> void:
+	draw_line(a, b, color, thick)
+	draw_circle(a, thick * 0.5, color)
+	draw_circle(b, thick * 0.5, color)
