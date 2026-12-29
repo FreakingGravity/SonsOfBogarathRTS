@@ -11,7 +11,7 @@ extends RefCounted
 ## Places are in cells of the map. Goods only count once they lie at the hearth. What is dropped at a
 ## camp has to be hauled there first, and a load on the way can be taken with intercept().
 
-## Something a player may want to know: "born", "placed", "built", "empty", "hungry" or "rank". id is the villager
+## Something a player may want to know: "born", "placed", "built", "load" (gathered something), "empty", "hungry" or "rank". id is the villager
 ## or building it is about.
 signal happened(player: int, what: String, id: int)
 ## Something between two nations. what is "seen" (raiders on the land of player), "robbed" (they took a load
@@ -170,6 +170,11 @@ func node(cell: Vector2i) -> Dictionary:
 ## Every place to gather at, as cells.
 func nodes() -> Array:
 	return _nodes.keys()
+
+
+## What an age and rare items give to a nation, such as "gather" for how fast it gathers. See WGCampaign.
+func boon(player: int, what: String, otherwise := 1.0) -> float:
+	return towns[player].get("boons", {}).get(what, otherwise)
 
 
 func beds(player: int) -> int:
@@ -505,7 +510,7 @@ func _step(t: Dictionary) -> void:
 		happened.emit(t.player, "hungry", t.folk[0].id)
 	t.hungry = hungry
 	if people(t.player) < mini(beds(t.player), int(rules.most_folk)) and t.goods.food >= float(rules.birth_food):
-		t.grown += STEP
+		t.grown += STEP * boon(t.player, "grow")
 		if t.grown >= float(rules.birth_seconds):
 			t.grown = 0.0
 			t.goods.food -= float(rules.birth_food)
@@ -564,7 +569,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 			if b.done >= 1.0:
 				_free(t, v)
 				return
-			b.done = minf(b.done + STEP * pace / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
+			b.done = minf(b.done + STEP * pace * boon(t.player, "build") / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
 			if b.done >= 1.0:
 				happened.emit(t.player, "built", b.id)
 				_free(t, v)
@@ -608,7 +613,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 
 ## How much faster a nation gathers.
 func _haste(t: Dictionary) -> float:
-	var out := 1.0
+	var out := boon(t.player, "gather")
 	for b: Dictionary in t.buildings:
 		if b.done >= 1.0:
 			out *= float(kinds[b.kind].get("gather", 1.0))
@@ -631,6 +636,7 @@ func _fill(t: Dictionary, v: Dictionary) -> void:
 		if some > 0:
 			_taken[v.job.node] = _taken.get(v.job.node, 0) + some
 			v.load = {n.good: float(some)}
+			happened.emit(t.player, "load", v.id)
 	_begin(t, v)
 
 

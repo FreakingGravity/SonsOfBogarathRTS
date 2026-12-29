@@ -17,7 +17,8 @@ signal happened(player: int, what: String, id: int)
 ## A battle a player takes part in. war is { id, type, seed, at (cell), come (towards the attacker), prize
 ## (what it is about: { building } or { crystal }), sides: [{ player, army }, ...] }. army is -1 for none.
 signal battle_due(war: Dictionary)
-## What came of any battle: { war, winner, loot, lost (gangs by side), best }.
+## What came of any battle: { war, winner, loot, lost (kinds of gangs by side), fallen (their
+## cards), fates (of every gang, see WGBattle.result()), best }.
 signal battle_over(report: Dictionary)
 
 ## How close armies have to be to fight, in metres.
@@ -34,6 +35,12 @@ var plans: Array[Dictionary] = []
 var ideas: Array[Dictionary] = []
 var towns: WGTowns
 var bogarite: WGBogarite
+## What rare items do for the gang that carries them, by id, and what the age does for everybody in a battle. Both
+## are factors for the rules of a unit. See WGCampaign.
+var perks := {}
+var age := {}
+## Whom a nation that runs itself should go for first, as a target of order(), by player.
+var grudges := {}
 ## Battles that nobody has settled yet.
 var wars: Array[Dictionary] = []
 
@@ -122,7 +129,7 @@ func knows(player: int, idea: String) -> bool:
 
 
 func slots(player: int) -> int:
-	return int(rules.slots) + gained(player, "slots")
+	return int(rules.slots) + gained(player, "slots") + int(towns.boon(player, "slots", 0.0))
 
 
 ## How well a nation communicates, as a place in the "talk" list of the battle rules.
@@ -473,14 +480,14 @@ func _train(t: Dictionary) -> void:
 				if yard:
 					# One gang at a time.
 					yard = false
-					c.done = minf(c.done + WGTowns.STEP / float(kinds[c.kind].seconds), 1.0)
+					c.done = minf(c.done + WGTowns.STEP * towns.boon(t.player, "train") / float(kinds[c.kind].seconds), 1.0)
 					if c.done >= 1.0:
 						happened.emit(t.player, "trained", a.id)
 			elif home and c.left < 1.0:
-				c.left = minf(c.left + WGTowns.STEP / float(rules.heal_seconds), 1.0)
+				c.left = minf(c.left + WGTowns.STEP * towns.boon(t.player, "heal") / float(rules.heal_seconds), 1.0)
 	var war: Dictionary = t.war
 	if war.study != "" and not _house(t.player, "study").is_empty():
-		war.ideas[war.study] = minf(war.ideas[war.study] + WGTowns.STEP / float(idea(war.study).seconds), 1.0)
+		war.ideas[war.study] = minf(war.ideas[war.study] + WGTowns.STEP * towns.boon(t.player, "study") / float(idea(war.study).seconds), 1.0)
 		if war.ideas[war.study] >= 1.0:
 			war.study = ""
 			if war.armies.size() < int(rules.armies) + gained(t.player, "armies"):
@@ -499,7 +506,7 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	if a.path.is_empty():
 		return
 	var m := _world.cell_meters()
-	var reach := float(towns.rules.walk) * float(rules.pace) * (1.35 if a.runs else 1.0) * WGTowns.STEP / m
+	var reach := float(towns.rules.walk) * float(rules.pace) * towns.boon(t.player, "march") * (1.35 if a.runs else 1.0) * WGTowns.STEP / m
 	while reach > 0.0 and not a.path.is_empty():
 		var way: Vector2 = a.path[0] - a.at
 		var far := way.length()
@@ -620,8 +627,8 @@ func setup_of(war: Dictionary) -> Dictionary:
 	for s: Dictionary in war.sides:
 		var a := army(s.player, s.army) if s.army >= 0 else {}
 		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player),
-			"gangs": fit(a).map(func(c): return {"kind": c.kind, "card": c.id, "left": c.left}) if a else []})
-	return {"type": war.type, "seed": war.seed, "sides": sides}
+			"gangs": fit(a).map(func(c): return {"kind": c.kind, "card": c.id, "left": c.left, "boon": perks.get(c.get("item", ""), {})}) if a else []})
+	return {"type": war.type, "seed": war.seed, "sides": sides, "age": age}
 
 
 func _land_of(war: Dictionary) -> Dictionary:
@@ -650,7 +657,7 @@ static func _fight_far(out: Array, setup: Dictionary, land: Dictionary, world: W
 ## Settles a war with the result() of its battle: who is lost, who runs home, and who gets what.
 func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 	wars.erase(war)
-	var report := {"war": war, "winner": result.winner, "loot": {}, "lost": [[], []], "best": {}}
+	var report := {"war": war, "winner": result.winner, "loot": {}, "lost": [[], []], "best": {}, "fallen": [[], []], "fates": result.fates}
 	for i in 2:
 		var s: Dictionary = war.sides[i]
 		var t := towns.towns[s.player]
@@ -666,6 +673,7 @@ func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 			if f.out == "dead":
 				a.cards.erase(c)
 				report.lost[i].append(c.kind)
+				report.fallen[i].append(c)
 				happened.emit(s.player, "lost", a.id)
 				continue
 			c.left = clampf(f.left, 0.15, 1.0)
@@ -730,6 +738,13 @@ func _think(t: Dictionary) -> void:
 			if study_refusal(p, i.id) == "" and i.cost.keys().all(func(good): return t.goods[good] >= float(i.cost[good]) * 1.6):
 				study(p, i.id)
 				break
+	for a: Dictionary in t.war.armies:
+		# Nobody sits on a crystal forever.
+		if a.job.do == "hold" and a.path.is_empty() and a.busy < 0:
+			a.sat = a.get("sat", 0.0) + THINK
+			if a.sat > float(rules.get("sit_seconds", 240)):
+				a.sat = 0.0
+				order(p, a.id, {"home": true})
 	var soldiers := 0
 	for a: Dictionary in t.war.armies:
 		soldiers += a.cards.size()
@@ -746,10 +761,10 @@ func _think(t: Dictionary) -> void:
 				return
 			# The first army comes before the second.
 			break
-	if towns.clock < float(rules.attack_after) or t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a)):
+	if towns.clock < float(rules.attack_after) or t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
 		return
 	for a: Dictionary in t.war.armies:
-		if fit(a).size() == a.cards.size() and not a.cards.is_empty() and _next_card(p, a, plan) == "" and strength(a) > 0.8:
+		if is_home(p, a) and fit(a).size() == a.cards.size() and not a.cards.is_empty() and _next_card(p, a, plan) == "" and strength(a) > 0.8:
 			_go_to_war(t, a)
 			return
 
@@ -772,6 +787,9 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	others.sort_custom(func(x, y): return home.distance_squared_to(x.buildings[0].at) < home.distance_squared_to(y.buildings[0].at))
 	var roll := WGHash.unit(t.player, 9301, int(towns.clock))
 	t.war.rest = float(rules.rest_seconds)
+	if grudges.has(t.player) and roll < 0.75 and order(t.player, a.id, grudges[t.player]) == "":
+		happened.emit(t.player, "left", a.id)
+		return
 	for o in others.slice(0, 2):
 		var target := {"player": o.player, "town": true}
 		var camps: Array = o.buildings.filter(func(b): return b.done >= 1.0 and towns.kinds[b.kind].get("line", false))

@@ -37,6 +37,11 @@ var battle_lines := {}
 ## Armies on the map and what the Thinking Rock finds out. See WGArmies.
 var army := {}
 var ideas: Array[Dictionary] = []
+## Rounds, ages, how islands end, and rare items. See WGCampaign and 90_campaign.json.
+var campaign := {}
+var ages: Array[Dictionary] = []
+var endings: Array[Dictionary] = []
+var items: Array[Dictionary] = []
 var errors: PackedStringArray = []
 
 
@@ -70,7 +75,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -80,7 +85,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["battle", battle], ["battle_lines", battle_lines], ["army", army]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["campaign", campaign]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -134,6 +139,7 @@ func validate() -> void:
 	_check_giants()
 	_check_towns(known)
 	_check_battles()
+	_check_campaign()
 	if biomes.size() > 255:
 		errors.append("At most 255 biomes are supported")
 
@@ -447,6 +453,53 @@ func _check_armies() -> void:
 		if i.get("needs", "") != "" and not before.has(i.needs):
 			errors.append("%s: needs an idea that comes before it" % title)
 		before[i.id] = true
+
+
+func _check_campaign() -> void:
+	if campaign.is_empty():
+		return
+	for key in ["islands", "needs", "embers", "embers_to_win", "city_folk", "city_seconds", "city_embers", "hold_seconds", "doom_seconds"]:
+		_check_number(campaign, key, "Campaign", 1.0)
+	if not campaign.get("feats") is Dictionary:
+		errors.append("Campaign: feats must be an object")
+	else:
+		for key in ["hero_kills", "career_kills", "last_one", "odds", "dig", "birth", "glory_most", "luck_most"]:
+			_check_number(campaign.feats, key, "Campaign feats", 0.0)
+	if ages.is_empty():
+		errors.append("Campaign: there must be an age to start in")
+	var known := {}
+	for c in cards:
+		known[c.id] = true
+	for a in ages:
+		if str(a.get("name", "")) == "":
+			errors.append("Age \"%s\" needs a name" % a.id)
+		_check_factors(a.get("town", {}), WGCampaign.TOWN, "Age \"%s\"" % a.id)
+		_check_factors(a.get("battle", {}), WGCampaign.GANG, "Age \"%s\"" % a.id)
+		_check_goods(a.get("goods", {}), "Age \"%s\"" % a.id)
+	for how in WGCampaign.HOW:
+		if not endings.any(func(e): return e.get("how", "") == how):
+			errors.append("Campaign: there must be an ending for \"%s\"" % how)
+	for e in endings:
+		var title := "Ending \"%s\"" % e.id
+		if not str(e.get("how", "")) in WGCampaign.HOW:
+			errors.append("%s: how must be one of %s" % [title, ", ".join(WGCampaign.HOW)])
+		for id in e.get("cards", []) + ([e.get("omen", ""), e.get("scene", "")] if e.get("how", "") == "doom" else []):
+			if not known.has(id):
+				errors.append("%s names an unknown world card \"%s\"" % [title, id])
+		var fresh := WGConfig.new()
+		if not e.get("shift", {}) is Dictionary or not e.get("shift", {}).keys().all(func(k): return k in fresh):
+			errors.append(title + ": shift must hold settings of a world")
+	for i in items:
+		var title := "Item \"%s\"" % i.id
+		if not str(i.get("for", "")) in ["gang", "town"]:
+			errors.append(title + ": for must be gang or town")
+			continue
+		_check_factors(i.get("gives"), WGCampaign.GANG if i.for == "gang" else WGCampaign.TOWN, title)
+
+
+func _check_factors(some: Variant, known: PackedStringArray, title: String) -> void:
+	if not some is Dictionary or not some.keys().all(func(k): return k in known and (some[k] is float or some[k] is int) and some[k] > 0.0):
+		errors.append("%s: numbers must be for %s" % [title, ", ".join(known)])
 
 
 func _check_goods(goods: Variant, title: String) -> void:

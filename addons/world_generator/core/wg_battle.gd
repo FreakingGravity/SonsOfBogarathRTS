@@ -52,6 +52,8 @@ var clock := 0.0
 ## What is fought over: a hearth, a crystal, or the middle of the field.
 var heart := Vector2.ZERO
 
+## What the age gives to everybody here. See WGCampaign.
+var _age := {}
 var _seed := 0
 var _rolls := 0
 var _left := 0.0
@@ -72,6 +74,7 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 	field = on
 	type = war.type
 	_seed = int(war.get("seed", 1))
+	_age = war.get("age", {})
 	heart = field.near(field.middle)
 	for i in 2:
 		var from: Dictionary = war.sides[i]
@@ -79,7 +82,7 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 		sides.append({"player": from.player, "auto": from.get("auto", true), "talk": talk, "hand": [], "deck": _shuffled(i), "next_card": 3.0, "rest": 0.0,
 			"ready": false, "points": 0.0, "stunned": 0.0, "think": 2.0 + i})
 		for card: Dictionary in from.gangs:
-			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)))
+			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)), card.get("boon", {}))
 		_add_group(i, "chief", null)
 	for i in int(type_rules().get("mobs", 0)):
 		_add_group(1, "mob", null)
@@ -91,6 +94,16 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 			sides[i].hand.append(sides[i].deck.pop_back())
 		if sides[i].auto:
 			sides[i].ready = true
+
+
+## The rules of a unit times a boon, such as { health: 1.2 }, from a rare item or an age. Whatever a unit doesn't have
+## stays out.
+static func better(k: Dictionary, boon: Dictionary) -> Dictionary:
+	var out := k.duplicate()
+	for key: String in boon:
+		if k.has(key):
+			out[key] = float(k[key]) * float(boon[key])
+	return out
 
 
 func type_rules() -> Dictionary:
@@ -116,10 +129,13 @@ func _shuffled(side: int) -> Array:
 	return out
 
 
-func _add_group(side: int, kind: String, card: Variant, left := 1.0) -> void:
+func _add_group(side: int, kind: String, card: Variant, left := 1.0, boon := {}) -> void:
 	var k: Dictionary = kinds[kind]
+	for one: Dictionary in [_age, boon]:
+		if not one.is_empty():
+			k = better(k, one)
 	var count := maxi(roundi(int(k.folk) * left), 1)
-	var g := {"id": groups.size(), "side": side, "kind": kind, "card": card, "at": Vector2.ZERO, "path": PackedVector2Array(), "folk": [], "mode": "walk", "foe": -1,
+	var g := {"id": groups.size(), "side": side, "kind": kind, "k": k, "card": card, "at": Vector2.ZERO, "path": PackedVector2Array(), "folk": [], "mode": "walk", "foe": -1,
 		"order": {}, "heard": {}, "beat": false, "nerve": 1.0, "hidden": false, "lurks": type == "ambush" and side == 0, "stones": int(k.get("stones", 0)), "clock": 0.0,
 		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": count, "whole": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0}
 	for i in count:
@@ -133,7 +149,7 @@ func _line_up(side: int) -> void:
 	var way := (field.starts[1 - side] - here).normalized()
 	var mine := groups.filter(func(g): return g.side == side)
 	var place := {"wall": 0, "line": 1, "trample": 1, "rage": 1, "haul": 1, "mob": 2, "sneak": 2, "skirmish": 3, "drum": 3, "chief": 4}
-	mine.sort_custom(func(a, b): return place[kinds[a.kind].act] < place[kinds[b.kind].act])
+	mine.sort_custom(func(a, b): return place[a.k.act] < place[b.k.act])
 	for i in mine.size():
 		var g: Dictionary = mine[i]
 		var row := i / 3
@@ -166,9 +182,9 @@ func _slot(g: Dictionary, i: int) -> Vector2:
 	if n <= 1:
 		return Vector2.ZERO
 	var side: Vector2 = g.facing.orthogonal()
-	if kinds[g.kind].has("animal"):
+	if g.k.has("animal"):
 		return side * (i - (n - 1) * 0.5) * 34.0
-	match kinds[g.kind].act:
+	match g.k.act:
 		"wall":
 			return side * (i - (n - 1) * 0.5) * 11.0
 		"skirmish", "sneak":
@@ -205,7 +221,7 @@ func voices(side: int) -> Array:
 	var talk: Dictionary = sides[side].talk
 	var out := []
 	for g in groups:
-		if g.side == side and g.out == "" and (g.kind == "chief" or (kinds[g.kind].act == "drum" and talk.shared)):
+		if g.side == side and g.out == "" and (g.kind == "chief" or (g.k.act == "drum" and talk.shared)):
 			out.append({"at": g.at, "reach": float(talk.reach) if g.kind == "chief" else 200.0})
 	return out
 
@@ -229,7 +245,7 @@ func strength(g: Dictionary) -> float:
 	var out := 0.0
 	for f: Dictionary in g.folk:
 		out += maxf(f.health, 0.0)
-	return out / (g.size * float(kinds[g.kind].health))
+	return out / (g.size * float(g.k.health))
 
 
 # --- Orders --------------------------------------------------------------------------------
@@ -269,7 +285,7 @@ func order(side: int, id: int, what: String, target: Variant = null) -> String:
 		g.order = {}
 		g.heard = {}
 		return ""
-	if not sides[side].talk.get("id", "") == "hive" and _roll() < float(kinds[g.kind].get("deaf", 0.0)) and what != "hit":
+	if not sides[side].talk.get("id", "") == "hive" and _roll() < float(g.k.get("deaf", 0.0)) and what != "hit":
 		happened.emit(side, "deaf", id)
 		return ""
 	var told := {"do": what, "to": target, "wait": float(talk.wait) if g.kind != "chief" else 0.0, "keep": float(talk.keep)}
@@ -356,15 +372,15 @@ func _touches(c: Dictionary, side: int, at: Vector2, g: Dictionary) -> bool:
 func _work(e: Dictionary, g: Dictionary, share: float) -> void:
 	match e.do:
 		"nerve":
-			g.nerve = clampf(g.nerve + float(e.by) * share / (1.0 if e.by > 0.0 else clampf(float(kinds[g.kind].steady), 0.5, 4.0)), 0.0, 1.0)
+			g.nerve = clampf(g.nerve + float(e.by) * share / (1.0 if e.by > 0.0 else clampf(float(g.k.steady), 0.5, 4.0)), 0.0, 1.0)
 		"heal":
 			for f: Dictionary in g.folk:
-				f.health = minf(f.health + float(e.by) * share, float(kinds[g.kind].health))
+				f.health = minf(f.health + float(e.by) * share, float(g.k.health))
 		"hurt":
 			for i in range(g.folk.size() - 1, -1, -1):
 				_hurt(g, i, float(e.by) * share, {})
 		"refill":
-			g.stones = int(kinds[g.kind].get("stones", 0))
+			g.stones = int(g.k.get("stones", 0))
 			if g.mode in ["gasp", "pick_up"]:
 				_set_mode(g, "walk")
 		"forget":
@@ -442,7 +458,7 @@ func _step() -> void:
 
 
 func _live(g: Dictionary) -> void:
-	var k: Dictionary = kinds[g.kind]
+	var k: Dictionary = g.k
 	g.clock += STEP
 	for f: Dictionary in g.folk:
 		f.was = f.at
@@ -457,7 +473,7 @@ func _live(g: Dictionary) -> void:
 	var brave := 0.008
 	g.beat = false
 	for o in groups:
-		if o.side == g.side and o.out == "" and o != g and o.kind in ["chief", "drums"] and o.at.distance_to(g.at) < float(kinds[o.kind].get("lift", 95.0)):
+		if o.side == g.side and o.out == "" and o != g and o.kind in ["chief", "drums"] and o.at.distance_to(g.at) < float(o.k.get("lift", 95.0)):
 			brave += 0.02
 			g.beat = g.beat or o.kind == "drums"
 	g.nerve = minf(g.nerve + brave * STEP, 1.0)
@@ -488,7 +504,7 @@ func _hides(g: Dictionary) -> bool:
 		return false
 	if g.lurks:
 		return true
-	return kinds[g.kind].get("hides", false) and field.woods(g.at)
+	return g.k.get("hides", false) and field.woods(g.at)
 
 
 func _set_mode(g: Dictionary, mode: String) -> void:
@@ -676,7 +692,7 @@ func _think_line(g: Dictionary) -> void:
 
 
 func _think_skirmish(g: Dictionary, k: Dictionary) -> void:
-	var near := _pick(g, float(k.keep) + 20.0, func(o, far): return far if not kinds[o.kind].has("range") and o.mode != "flee" else INF)
+	var near := _pick(g, float(k.keep) + 20.0, func(o, far): return far if not o.k.has("range") and o.mode != "flee" else INF)
 	if near >= 0 and _gap(g, groups[near]) < 30.0:
 		_attack(g, near)
 		if g.nerve > 0.25 and g.clock < 2.0:
@@ -705,7 +721,7 @@ func _think_skirmish(g: Dictionary, k: Dictionary) -> void:
 		if g.stones < int(k.stones):
 			return
 		_set_mode(g, "walk")
-	var foe := _pick(g, float(k.range) + 90.0 if not g.lurks else float(k.range), func(o, far): return far * (0.7 if o.mode == "fight" else 1.0) * (1.6 if kinds[o.kind].has("block") else 1.0))
+	var foe := _pick(g, float(k.range) + 90.0 if not g.lurks else float(k.range), func(o, far): return far * (0.7 if o.mode == "fight" else 1.0) * (1.6 if o.k.has("block") else 1.0))
 	if foe < 0:
 		_idle(g)
 		return
@@ -730,8 +746,8 @@ func _think_wall(g: Dictionary) -> void:
 	# In front of whoever needs it most.
 	var friend := {}
 	for o in groups:
-		if o.side == g.side and o.out == "" and o != g and kinds[o.kind].act in ["skirmish", "drum", "haul", "chief"]:
-			if friend.is_empty() or (kinds[o.kind].act in ["skirmish", "haul"] and not kinds[friend.kind].act in ["skirmish", "haul"]) or (kinds[o.kind].act == kinds[friend.kind].act and o.at.distance_to(g.at) < friend.at.distance_to(g.at)):
+		if o.side == g.side and o.out == "" and o != g and o.k.act in ["skirmish", "drum", "haul", "chief"]:
+			if friend.is_empty() or (o.k.act in ["skirmish", "haul"] and not friend.k.act in ["skirmish", "haul"]) or (o.k.act == friend.k.act and o.at.distance_to(g.at) < friend.at.distance_to(g.at)):
 				friend = o
 	var them := _pick(g, 999.0)
 	if friend and friend.kind != "chief":
@@ -756,7 +772,7 @@ func _think_sneak(g: Dictionary, k: Dictionary) -> void:
 	if g.mode == "vanish" and not g.path.is_empty() and g.clock < 9.0:
 		return
 	var worth := func(o, far):
-		return far * {"skirmish": 0.45, "drum": 0.4, "chief": 0.7, "haul": 0.5, "wall": 2.0, "rage": 1.6, "trample": 2.5}.get(kinds[o.kind].act, 1.0) * (0.6 if o.mode in ["fight", "gasp", "pick_up"] else 1.0)
+		return far * {"skirmish": 0.45, "drum": 0.4, "chief": 0.7, "haul": 0.5, "wall": 2.0, "rage": 1.6, "trample": 2.5}.get(o.k.act, 1.0) * (0.6 if o.mode in ["fight", "gasp", "pick_up"] else 1.0)
 	if g.mode == "fight" and g.foe >= 0:
 		_attack(g, g.foe)
 		return
@@ -824,7 +840,7 @@ func _think_behind(g: Dictionary, k: Dictionary) -> void:
 		if o.side == g.side and o.out == "" and o.mode != "flee" and not o.kind in ["chief", "drums", "sledges"]:
 			middle += o.at
 			count += 1
-			if best.is_empty() or (kinds[o.kind].act in ["line", "wall", "skirmish"] and strength(o) * o.size > strength(best) * best.size):
+			if best.is_empty() or (o.k.act in ["line", "wall", "skirmish"] and strength(o) * o.size > strength(best) * best.size):
 				best = o
 	if best.is_empty():
 		if g.kind == "chief":
@@ -863,7 +879,7 @@ func _think_trample(g: Dictionary, k: Dictionary) -> void:
 		return
 	if g.mode == "charge" and not g.path.is_empty() and g.clock < 9.0:
 		return
-	var foe := _pick(g, 999.0 if not g.lurks else 130.0, func(o, far): return far * (0.6 if kinds[o.kind].act in ["skirmish", "line", "mob"] else 1.0))
+	var foe := _pick(g, 999.0 if not g.lurks else 130.0, func(o, far): return far * (0.6 if o.k.act in ["skirmish", "line", "mob"] else 1.0))
 	if foe >= 0:
 		_charge(g, k, foe)
 	else:
@@ -939,7 +955,7 @@ func _move(g: Dictionary, k: Dictionary) -> void:
 				f.aim = _closest_of(foe, f.at)
 			var at: Vector2 = foe.folk[f.aim].at
 			var far: float = f.at.distance_to(at)
-			var arm := float(rules.arm) + (8.0 if k.has("animal") or kinds[foe.kind].has("animal") else 0.0)
+			var arm := float(rules.arm) + (8.0 if k.has("animal") or foe.k.has("animal") else 0.0)
 			if far > arm * 0.8:
 				_walk(g, f, at, minf(rate, far - arm * 0.6))
 			else:
@@ -1012,7 +1028,7 @@ func _strike(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary, i: in
 	if g.beat:
 		luck *= 1.0 + float(kinds.drums.get("beat", 0.0))
 	var first: bool = f.get("first", false)
-	var fk: Dictionary = kinds[foe.kind]
+	var fk: Dictionary = foe.k
 	var other: Dictionary = foe.folk[i]
 	var front := Vector2(-sin(other.yaw), -cos(other.yaw)).dot((f.at - other.at).normalized()) > 0.2
 	if front and not first:
@@ -1046,7 +1062,7 @@ func _throw(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary) -> voi
 	f.yaw = _yaw(to - f.at, f.yaw)
 	# Over the shoulder and on the run it works about half as well.
 	var luck := float(k.throw) * (0.55 if field.woods(foe.at) else 1.0) * (1.0 if g.path.is_empty() else 0.55) + clampf(high * 0.02, -0.1, 0.15)
-	var fk: Dictionary = kinds[foe.kind]
+	var fk: Dictionary = foe.k
 	var other: Dictionary = foe.folk[i]
 	if fk.has("animal"):
 		# Hard to miss.
@@ -1081,8 +1097,8 @@ func _trample(g: Dictionary, k: Dictionary, f: Dictionary) -> void:
 			continue
 		for i in range(o.folk.size() - 1, -1, -1):
 			if o.out == "" and f.at.distance_to(o.folk[i].at) < 17.0 and _roll() < float(k.trample) * STEP * 2.6:
-				_hurt(o, i, float(k.hurt) * (0.6 if kinds[o.kind].act == "wall" else 1.4), g)
-				o.nerve = maxf(o.nerve - 0.02 / clampf(float(kinds[o.kind].steady), 0.5, 4.0), 0.0)
+				_hurt(o, i, float(k.hurt) * (0.6 if o.k.act == "wall" else 1.4), g)
+				o.nerve = maxf(o.nerve - 0.02 / clampf(float(o.k.steady), 0.5, 4.0), 0.0)
 
 
 func _hurt(g: Dictionary, i: int, much: float, by: Dictionary) -> void:
@@ -1098,11 +1114,11 @@ func _hurt(g: Dictionary, i: int, much: float, by: Dictionary) -> void:
 	if by:
 		by.kills += 1
 		by.nerve = minf(by.nerve + 0.03, 1.0)
-	var steady := float(kinds[g.kind].steady)
+	var steady := float(g.k.steady)
 	g.nerve = maxf(g.nerve - 1.15 / g.size / steady, 0.0)
 	for o in groups:
 		if o.side == g.side and o != g and o.out == "" and o.at.distance_to(g.at) < 85.0:
-			o.nerve = maxf(o.nerve - 0.02 / float(kinds[o.kind].steady), 0.0)
+			o.nerve = maxf(o.nerve - 0.02 / float(o.k.steady), 0.0)
 	if g.folk.is_empty():
 		_leave(g, "dead")
 
@@ -1115,7 +1131,7 @@ func _leave(g: Dictionary, how: String) -> void:
 		var shock := float(sides[g.side].talk.get("shock", 0.0))
 		sides[g.side].stunned = shock
 		for o in on_field(g.side):
-			o.nerve = maxf(o.nerve - (0.5 if shock > 0.0 else 0.25) / clampf(float(kinds[o.kind].steady), 0.5, 4.0), 0.0)
+			o.nerve = maxf(o.nerve - (0.5 if shock > 0.0 else 0.25) / clampf(float(o.k.steady), 0.5, 4.0), 0.0)
 
 
 # --- Who wins ------------------------------------------------------------------------------
@@ -1227,11 +1243,11 @@ func _command(side: int) -> void:
 	for g in on_field(side):
 		if not g.order.is_empty() or not g.heard.is_empty() or g.kind in ["chief", "drums", "mob", "sledges"]:
 			continue
-		var act: String = kinds[g.kind].act
+		var act: String = g.k.act
 		# Help for slingers and drummers who are being hit.
 		if act in ["line", "wall"]:
 			for o in on_field(side):
-				if kinds[o.kind].act in ["skirmish", "drum", "chief"] and o.mode == "fight" and o.foe >= 0 and groups[o.foe].out == "" and groups[o.foe].side != side and o.at.distance_to(g.at) < 170.0:
+				if o.k.act in ["skirmish", "drum", "chief"] and o.mode == "fight" and o.foe >= 0 and groups[o.foe].out == "" and groups[o.foe].side != side and o.at.distance_to(g.at) < 170.0:
 					order(side, g.id, "hit", o.foe)
 					break
 		if type in ["bogarite", "town"] and g.order.is_empty() and g.heard.is_empty() and act in ["line", "wall"] and g.at.distance_to(heart) > 130.0 and g.mode != "fight":
@@ -1255,13 +1271,13 @@ func _card_spot(side: int, c: Dictionary) -> Vector2:
 			match c.on:
 				"own":
 					if mine and c.effects[0].do == "hide":
-						worth += 0.6 if groups.any(func(e): return e.side != side and e.out == "" and kinds[e.kind].has("range") and e.foe == o.id) else 0.0
+						worth += 0.6 if groups.any(func(e): return e.side != side and e.out == "" and e.k.has("range") and e.foe == o.id) else 0.0
 					elif mine:
 						worth += (1.0 - minf(o.nerve, strength(o))) * (1.2 if busy else 0.5) if c.effects[0].do == "nerve" else (0.6 if busy or o.mode in ["gasp", "pick_up"] else 0.0)
 				"foe":
 					worth += (0.6 if busy else 0.35) if not mine else 0.0
 				"all":
-					worth += (0.55 if not mine else -0.9) if c.effects[0].do != "hide" else (0.0 if not mine else (0.6 if groups.any(func(e): return e.side != side and e.out == "" and kinds[e.kind].has("range") and e.foe == o.id) else 0.0))
+					worth += (0.55 if not mine else -0.9) if c.effects[0].do != "hide" else (0.0 if not mine else (0.6 if groups.any(func(e): return e.side != side and e.out == "" and e.k.has("range") and e.foe == o.id) else 0.0))
 		if worth > most:
 			most = worth
 			best = g.at

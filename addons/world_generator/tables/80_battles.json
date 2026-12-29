@@ -27,6 +27,7 @@
 		"pace": 1.25,
 		"heal_seconds": 90,
 		"rest_seconds": 210,
+		"sit_seconds": 240,
 		"attack_after": 660,
 		"town_share": 0.5,
 		"town_most": 200,
