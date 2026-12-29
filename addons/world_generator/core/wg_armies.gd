@@ -613,7 +613,7 @@ func away(t: Dictionary, a: Dictionary) -> bool:
 
 ## On a raft.
 func afloat(t: Dictionary, a: Dictionary) -> bool:
-	if a.get("how", "") != "" or towns.nature(t.player).get("ways", []).has("sea"):
+	if a.get("goes", "") != "" or towns.nature(t.player).get("ways", []).has("sea"):
 		return false
 	return t.home == "land" and not a.path.is_empty() and towns._stands("raft", a.at) and not towns._stands("land", a.at)
 

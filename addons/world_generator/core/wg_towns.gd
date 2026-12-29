@@ -328,7 +328,7 @@ func _add_villager(t: Dictionary, i: int, who := {}) -> Dictionary:
 	if who.is_empty():
 		who = person(t, id)
 	var at := _beside(t, hearth(t.player), id)
-	# how is "fly", "dig" or "" for everything else, and high how far up in the air it is, from 0 to 1.
+	# goes is "fly", "swim", "dig" or "" for everything else, and high how far up in the air it is, from 0 to 1.
 	var v := {"who": who, "id": id, "at": at, "was": at, "yaw": i * 1.3, "gone": 0.0, "job": {}, "then": {}, "phase": "", "wait": 0.0, "load": {}, "path": PackedVector2Array()}
 	t.folk.append(v)
 	return v
@@ -1273,7 +1273,7 @@ func _send(t: Dictionary, v: Dictionary, to: Vector2) -> bool:
 ## Puts a villager, an army or a spy on the way that trip() found. False if there is none.
 func set_out(who: Dictionary, way: Dictionary) -> bool:
 	who.path = way.path.slice(1)
-	who.how = way.how
+	who.goes = way.how
 	return not way.path.is_empty()
 
 
@@ -1310,9 +1310,9 @@ func speed(t: Dictionary, who: Dictionary) -> float:
 	if n.is_empty():
 		return 1.0
 	var by: Dictionary = rules.nature
-	if who.get("how", "") == "fly":
+	if who.get("goes", "") == "fly":
 		return n.pace * float(by.fly)
-	if who.get("how", "") == "swim":
+	if who.get("goes", "") == "swim":
 		return n.pace * n.swim
 	if n.ways.is_empty() or t.home == "sea" or _stands(t.home, who.at) or _wet(t.home, who.at):
 		return n.pace
@@ -1322,7 +1322,7 @@ func speed(t: Dictionary, who: Dictionary) -> float:
 ## Those who fly go up at the start of a trip and come down before the end of it.
 func _rise(who: Dictionary) -> void:
 	var up := 0.0
-	if who.get("how", "") == "fly" and not who.path.is_empty():
+	if who.get("goes", "") == "fly" and not who.path.is_empty():
 		up = clampf(who.at.distance_to(who.path[-1]) * _world.cell_meters() / 70.0, 0.0, 1.0)
 	elif not who.has("high"):
 		return
@@ -1593,9 +1593,29 @@ func _open_to(key: String) -> PackedByteArray:
 	var home: String = ways.pop_front()
 	var out := PackedByteArray()
 	out.resize(_world.size * _world.size)
-	for y in range(1, _world.size - 1):
-		for x in range(1, _world.size - 1):
-			out[y * _world.size + x] = int(_crosses(home, ways, Vector2(x, y)))
+	var land: WGWorld = _lands["land" if home == "raft" else home]
+	var n := _world.size
+	# What is open for each kind of water, on ground that is good to walk on and on rock and cliffs.
+	var wet := land.water
+	var walk := land.passable
+	var deep := land.sea_passable
+	var sea := home == "sea"
+	var legs := ways.has("land")
+	var rock := ways.has("dig") or (ways.has("climb") and home != "deep")
+	var cliff := land.cliff
+	var over := ways.has("air")
+	for y in range(1, n - 1):
+		for i in range(y * n + 1, y * n + n - 1):
+			var w := wet[i]
+			if w == WGWorld.Water.NONE or w == WGWorld.Water.FORD:
+				if walk[i] == 1:
+					out[i] = int(not sea or legs or over)
+				elif sea:
+					out[i] = int(over)
+				else:
+					out[i] = int(rock or over and (home != "deep" or cliff[i] == 0))
+			else:
+				out[i] = int(deep[i] == 1 or legs or over) if sea else int(ways.has("sea") or over and (home != "deep" or cliff[i] == 0) or home == "raft" and w != WGWorld.Water.OCEAN)
 	_opens[key] = out
 	return out
 

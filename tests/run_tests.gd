@@ -1305,6 +1305,15 @@ func nature() -> void:
 		ok(good and worse == 0, "%s: ways are whole and never longer (%d are)" % [who, worse])
 		ok(shorter > 0, "%s: some ways are shorter" % who)
 
+	for key in ["land+sea", "land+sea+climb", "land+dig", "sea+land", "raft+climb", "deep+air", "deep+sea+dig"]:
+		var parts := Array(key.split("+"))
+		var where: String = parts.pop_front()
+		var open := t._open_to(key)
+		var same := true
+		for i in range(0, open.size(), 13):
+			same = same and (open[i] == 1) == t._crosses(where, parts, Vector2(i % w.size, i / w.size))
+		ok(same, "the map for %s is right" % key)
+
 	# Flying: long trips only, up and down again, and faster.
 	set_nature.call(kind.call("winged"))
 	var near := goals[0]
@@ -1317,7 +1326,7 @@ func nature() -> void:
 	var v: Dictionary = town.folk[0]
 	v.at = home
 	t._send(town, v, near)
-	ok(v.how == "fly" and v.path.size() == 1, "a long trip is flown straight")
+	ok(v.goes == "fly" and v.path.size() == 1, "a long trip is flown straight")
 	var top := 0.0
 	var from_clock := t.clock
 	while not v.path.is_empty() and t.clock < 300.0:
