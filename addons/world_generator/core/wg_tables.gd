@@ -15,6 +15,8 @@ var cards: Array[Dictionary] = []
 var bodies: Array[Dictionary] = []
 var animals: Array[Dictionary] = []
 var creature_cards: Array[Dictionary] = []
+## What creatures say in the creator, by situation.
+var creature_lines := {}
 ## Giants that visit the map, and when. See WGGiants and 50_giants.json.
 var giants: Array[Dictionary] = []
 var giant_rules := {}
@@ -65,7 +67,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -224,6 +226,8 @@ func _check_creatures(resource_ids: Dictionary) -> void:
 		_check_traits(a.get("traits", {}), title)
 		for p in a.get("parts", []):
 			_check_part(p, title)
+	if not creature_lines.values().all(func(l): return l is Array):
+		errors.append("creature_lines must be lists of sentences")
 	for c in creature_cards:
 		var title := "Creature card \"%s\"" % c.id
 		if str(c.get("name", "")) == "":

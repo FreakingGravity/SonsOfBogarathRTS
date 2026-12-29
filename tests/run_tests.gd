@@ -1325,6 +1325,54 @@ func creatures() -> void:
 	ok(WGCreatures.from_dict(back.creatures, back, tables).nations == c.nations, "creatures come back from a file")
 	var odd: Dictionary = c.to_dict()
 	odd.nations[0].cards = ["gone"]
+	# Practice: any card from the book, one for each part, pulled into shape and set loose.
+	var in_book := 0
+	for slot in WGCreatures.SLOTS:
+		in_book += c.book(slot).size()
+		ok(c.book(slot).size() >= 4, "the book has a page for %s" % slot)
+	ok(in_book == c.cards.size(), "every card is in the book")
+	c.reset(-1)
+	c.take("stilts")
+	ok(c.practice.cards.is_empty(), "no cards without a body")
+	c.choose_body(-1, "four_legged")
+	for slot in WGCreatures.SLOTS:
+		for id in c.book(slot).slice(0, 2):
+			c.take(id)
+	ok(c.practice.cards.size() == 8, "a card takes the place of the one before it (%d)" % c.practice.cards.size())
+	for base: String in c.bodies.keys() + c.animals.keys():
+		var plain := c.make(base, [])
+		for size in [0.6, 1.6]:
+			var pulled := {}
+			for what in WGCreatures.PULLS:
+				pulled[what] = size
+			var made := c.make(base, [], "land", pulled)
+			_check_model(WGCreatureMesh.arrays(made, 15), "%s pulled to %.1f" % [base, size])
+			ok(made.traits == plain.traits and made.key != plain.key, "pulling a %s only changes its looks" % base)
+		var spots := WGCreatureMesh.spots(plain)
+		var box := WGCreatureMesh.build(plain, 34).get_aabb().grow(0.12)
+		for key in spots:
+			ok(spots[key].is_finite() and (key == "wings" or box.has_point(spots[key])), "%s has its %s where it is" % [base, key])
+	c.pull(-1, "neck", 9.0)
+	ok(is_equal_approx(c.practice.pulled.neck, 1.6), "a neck only gets so long")
+	c.pull(-1, "neck", 1.01)
+	ok(c.practice.pulled.is_empty(), "and can be put right")
+	c.pull(-1, "tail", 1.4)
+	var start := Vector2(w.starts.filter(func(s): return s.home == "land")[0].pos) + Vector2(0.5, 0.5)
+	var spawned := c.spawn(w, -1, start)
+	ok(not spawned.is_empty() and spawned.count > 0 and c.spawn(w, -1, start, 1).count == 1 and c.spawned.size() == 2, "practice creatures are set loose")
+	ok(c.spawned[0].id != c.spawned[1].id and c.kind_of(c.spawned_herds()[0]).key == c.creature(-1).key, "they look like the one on the table")
+	ok(c.spawn(w, -1, Vector2(0, 0)).is_empty(), "but not off the map")
+	for seed_now in 30:
+		c.surprise(seed_now)
+		_check_model(WGCreatureMesh.arrays(c.creature(-1), 15), "surprise %d" % seed_now)
+	ok(c.give(1) and c.nations[1].done and c.creature(1).cards == c.practice.cards, "a nation can have the practice creature")
+	w.creatures = c.to_dict()
+	w.save(path)
+	back = WGWorld.load_file(path)
+	DirAccess.remove_absolute(path)
+	var kept := WGCreatures.from_dict(back.creatures, back, tables)
+	ok(str(kept.spawned) == str(c.spawned) and kept.nations == c.nations, "they come back from a file")
+	ok(WGCreatures.from_dict({"nations": []}, w, tables).spawned.is_empty(), "a world from before the book opens")
 	ok(WGCreatures.from_dict(odd, w, tables).nations[0].body == "", "a card that left the tables does no harm")
 
 
@@ -1342,6 +1390,8 @@ func _check_model(made: Array, what: String) -> void:
 
 ## Herds and the making of a creature in the World tab.
 func creature_screen() -> void:
+	# Without a window the screen would be too small to touch anything.
+	root.size = Vector2i(1280, 720)
 	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
 	ui._config.size = 512
 	root.add_child(ui)
@@ -1389,8 +1439,50 @@ func creature_screen() -> void:
 	ui._creature_tools._practice.pressed.emit()
 	await process_frame
 	ui._creature_hud.press("more")
-	ui._creature_hud.press("leave")
-	await process_frame
+	# Through the book, by hand, and out onto the map.
+	var table: WGCreatureHud = ui._creature_hud
+	table.press("body", "furrow_hen")
+	table.press("page", "head")
+	table.press("hand", "sunken_lamp")
+	table.press("page", "tail")
+	table.press("hand", "vain_fan")
+	ok(ui._creatures.practice.cards == ["sunken_lamp", "vain_fan"], "cards come from the book")
+	for i in 600:
+		await process_frame
+		if table.settled():
+			break
+	var touch := func(from: Vector2, to: Vector2) -> void:
+		for step in 3:
+			var e: InputEventMouse = InputEventMouseMotion.new() if step == 1 else InputEventMouseButton.new()
+			if step != 1:
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.pressed = step == 0
+			e.position = from if step == 0 else to
+			table._gui_input(e)
+	var pins := table._handles()
+	touch.call(pins.legs, pins.legs + Vector2(0, 60))
+	ok(ui._creatures.practice.pulled.get("legs", 1.0) > 1.1, "legs can be pulled")
+	pins = table._handles()
+	touch.call(pins.tail, pins.tail)
+	ok(table._say_left > 0.0 and ui._creatures.lines.poke_tail.has(table._saying), "it complains when poked")
+	table.press("go")
+	for i in 3:
+		await process_frame
+	ok(not table.visible and ui._creature_tools._placing and space.aiming, "it waits to be set down")
+	space.look_at_cell(herd.cell, 200.0, true)
+	for i in 5:
+		await process_frame
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = space.to_screen(herd.cell)
+	ui._creature_tools._on_view_input(press)
+	ui._creature_tools._on_view_input(press)
+	ok(ui._creatures.spawned.size() == 2 and space.herds.herds.any(func(h): return h.has("base")), "a click sets a herd down, and another click one more")
+	ui._creature_tools._set_placing(false)
+	ok(not space.aiming, "and then the mouse is free again")
+	ui._creature_tools._clear.pressed.emit()
+	ok(ui._creatures.spawned.is_empty() and not space.herds.herds.any(func(h): return h.has("base")), "they can be taken off the map")
 	# A whole choice through the screen.
 	ui._creature_tools._make.pressed.emit()
 	var hud: WGCreatureHud = ui._creature_hud
@@ -1423,6 +1515,8 @@ func creature_screen() -> void:
 func giants() -> void:
 	var tables := WGTables.load_default()
 	ok(tables.errors.is_empty() and tables.giants.size() >= 9, "the giants' tables are valid")
+	ok(is_equal_approx(WGVisitors.growth(100.0), 1.0) and is_equal_approx(WGVisitors.growth(1e6), WGVisitors.MOST),
+			"they stop growing when the view is far away")
 	var bad := "\n".join(WGTables.load_from(["res://tests/broken_tables"]).errors)
 	for word in ["via must", "home must be one of", "Giant \"g1\": unknown body", "stay_stops"]:
 		ok(bad.contains(word), "a broken giant is reported (%s)" % word)

@@ -15,6 +15,9 @@ const SLOT_NAMES := {"size": "Size", "skin": "Skin", "head": "Head", "back": "Ba
 const EFFECTS: PackedStringArray = ["part", "shape", "most", "legs", "paint", "trait", "moves", "size", "herd", "element", "mind"]
 const PARTS: PackedStringArray = ["antlers", "ram_horns", "horn", "tusks", "whiskers", "lantern", "pot_helm", "mushroom_cap", "spikes", "plates",
 	"sail", "shell", "mushrooms", "growths", "shag", "plumage", "crystals", "flames", "rods", "warts", "armour", "hump", "swept_horns"]
+## What hands can pull and squeeze on a finished creature, and how far. It only changes the looks.
+const PULLS: PackedStringArray = ["head", "neck", "belly", "legs", "tail", "wings"]
+const PULL_LIMITS := Vector2(0.6, 1.6)
 const MINDS: PackedStringArray = ["graze", "shy", "guard", "roam", "hunt", "hide"]
 const HOMES: PackedStringArray = ["land", "sea", "cave", "flooded"]
 const MOVES: PackedStringArray = ["land", "sea", "air"]
@@ -35,10 +38,15 @@ var nations: Array[Dictionary] = []
 var herds: Array[Dictionary] = []
 
 ## A creature to play around with, that belongs to nobody. It is player -1, and may start from an animal.
-var practice := {"body": "", "cards": [], "hand": [], "drawn": 0, "done": false}
+var practice := {"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}}
+## Copies of practice creatures set loose on the map: { id, base, cards, pulled, layer, cell, count, home }.
+var spawned: Array[Dictionary] = []
+## What a creature says when it is poked or changed, by "poke_head", "card_tail" and so on.
+var lines := {}
 
 var _homes: PackedStringArray = []
 var _seed := 0
+var _size := 1
 
 
 func _init(world: WGWorld = null, tables: WGTables = null) -> void:
@@ -49,13 +57,15 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 					pair[1][e.id] = e
 		for g in tables.giants:
 			large[g.id] = g
+		lines = tables.creature_lines
 		if not tables.dragon.is_empty():
 			large.dragon = tables.dragon
 	if world:
 		_seed = world.final_seed
+		_size = world.size
 		for s in world.starts:
 			_homes.append(s.home)
-			nations.append({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false})
+			nations.append({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}})
 		use(world)
 
 
@@ -73,6 +83,7 @@ func choose_body(player: int, body: String) -> bool:
 		return false
 	n.body = body
 	n.cards = []
+	n.pulled = {}
 	n.hand = draw(draws_of(body), WGHash.combine(_seed, 5501, player, body.hash()) if player >= 0 else randi())
 	n.drawn = n.hand.size()
 	return true
@@ -150,13 +161,83 @@ func finish(player: int) -> bool:
 
 ## Lets a nation start over.
 func reset(player: int) -> void:
-	nation(player).merge({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false}, true)
+	nation(player).merge({"body": "", "cards": [], "hand": [], "drawn": 0, "done": false, "pulled": {}}, true)
 
 
 ## A nation's creature as it stands, or {} before it has a body.
 func creature(player: int) -> Dictionary:
 	var n := nation(player)
-	return make(n.body, n.cards, _homes[player] if player >= 0 else "land") if n.body != "" else {}
+	return make(n.body, n.cards, _homes[player] if player >= 0 else "land", n.get("pulled", {})) if n.body != "" else {}
+
+
+## Pulls a part of a creature to a size against 1, such as "neck" to 1.4. It looks different, no more.
+func pull(player: int, what: String, size: float) -> void:
+	var n := nation(player)
+	if n.done or n.body == "" or not what in PULLS:
+		return
+	if not n.has("pulled"):
+		n.pulled = {}
+	size = snappedf(clampf(size, PULL_LIMITS.x, PULL_LIMITS.y), 0.05)
+	if is_equal_approx(size, 1.0):
+		n.pulled.erase(what)
+	else:
+		n.pulled[what] = size
+
+
+# --- The card book -------------------------------------------------------------------------
+
+## All cards that change one part of a body, by slot.
+func book(slot: String) -> Array:
+	return cards.keys().filter(func(id): return cards[id].slot == slot)
+
+
+## Practice may take any card from the book. It takes the place of the card that changes the same part.
+func take(card: String) -> void:
+	if practice.body == "" or not cards.has(card):
+		return
+	practice.cards = practice.cards.filter(func(id): return cards[id].slot != cards[card].slot)
+	practice.cards.append(card)
+	practice.hand.erase(card)
+
+
+## Puts a card into some of the eight slots by chance, for a practice creature nobody would have thought of.
+func surprise(roll_seed := randi()) -> void:
+	practice.cards = []
+	for i in SLOTS.size():
+		var some := book(SLOTS[i])
+		if not some.is_empty() and WGHash.unit(roll_seed, 5601, i) < 0.6:
+			practice.cards.append(some[int(WGHash.unit(roll_seed, 5602, i) * some.size())])
+
+
+## Sets a copy of the practice creature loose. Without a count it is a whole herd. Returns the herd, or {}
+## if nothing can live there.
+func spawn(world: WGWorld, layer: int, cell: Vector2, count := 0) -> Dictionary:
+	var home := home_at(world, layer, Vector2i(cell))
+	if practice.body == "" or home == "":
+		return {}
+	var made := make(practice.body, practice.cards, "sea" if home in ["sea", "flooded"] else "land", practice.pulled)
+	var id := -1000
+	for s in spawned:
+		id = mini(id, s.id - 1)
+	spawned.append({"id": id, "base": practice.body, "cards": practice.cards.duplicate(), "pulled": practice.pulled.duplicate(),
+		"layer": layer, "cell": cell, "count": count if count > 0 else roundi((made.herd[0] + made.herd[1]) * 0.5), "home": home})
+	return spawned[-1]
+
+
+## The spawned ones as herds, for showing them.
+func spawned_herds() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for s in spawned:
+		out.append(s.merged({"animal": "", "player": -1, "near": -1}))
+	return out
+
+
+## Gives a nation the practice creature as its own, finished.
+func give(player: int) -> bool:
+	if practice.body == "":
+		return false
+	nations[player].merge({"body": practice.body, "cards": practice.cards.duplicate(), "hand": [], "drawn": 0, "done": true, "pulled": practice.pulled.duplicate()}, true)
+	return true
 
 
 ## Chooses for a nation that has nobody to do it, always in the same way.
@@ -180,7 +261,7 @@ func choose_for(player: int) -> void:
 ## Works out a creature from a body or a base animal and some cards. Returns { name, base, body, cards,
 ## shape, paint, parts, size (metres), herd ([least, most]), traits, moves, mind, element, home, key }.
 ## home is "land" or "sea" and only matters for bodies, which come in a form for each.
-func make(base: String, played: Array, home := "land") -> Dictionary:
+func make(base: String, played: Array, home := "land", pulled := {}) -> Dictionary:
 	var animal: Dictionary = animals.get(base, large.get(base, {}))
 	var body: Dictionary = bodies.get(animal.get("body", base), {})
 	if body.is_empty():
@@ -220,6 +301,8 @@ func make(base: String, played: Array, home := "land") -> Dictionary:
 				last = " " + card.word
 			elif card.has("word"):
 				words.append(card.word)
+	for what: String in pulled:
+		_pull(shape, what, float(pulled[what]))
 	# A creature of the sea drifts, and one with wings holds them ready.
 	out.shape = shape
 	out.paint = paint
@@ -231,7 +314,30 @@ func make(base: String, played: Array, home := "land") -> Dictionary:
 	var sorted := played.duplicate()
 	sorted.sort()
 	out.key = "%s/%s/%s" % [base, home if animal.is_empty() else "", ",".join(PackedStringArray(sorted))]
+	for what in PULLS:
+		if pulled.has(what):
+			out.key += "/%s%.2f" % [what, pulled[what]]
 	return out
+
+
+func _pull(shape: Dictionary, what: String, size: float) -> void:
+	match what:
+		"head":
+			for key in ["head", "snout", "snout_thick", "beak", "ear"]:
+				shape[key] *= size
+			shape.eye *= sqrt(size)
+		"neck":
+			shape.neck *= size * size
+		"belly":
+			for key in ["chest", "waist", "hip"]:
+				shape[key] *= size if key == "waist" else sqrt(size)
+		"legs":
+			shape.leg *= size
+		"tail":
+			shape.tail *= size
+			shape.tail_thick *= sqrt(size)
+		"wings":
+			shape.span *= size
 
 
 func _apply(e: Dictionary, out: Dictionary, shape: Dictionary, paint: Dictionary, traits: Dictionary, parts: Array) -> void:
@@ -346,6 +452,8 @@ func own_herds(world: WGWorld) -> Array[Dictionary]:
 
 ## The creature a herd is made of.
 func kind_of(herd: Dictionary) -> Dictionary:
+	if herd.has("base"):
+		return make(herd.base, herd.cards, "sea" if herd.home in ["sea", "flooded"] else "land", herd.pulled)
 	return make(herd.animal, []) if herd.animal != "" else creature(herd.player)
 
 
@@ -401,11 +509,11 @@ func _spot_near(world: WGWorld, r: Dictionary, home: String) -> Vector2:
 
 
 func untouched() -> bool:
-	return nations.all(func(n): return n.body == "")
+	return spawned.is_empty() and nations.all(func(n): return n.body == "")
 
 
 func to_dict() -> Dictionary:
-	return {"nations": nations.duplicate(true)}
+	return {"nations": nations.duplicate(true), "spawned": spawned.duplicate(true), "size": _size}
 
 
 static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGCreatures:
@@ -415,6 +523,11 @@ static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGCrea
 		for i in out.nations.size():
 			var n: Dictionary = d.nations[i]
 			# A body or card may have left the tables since.
-			if n.body == "" or (out.bodies.has(n.body) and (n.cards + n.hand).all(func(id): return out.cards.has(id))):
+			if n.body == "" or ((out.bodies.has(n.body) or out.animals.has(n.body)) and (n.cards + n.hand).all(func(id): return out.cards.has(id))):
 				out.nations[i].merge(n.duplicate(true), true)
+	for s: Dictionary in d.get("spawned", []):
+		# The world may have been made again with more or less detail.
+		var cell: Vector2 = s.cell * world.size / float(d.get("size", world.size))
+		if s.layer < world.underground.size() and (out.bodies.has(s.base) or out.animals.has(s.base)) and s.cards.all(func(id): return out.cards.has(id)):
+			out.spawned.append(s.merged({"cell": cell}, true))
 	return out

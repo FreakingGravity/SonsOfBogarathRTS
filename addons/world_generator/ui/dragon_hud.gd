@@ -15,6 +15,11 @@ var _shown_letters := 0.0
 var _head := Vector3(0, 1.1, -1.1)
 
 
+func _init() -> void:
+	super()
+	_hands_on = false
+
+
 ## Lets a player talk to the dragon. Returns when they leave.
 func talk(with: WGDragon, looks: WGCreatures, who: int) -> void:
 	dragon = with
@@ -46,7 +51,7 @@ func _process(delta: float) -> void:
 	_look.set_shader_parameter("clock", _time * 0.6)
 	if _made and _model_key == "" and _task < 0:
 		_task_key = "dragon"
-		_task = WorkerThreadPool.add_task(_sculpt.bind(_made))
+		_task = WorkerThreadPool.add_task(_sculpt.bind(_made, HEAD_FINE))
 	if _multi.instance_count > 0:
 		# It looks at whoever moves the mouse, without much interest.
 		var toward := (_mouse / size.max(Vector2.ONE) - Vector2(0.5, 0.5)).limit_length(0.7)
@@ -63,7 +68,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _sculpt(spec: Dictionary) -> void:
+func _sculpt(spec: Dictionary, _fine: int) -> void:
 	_arrays = WGCreatureMesh.arrays(spec, HEAD_FINE)
 	_on_sculpted.call_deferred()
 

@@ -74,5 +74,25 @@
 		{"id": "wanderlust", "name": "The Road Is Calling", "slot": "mind", "word": "Wandering", "color": "#c49a62", "text": "It left a note. The note also left.", "rule": "Roams far and wide.", "effects": [{"do": "mind", "mind": "roam"}, {"do": "trait", "speed": 1.2, "sight": 1.2}]},
 		{"id": "not_at_home", "name": "Nobody Is Home", "slot": "mind", "word": "Sneaking", "color": "#5a5660", "text": "Knock as long as you like.", "rule": "Hides, and strikes from hiding.", "effects": [{"do": "mind", "mind": "hide"}, {"do": "trait", "stealth": 1.8}]},
 		{"id": "cousins", "name": "Forty Cousins", "slot": "mind", "word": "Many-Cousined", "color": "#9a7a4a", "text": "They were just passing. They have brought chairs.", "rule": "Lives in a much larger herd.", "effects": [{"do": "herd", "times": 2.5}]}
-	]
+	],
+	"creature_lines": {
+		"poke_head": ["That is my face.", "I was using that eye.", "Once more and I keep the finger."],
+		"poke_neck": ["It bends. It does not enjoy it."],
+		"poke_belly": ["That was lunch. It moved.", "Do not ring me. I am not a door.", "Something in there poked back."],
+		"poke_back": ["Lower. Left. No. Forget it.", "I am not a chair."],
+		"poke_legs": ["Those are the ones I stand on.", "I count them every morning. Hands off."],
+		"poke_tail": ["It does that by itself. Leave it.", "That end answers to nobody."],
+		"poke_wings": ["Careful. They are only borrowed."],
+		"card_size": ["I feel different. The floor feels it too.", "Did the room do that, or did I?"],
+		"card_skin": ["It itches. Is it meant to itch?", "I had just got used to the old one."],
+		"card_head": ["Who put this up here?", "Fine. But I am not cleaning it."],
+		"card_back": ["I assume I carry this now.", "Nobody asked my back."],
+		"card_limbs": ["More to trip over. Wonderful.", "I will need larger shoes. Or none."],
+		"card_tail": ["What is it doing back there?", "It started before I did."],
+		"card_element": ["Is it supposed to do that indoors?", "I taste copper. And regret."],
+		"card_mind": ["I have had a thought. It was unpleasant.", "I see it all differently now. Worse."],
+		"take_back": ["I had just got used to that.", "Good. It never fitted."],
+		"pull": ["That is not how I was born.", "Ow. Slowly.", "My mother will not recognise me."],
+		"born": ["Oh. It is you.", "Put me down. I am already down? Good.", "Is this all of me?"]
+	}
 }

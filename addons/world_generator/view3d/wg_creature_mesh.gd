@@ -63,6 +63,37 @@ static func build(from: Dictionary, fine := 44) -> ArrayMesh:
 	return mesh_of(arrays(from, fine))
 
 
+## Where hands and cards can take hold of a creature: { head, neck, belly, back, legs, tail, wings }. What
+## it doesn't have is missing. Quick, because nothing is sculpted.
+static func spots(from: Dictionary) -> Dictionary:
+	var m := WGCreatureMesh.new()
+	m.spec = from
+	m.shape = SHAPE.merged(from.shape, true)
+	m._trunk()
+	m._legs()
+	m._neck_and_heads()
+	m._tail_flesh()
+	var s := m.shape
+	var middle: Vector3 = m._spine[m._spine.size() / 2]
+	var out := {"belly": middle - Vector3(0, s.waist * 0.95, 0), "back": middle + Vector3(0, s.waist, 0), "middle": middle}
+	if not m._heads.is_empty():
+		var h: Dictionary = m._heads[0]
+		out.head = h.at + h.up * h.r * 1.1
+		out.face = h.tip
+		if s.neck >= 0.08:
+			out.neck = m._spine[0].lerp(h.at, 0.55) + Vector3(0, s.neck_thick, 0.03)
+	if s.pairs > 0 and s.leg > 0.0:
+		for l in m._limbs:
+			if l.owner > 0 and (not out.has("legs") or minf(l.a.y, l.b.y) < out.legs.y - 0.001):
+				out.legs = l.a if l.a.y < l.b.y else l.b
+	if s.tail > 0.05:
+		out.tail = m._tail[-1]
+	if s.wings != "none":
+		var bone := m._along(0.25)
+		out.wings = bone + Vector3(s.span * 0.75, s.span * 0.2 + s.chest * 0.5, 0)
+	return out
+
+
 ## The slow half of build(). Safe to run in a thread.
 static func arrays(from: Dictionary, fine := 44) -> Array:
 	return WGCreatureMesh.new()._make(from, fine)

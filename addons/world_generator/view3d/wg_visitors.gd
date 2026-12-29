@@ -3,8 +3,10 @@ class_name WGVisitors
 extends Node3D
 ## Draws the giants on their way and the dragon, wherever WGGiants and WGDragon say they are.
 
-## They grow beyond this distance, so they can be found on the whole map. World units.
+## They grow a little beyond this distance, so they are easier to find, but never more than MOST times.
+## From further away their names show where they are. World units.
 const NEAR := 1700.0
+const MOST := 1.8
 ## Closer than this the view stays awake to see them move.
 const ALIVE := 4500.0
 const FINE := 62
@@ -116,7 +118,11 @@ func _put(key: String, kind: Dictionary, now: Dictionary, at: Vector3, size: flo
 
 
 func _size(size: float, at: Vector3) -> float:
-	return size * pow(maxf(terrain.camera.position.distance_to(at) / NEAR, 1.0), 0.85)
+	return size * growth(terrain.camera.position.distance_to(at))
+
+
+static func growth(far: float) -> float:
+	return clampf(pow(far / NEAR, 0.85), 1.0, MOST)
 
 
 ## The ground under something wide, so it neither floats nor digs in.

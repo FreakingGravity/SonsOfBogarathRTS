@@ -13,6 +13,8 @@ const ALIVE := 1100.0
 ## Between these the herd thins out to a single, larger animal. Beyond GONE it isn't drawn.
 const CROWD := Vector2(500.0, 1800.0)
 const GONE := 5000.0
+## Animals grow a little with the distance, but never more than this.
+const MOST := 2.0
 ## Detail of the models: close by, and for the single animal far away.
 const FINE := 34
 const COARSE := 15
@@ -72,7 +74,7 @@ func show_world(world: WGWorld) -> void:
 	herds.clear()
 	_awake.clear()
 	if creatures:
-		for h in creatures.herds + creatures.own_herds(world):
+		for h in creatures.herds + creatures.own_herds(world) + creatures.spawned_herds():
 			var kind := creatures.kind_of(h)
 			if not _kinds.has(kind.key):
 				_kinds[kind.key] = {"spec": kind, "near": _add(), "far": _add(), "stage": 0}
@@ -217,7 +219,7 @@ func _fill(row: String, rows: PackedFloat32Array) -> void:
 
 
 func _put_herd(h: Dictionary, spec: Dictionary, middle: Vector2, far: float, rows: PackedFloat32Array) -> void:
-	var grow := maxf(1.0, pow(far / CROWD.x, 0.9))
+	var grow := clampf(pow(far / CROWD.x, 0.9), 1.0, MOST)
 	# One animal after another leaves on the way out. The first one stays.
 	var left := lerpf(h.count, 1.0, smoothstep(CROWD.x, CROWD.y, far))
 	var fade := 1.0 - smoothstep(GONE * 0.75, GONE, far)

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.0 - 2026-12-29
+
+- **Card book.** **Practice** now opens a book with every creature card, a tab for each part of the body. Pick what
+  you want, one card for each part. **Draw a hand** goes back to drawing by chance, and **Surprise me** fills it in.
+- **Set practice creatures loose.** Press **Set it loose!**, then click the map as often as you like. Shift sets
+  down just one. **Clear practice** takes them off again. They are kept in saved worlds.
+- **Hands on the creature.** Drag it to turn it, use the wheel to zoom, and poke it to hear what it thinks. Pull
+  the brass pins to change its head, neck, belly, legs, tail and wings. This changes its looks, not its strength.
+- A card dragged over the creature shows where it will go, then shrinks into that part in a puff of dust.
+- **Give to nation** makes the practice creature that nation's own.
+- Animals, giants, the dragon, crystals, shrines and the lair stop growing when you zoom out: about twice their
+  size is the most.
+
 ## 0.15.0 - 2026-12-28
 
 - **Giants roam the map.** Nine giant creatures walk out of the sea, climb out of caves or fly in, wander about

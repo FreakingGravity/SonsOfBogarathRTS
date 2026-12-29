@@ -11,6 +11,8 @@ const BALL := 9.0
 const HOARD_TOP := 13.0
 ## Up to this distance they have their real size.
 const NEAR := 1300.0
+## They never grow larger than this many times.
+const MOST := 2.6
 ## The magic moves only while a crystal is closer than this, so the view can rest.
 const ALIVE := 700.0
 ## Balls of a pile as place and radius, against the largest ball. Home crystals have the first three.
@@ -194,7 +196,7 @@ func materials() -> Array[ShaderMaterial]:
 func _put_lair(rows: Array) -> void:
 	var at := terrain.to_world(dragon.lair, true)
 	var far := terrain.camera.position.distance_to(at)
-	var s := pow(maxf(far / WGVisitors.NEAR, 1.0), 0.85)
+	var s := WGVisitors.growth(far)
 	_put(rows[0], at, Vector3.ZERO, s, Vector4(1.0, 1.0, 0.6, 0.0), Color.WHITE)
 	for i in mini(dragon.hoard.spheres, 12):
 		var way := i * 2.4 + 0.5
@@ -335,7 +337,7 @@ func _ground(cell: Vector2i) -> Vector3:
 
 
 func _growth(far: float) -> float:
-	return maxf(far / NEAR, 1.0)
+	return clampf(far / NEAR, 1.0, MOST)
 
 
 func _put(rows: PackedFloat32Array, at: Vector3, off: Vector3, s: float, custom: Vector4, tint: Color) -> void:

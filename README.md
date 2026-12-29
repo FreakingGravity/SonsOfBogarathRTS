@@ -45,7 +45,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 10. **Creatures** opens the row for them. **Make creature** lets the chosen nation pick a body, draws its
    cards and lays them out. Click a card, or drop it on the creature, to play it. Click a played card to take
    it back. **Let it loose!** puts the creature beside the nation's home base, and **Visit** goes there.
-   **Practice** tries any body or animal with new cards every time, and belongs to nobody.
+   Drag the creature to turn it, poke it, or pull its brass pins to change its shape.
+   **Practice** opens the card book, where any body, animal and card is there to pick. **Set it loose!** then
+   puts copies wherever you click on the map, a herd at a time or with Shift just one. **Clear practice** takes
+   them away. **Give to nation** hands the creature to the chosen nation.
    Wild animals live near the resources all over the map. Zoom in to see them move, and hover to read what
    they are. **Animals** hides them.
 11. Under **Creatures**, a second row is for the large ones. Giants come and go by themselves while **Giants roam**
@@ -127,7 +130,8 @@ Cards go in the same files, in a `"cards"` list. The built-in ones are in
 ## Add bodies, animals and creature cards
 
 They are in `addons/world_generator/tables/40_creatures.json`. Add your own in a file in `world_tables/`, or
-change one by writing its `id` again with the fields you want to change. A card's `copies` 0 takes it out of the deck.
+change one by writing its `id` again with the fields you want to change. A card's `copies` 0 takes it out of the deck
+and the book. What creatures say when poked or changed is under `creature_lines`.
 
 ```json
 {

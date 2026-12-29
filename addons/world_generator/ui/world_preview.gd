@@ -572,7 +572,9 @@ func _describe_herd(herd: Dictionary) -> String:
 	var kind := _creatures.kind_of(herd)
 	var words := WGCreatures.describe(kind)
 	var text := "%s, %d in the herd" % [kind.name, herd.count]
-	if herd.animal == "":
+	if herd.has("base"):
+		text = "%s, set loose for practice, %d in the herd" % [kind.name, herd.count]
+	elif herd.animal == "":
 		text = "%s of nation %d, %d in the herd" % [kind.name, herd.player + 1, herd.count]
 	else:
 		for r in world.resource_types:
@@ -878,7 +880,7 @@ func _build_ui() -> void:
 	add_child(_hud)
 	_creature_hud = WGCreatureHud.new()
 	add_child(_creature_hud)
-	_creature_tools.setup(_creature_hud)
+	_creature_tools.setup(_creature_hud, _space)
 	_creature_tools.look_at.connect(_look_at)
 	_creature_tools.changed.connect(func(): _space.herds.show_world(world); _space.wake())
 	_space.herds.built.connect(_space.wake)
