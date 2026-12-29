@@ -494,7 +494,7 @@ func _draw_room() -> void:
 				continue
 			var part := Rect2(box.position + box.size * Vector2(x, y), box.size)
 			# A negative width turns the picture around.
-			draw_texture_rect_region(room, part, Rect2(whole.x if x else 0.0, whole.y if y else 0.0, -whole.x if x else whole.x, -whole.y if y else whole.y), Color.WHITE if x == 0 and y == 0 else Color(0.6, 0.6, 0.6))
+			draw_texture_rect_region(room, part, Rect2(0, 0, -whole.x if x else whole.x, -whole.y if y else whole.y), Color.WHITE if x == 0 and y == 0 else Color(0.6, 0.6, 0.6))
 
 
 ## He watches. Most of him is lost in the dark of his arch.
@@ -545,9 +545,9 @@ func _draw_eye(at: Vector2) -> void:
 
 ## The pot over its fire. The brew takes the color of whatever fell in last.
 func _draw_pot() -> void:
-	_draw_fire(0, 70, 420.0, 850.0, 330.0)
+	_draw_fire(0, 90, 420.0, 850.0, 330.0)
 	_art("cauldron", Vector2(482, 480))
-	_draw_fire(100, 40, 330.0, 868.0, 170.0)
+	_draw_fire(100, 60, 330.0, 868.0, 170.0)
 	var dark := _brew.darkened(0.45)
 	for y in range(-9, 10):
 		var half := roundf(47.0 * sqrt(1.0 - pow(y / 10.0, 2.0)))
@@ -905,7 +905,7 @@ func _draw_held() -> void:
 func _draw_reveal() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.04, 0.04, 0.45 * minf(_step_time * 2.0, 1.0)))
 	var count := seats.size()
-	var rows := 1 if count <= 4 else (2 if count <= 8 else 3)
+	var rows := 1 if count <= 4 else 2
 	var across := ceili(float(count) / rows)
 	var room := Rect2(16, 236, 1280, 424)
 	var cell := Vector2(minf(room.size.x / across, 420.0), room.size.y / rows)
@@ -918,7 +918,7 @@ func _draw_reveal() -> void:
 		draw_set_transform(Vector2.ZERO)
 		WGStone.slab(self, _r(box))
 		draw_rect(_r(Rect2(box.position + Vector2(8, 8), Vector2(box.size.x - 16, 5))), COLORS[i % COLORS.size()])
-		var words := 62.0
+		var words := 74.0
 		var high := box.size.y - words - 18.0
 		var view := Rect2(box.position + Vector2(box.size.x * 0.5 - high * 0.667, 16), Vector2(high * 1.333, high))
 		var home := creatures.spawn_of(creatures.nations[i].body)
@@ -928,13 +928,14 @@ func _draw_reveal() -> void:
 		else:
 			draw_texture_rect(WGStone.texture("lobby_cloth"), _r(view), false, Color(1, 1, 1, up))
 		var who := "You" if i == 0 else "Nation %d, %s" % [i + 1, _temper(i).name.to_lower()]
-		_line(box.position + Vector2(12, box.size.y - 40), who, 19, COLORS[i % COLORS.size()].lightened(0.4))
-		_line(box.position + Vector2(12, box.size.y - 40), WGCreatures.SPAWNS[home] if can_see(i) else "", 18, SPAWN_COLORS[home].lightened(0.2), box.size.x - 24, HORIZONTAL_ALIGNMENT_RIGHT)
+		if can_see(i):
+			_draw_spawn(home, box.position + Vector2(box.size.x - 40, 47))
+		_line(box.position + Vector2(12, box.size.y - 50), who, 18, COLORS[i % COLORS.size()].lightened(0.4))
 		var title: String = creatures.creature(i).name if can_see(i) else "Under a cloth"
 		var letters := 22.0
-		while letters > 12.0 and WGStone.width(title, roundi(letters * _s())) > (box.size.x - 24.0) * _s():
+		while letters > 17.0 and WGStone.width(title, roundi(letters * _s())) > (box.size.x - 24.0) * _s():
 			letters -= 1.0
-		_line(box.position + Vector2(12, box.size.y - 15), title, letters)
+		_lines(box.position + Vector2(12, box.size.y - 46), title, letters, box.size.x - 24.0)
 		if i == 0:
 			_hit(box, "share")
 	_plate(Rect2(1312, 200, 276, 40), "Hide my creature" if seats[0].shows else "Show my creature", "share")
