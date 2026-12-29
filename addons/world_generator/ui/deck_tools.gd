@@ -135,15 +135,15 @@ func play_for_world(id: String, caption: String) -> void:
 		await _show([deck.cards[id]], result.areas, false, caption)
 
 
-## Plays the card that the nations voted for, after time has passed for the cards at work. With a chooser the player
-## picks its place, and otherwise aim gets the play and says where, or INF for wherever the world puts it. This card may
-## hit a town, but no water reaches a hearth.
-func play_voted(id: String, caption: String, chooser: String, aim := Callable()) -> void:
+## Plays the world card of one of the two players. With a chooser the player at the screen picks its place, and
+## otherwise aim gets the play and says where, or INF for wherever the world puts it. This card may hit a town, but no
+## water reaches a hearth. With ages, time passes first for the cards at work: once in each round.
+func play_chosen(id: String, caption: String, chooser: String, aim := Callable(), ages := true) -> void:
 	if deck == null or not deck.cards.has(id):
 		return
 	var spared := deck.spare_starts
 	deck.spare_starts = false
-	var passed := deck.pass_time(_editor.world.config.world_meters, _editor.world.size)
+	var passed := deck.pass_time(_editor.world.config.world_meters, _editor.world.size) if ages else {}
 	var result := deck.play_card(id, _editor.world)
 	if result.play.is_empty():
 		_finish(passed)

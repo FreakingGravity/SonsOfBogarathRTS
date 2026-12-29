@@ -303,7 +303,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	editor.base.campaign = {}
 	_campaign.open(_armies, w.config)
 	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
-	_campaign.vote.connect(func(number: int): _shows.append(["", number]); _next_show.call_deferred())
+	_campaign.cards_due.connect(func(number: int): _shows.append(["", number]); _next_show.call_deferred())
 	_campaign.ended.connect(_on_island_over)
 	_shows.clear()
 	_guild_hud.close()
@@ -361,7 +361,7 @@ func _next_show() -> void:
 		_town_hud._let_go()
 		if show[0] == "":
 			if _campaign.over.is_empty():
-				await _vote(show[1])
+				await _play_round(show[1])
 		else:
 			await _deck_tools.play_for_world(show[0], show[1])
 	_showing = false
@@ -383,29 +383,30 @@ func _ballot_card(id: String) -> Dictionary:
 	return c
 
 
-## The nations vote on the next card of the world, and whoever put the most on it picks the place.
-func _vote(number: int) -> void:
+## Both players get a world card and choose where it lands. The other nations only live with it.
+func _play_round(number: int) -> void:
 	var makes := _towns.makes
 	var me: int = _town_hud.player
-	var ids := makes.ballot(_deck, number)
-	if ids.size() < 2:
+	var hands := makes.deal(_deck, number)
+	if hands.is_empty():
 		return
 	var auto: bool = _towns.towns[me].auto
-	var others: Array = []
-	for t in _towns.towns:
-		if not _towns.is_rebel(t.player) and (t.player != me or auto):
-			others.append({"player": t.player, "card": makes.choice(t.player, ids, number), "votes": makes.votes(t.player)})
 	var lessons := {}
-	for id in ids:
-		lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
+	var shown: Array = []
+	for hand in hands:
+		var own: bool = hand.player == me and not auto
+		hand.pick = "" if own else makes.choice(hand.player, hand.cards, number)
+		var ids: PackedStringArray = hand.cards if own else PackedStringArray([hand.pick])
+		for id in ids:
+			lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
+		shown.append({"player": hand.player, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": own})
 	_town_hud.paint_makes()
-	var result := await _vote_hud.ask(Array(ids).map(func(id): return _ballot_card(id)), lessons, makes.of(me).own, makes.votes(me), others,
-		func(cast: Array) -> Dictionary: return makes.count(ids, cast, number), me, _space.towns.colors, _town_hud.book.make_art, auto)
-	if result.is_empty():
-		return
-	var mine: bool = result.by == me and not auto
-	var by: int = result.by
-	await _deck_tools.play_voted(result.card, "The nations have voted", "You put the most on it. Pick the place." if mine else "", func(play: Dictionary) -> Vector2: return makes.aim(by, _deck, play) if by >= 0 else Vector2.INF)
+	var taken := await _vote_hud.ask(shown, lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art)
+	for i in hands.size():
+		var by: int = hands[i].player
+		var own: bool = shown[i].own
+		await _deck_tools.play_chosen(taken if own else hands[i].pick, "Your card" if by == me else "The card of nation %d" % (by + 1), "Choose where your card lands." if own else "",
+			func(play: Dictionary) -> Vector2: return makes.aim(by, _deck, play), i == 0)
 
 
 func _on_island_over(outcome: Dictionary) -> void:

@@ -214,8 +214,8 @@ func fit(player: int, id: String) -> String:
 	return ""
 
 
-## A world card has landed: everybody may take one of the pieces that answer it. A new card of the same sort takes the
-## place of an offer that nobody answered.
+## A world card has landed: everybody may take one of the pieces that answer it. The cards of
+## one round land at the same moment and share one offer, so that nobody learns everything.
 func offer(card: String) -> void:
 	if not exists():
 		return
@@ -224,7 +224,12 @@ func offer(card: String) -> void:
 		var some: Array = parts.keys().filter(func(id): return card in parts[id].from and not id in m.own)
 		if some.is_empty() or m.offers.any(func(o): return some.any(func(id): return id in o.parts)):
 			continue
-		m.offers.append({"card": card, "parts": some, "at": _towns.get_ref().clock})
+		var now: float = _towns.get_ref().clock
+		if not m.offers.is_empty() and float(m.offers[-1].get("at", -1.0)) == now:
+			m.offers[-1].parts = m.offers[-1].parts + some
+			happened.emit(t.player, "offer", card)
+			continue
+		m.offers.append({"card": card, "parts": some, "at": now})
 		# Nobody waits forever for an answer.
 		if m.offers.size() > OFFERS:
 			m.offers.pop_front()
@@ -410,6 +415,12 @@ func think(player: int) -> void:
 		if rich.call(one.cost):
 			take_base(player, one.id)
 			return
+	# Not everybody lives in the same kind of home either.
+	if m.home.parts.is_empty() and m.home.base == str(rules.start.get("home", "")) and not m.own.is_empty():
+		var some := pool("home")
+		var one := some[_turn(player, "home".hash()) % some.size()]
+		if one.id != m.home.base and rich.call(one.cost):
+			take_base(player, one.id)
 
 
 ## Where nothing that a card brought has a place, a nation can change the base for one of the pieces.
@@ -438,31 +449,56 @@ func _salt(player: int) -> int:
 	return WGHash.combine(_towns.get_ref()._world.final_seed, player, 97)
 
 
-# --- The vote ------------------------------------------------------------------------------
+# --- The world cards of the two players ----------------------------------------------------
 
-## How many votes a nation has.
-func votes(player: int) -> int:
-	return 1 + int(_towns.get_ref().boon(player, "votes", 0.0))
+## The two players of the match. Only they change the world.
+func players() -> PackedInt32Array:
+	var out: PackedInt32Array = []
+	for t: Dictionary in _towns.get_ref().towns:
+		if out.size() < 2:
+			out.append(t.player)
+	return out
 
 
-## Three world cards to choose from. number is which vote it is, from 1.
-func ballot(deck: WGDeck, number: int, count := 3) -> PackedStringArray:
-	var out: PackedStringArray = []
-	var some: Array = rules.get("vote_cards", []).filter(func(id): return deck.cards.has(id))
+## How many world cards a player can choose from. They always play one.
+func picks(player: int) -> int:
+	return 1 + int(_towns.get_ref().boon(player, "picks", 0.0))
+
+
+## The world cards for the two players, as [{ player, cards }] in the order they play them. number counts the rounds,
+## from 1, and the players take turns with going first.
+func deal(deck: WGDeck, number: int) -> Array[Dictionary]:
+	var some: Array = rules.get("world_cards", []).filter(func(id): return deck.cards.has(id))
 	var salt := WGHash.combine(_towns.get_ref()._world.final_seed, 9710, number)
 	# What came last time can wait, and so can what is still going on.
-	some.sort_custom(func(a, b): return int(_busy(deck, a)) < int(_busy(deck, b)) if _busy(deck, a) != _busy(deck, b) else WGHash.unit(salt, a.hash()) < WGHash.unit(salt, b.hash()))
-	# Never two that teach the same, such as snow and ice, or there would be nothing to choose.
-	var taught := {}
-	# What came last has had its turn.
-	if not deck.plays.is_empty():
-		taught[_lesson(deck.plays[-1].card)] = true
+	var last := deck.plays.slice(-2).map(func(p): return _lesson(p.card))
+	var rank := {}
 	for id: String in some:
-		var lesson := _lesson(id)
-		if out.size() < count and not taught.has(lesson):
-			taught[lesson] = true
-			out.append(id)
-	return out
+		rank[id] = WGHash.unit(salt, id.hash()) + 0.5 * int(_busy(deck, id)) + 0.4 * int(_lesson(id) in last)
+	some.sort_custom(func(a, b): return rank[a] < rank[b])
+	var out: Array[Dictionary] = []
+	for player in players():
+		out.append({"player": player, "cards": PackedStringArray()})
+	if number % 2 == 0:
+		out.reverse()
+	var first := {}
+	var most := 0
+	for hand in out:
+		most = maxi(most, picks(hand.player))
+	for turn in most:
+		for hand in out:
+			if turn >= picks(hand.player):
+				continue
+			for id: String in some:
+				# Nobody holds two that teach the same, such as snow and ice, and the first cards of both differ too.
+				if Array(hand.cards).any(func(o): return _lesson(o) == _lesson(id)) or (turn == 0 and first.has(_lesson(id))):
+					continue
+				if turn == 0:
+					first[_lesson(id)] = true
+				hand.cards.append(id)
+				some.erase(id)
+				break
+	return out.filter(func(hand): return not hand.cards.is_empty())
 
 
 func _busy(deck: WGDeck, id: String) -> bool:
@@ -477,7 +513,7 @@ func _lesson(card: String) -> String:
 	return card
 
 
-## What a nation that runs itself votes for: above all one that has not taught it anything yet.
+## Which of its world cards a nation that runs itself plays: above all one that has not taught it anything yet.
 func choice(player: int, cards: PackedStringArray, number: int) -> String:
 	var m := of(player)
 	var best := ""
@@ -491,30 +527,6 @@ func choice(player: int, cards: PackedStringArray, number: int) -> String:
 			most = worth
 			best = id
 	return best
-
-
-## Counts the votes: { card, count (by card), by (who picks the place, or -1), tied }. cast holds { player, card, votes }.
-func count(cards: PackedStringArray, cast: Array, number: int) -> Dictionary:
-	var sums := {}
-	for id in cards:
-		sums[id] = 0
-	for v: Dictionary in cast:
-		if sums.has(v.card):
-			sums[v.card] += int(v.votes)
-	var most: int = sums.values().max()
-	var first: Array = Array(cards).filter(func(id): return sums[id] == most)
-	var salt := WGHash.combine(_towns.get_ref()._world.final_seed, 9712, number)
-	var card: String = first[int(WGHash.unit(salt, 1) * first.size())]
-	# Whoever put the most votes on it picks the place, and the world decides between equals.
-	var by := -1
-	var top := 0.0
-	for v: Dictionary in cast:
-		if v.card == card and int(v.votes) > 0:
-			var weight := int(v.votes) + WGHash.unit(salt, 2, v.player) * 0.9
-			if weight > top:
-				top = weight
-				by = v.player
-	return {"card": card, "count": sums, "by": by, "tied": first.size() > 1}
 
 
 ## Where a nation that runs itself wants a card: on the land of whoever does best besides itself. INF leaves it to the world.

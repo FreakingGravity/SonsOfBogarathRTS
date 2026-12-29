@@ -397,7 +397,7 @@ static func _piece(m: WGPropMeshes, id: String, base: String) -> void:
 
 # --- Pictures ------------------------------------------------------------------------------
 
-## The mesh for the picture of a base, a piece, or a rare item that has to do with the vote.
+## The mesh for the picture of a base, a piece, or a rare item that has to do with world cards.
 static func picture(b: Dictionary, habit := "crowd", age := 0) -> ArrayMesh:
 	var m := WGPropMeshes.new()
 	if b.id in ["second_pebble", "loud_opinion"]:

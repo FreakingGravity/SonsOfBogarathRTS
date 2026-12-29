@@ -588,19 +588,19 @@ func _check_campaign() -> void:
 func _check_makes() -> void:
 	if makes.is_empty():
 		return
-	for key in ["think", "spare_metres", "vote_seconds"]:
+	for key in ["think", "spare_metres", "card_seconds"]:
 		_check_number(makes, key, "Makes", 1.0)
 	_check_number(makes, "ruin_share", "Makes", 0.0)
-	_check_number(makes, "vote_clear", "Makes", 0.0)
+	_check_number(makes, "card_clear", "Makes", 0.0)
 	var known := {}
 	for c in cards:
 		known[c.id] = true
 	var lands := {}
 	for b in biomes:
 		lands[b.id] = true
-	for id in makes.get("vote_cards", []):
+	for id in makes.get("world_cards", []):
 		if not known.has(id):
-			errors.append("Makes: vote_cards names an unknown world card \"%s\"" % id)
+			errors.append("Makes: world_cards names an unknown world card \"%s\"" % id)
 	var woes: Dictionary = makes.get("woes", {})
 	for woe: String in woes:
 		var title := "Woe \"%s\"" % woe

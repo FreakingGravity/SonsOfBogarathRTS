@@ -75,7 +75,8 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	if has_spies():
 		units.append(spy_kind())
 	var rows := ceili(units.size() / 4.0)
-	var high := mine.size() * ROW + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 306.0) + 8.0
+	var many: bool = page == 3 and _makes().of(player).offers.any(func(o): return o.parts.size() > 3)
+	var high := mine.size() * ROW + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 338.0 if many else 306.0) + 8.0
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
@@ -323,10 +324,12 @@ func _paint_makes(hud: WGTownHud, at: Vector2, k: float, over: Dictionary, held:
 		var o: Dictionary = mine.offers[-1]
 		var card: Dictionary = _cards_by(o.card)
 		var more: int = mine.offers.size() - 1
-		hud._line(Vector2(at.x + 2.0 * k, y + 15.0 * k), "%s: take one%s" % [card.get("name", "The world"), ", then %d more" % more if more else ""], int(16 * k), WGStone.TEXT, full)
+		hud._line(Vector2(at.x + 2.0 * k, y + 15.0 * k), "%s: take one%s" % ["The world changed" if o.parts.size() > 3 else card.get("name", "The world"), ", then %d more" % more if more else ""], int(16 * k), WGStone.TEXT, full)
 		for i in o.parts.size():
-			_loose(hud, makes.parts[o.parts[i]], Rect2(at.x + (2.0 + i * 82.0) * k, y + 20.0 * k, 77.0 * k, 44.0 * k), k, over, held)
-		y += 82.0 * k
+			# Two cards in one round bring two rows.
+			var tall := 31.0 if o.parts.size() > 3 else 44.0
+			_loose(hud, makes.parts[o.parts[i]], Rect2(at.x + (2.0 + (i % 3) * 82.0) * k, y + (20.0 + (i / 3) * 48.0) * k, 77.0 * k, tall * k), k, over, held)
+		y += (116.0 if o.parts.size() > 3 else 82.0) * k
 	for i in away.size():
 		var each := minf(41.0, 246.0 / away.size())
 		var p: Dictionary = makes.parts[away[i]]
