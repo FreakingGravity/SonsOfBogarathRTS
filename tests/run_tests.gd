@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, wars, battle_screen, campaign, voyage, war_map. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "wars", "battle_screen", "campaign", "voyage", "war_map"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2909,4 +2909,127 @@ func voyage() -> void:
 		await process_frame
 	root.size = small
 	ui.queue_free()
+	await process_frame
+
+
+## The old map that takes over from far away.
+func war_map() -> void:
+	for changes: Dictionary in [{"world_seed": 5}, {"world_seed": 9, "size": 256, "land_amount": 0.2}, {"world_seed": 12, "land_amount": 0.85, "mountain_amount": 0.0}]:
+		var w := build(changes)
+		var before := digest(w)
+		var s := WGSurvey.make(w)
+		var name := "seed %d" % w.config.world_seed
+		var again := WGSurvey.make(w)
+		ok(s.signs == again.signs and s.names == again.names and s.title == again.title and s.land.get_data() == again.land.get_data(), name + ": the same world gives the same map")
+		ok(digest(w) == before, name + ": drawing a map does not change the world")
+		var wrong := 0
+		var land := 0
+		for sign in s.signs:
+			if sign.what in ["whirl", "cave"]:
+				continue
+			land += 1
+			var c := Vector2i(sign.at * w.size)
+			wrong += int(w.water[w.index(c)] != WGWorld.Water.NONE)
+		ok(land > 40 and wrong <= land / 100, name + ": hills and trees stand on dry land (%d of %d do not)" % [wrong, land])
+		# Along the drawn coast. Cells right on it may fall on either side.
+		var off := 0
+		var sure := 0
+		for i in 4000:
+			var at := Vector2(WGHash.unit(61, i), WGHash.unit(62, i))
+			if absf(s.coast_at(at)) > 0.008:
+				sure += 1
+				off += int((s.coast_at(at) > 0.0) == (w.water[w.index(Vector2i(at * w.size))] == WGWorld.Water.OCEAN))
+		ok(sure > 2000 and off < sure / 100, name + ": the drawn coast is the real one (%d of %d wrong)" % [off, sure])
+		for one in s.names:
+			ok(Rect2(0, 0, 1, 1).has_point(one.at) and one.text != "", name + ": %s is on the map" % one.text)
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	ui._config.world_seed = 5
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	root.add_child(ui)
+	ui._fields_size.select(1)
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null or ui._space.war_map.working():
+		await process_frame
+	var space: WGView3D = ui._space
+	var map := space.war_map
+	var w: WGWorld = ui.world
+	var settle := func() -> void:
+		for i in 400:
+			if not space.is_processing():
+				break
+			space._process(0.05)
+	space.show_all(true)
+	settle.call()
+	ok(map.covers() and map.shown(), "the whole world is a map")
+	ok(not space.is_processing(), "the view rests on the map")
+	var apart := 0.0
+	for s in w.starts:
+		var cell := Vector2(s.pos) + Vector2(0.5, 0.5)
+		apart = maxf(apart, map.spot(cell).distance_to(space.to_screen(cell)))
+		apart = maxf(apart, map.spot(space.cell_under(map.spot(cell))).distance_to(map.spot(cell)))
+	ok(apart < 5.0, "what is under the pointer is what the map shows there (%.1f pixels off)" % apart)
+	ok(space.aim().pitch > 1.4, "the map is seen from above")
+	# Everything that needs the land takes the map away.
+	ui._edit.button_pressed = true
+	settle.call()
+	ok(map.amount == 0.0 and is_equal_approx(space.terrain.height_scale, space.tallness), "the brush works on the land, not on paper")
+	ui._edit.button_pressed = false
+	settle.call()
+	ok(map.covers(), "the map comes back after editing")
+	space.tallness = 3.0
+	settle.call()
+	map.enabled = false
+	settle.call()
+	ok(map.amount == 0.0 and is_equal_approx(space.terrain.height_scale, 3.0), "without the map the land has the height that was chosen")
+	map.enabled = true
+	space.tallness = 2.0
+	settle.call()
+	space.start_driving(w)
+	ok(map.amount == 0.0 and is_equal_approx(space.terrain.height_scale, 2.0) and space.car.position.y >= space.terrain.smooth_height(Vector2(space.car.position.x, space.car.position.z)) - 1.0, "a car starts on the land")
+	space.stop_driving()
+	space.show_all(true)
+	settle.call()
+	space.directed = true
+	ok(map.amount == 0.0 and is_equal_approx(space.terrain.height_scale, 2.0), "cutscenes start on the land")
+	space.directed = false
+	space.look_at_cell(space.looking_at(), 3000.0, true)
+	settle.call()
+	ok(map.amount == 0.0 and not map.visible and is_equal_approx(space.terrain.height_scale, 2.0), "from close by there is no map")
+	await ui._show_layer(0)
+	space.show_all(true)
+	settle.call()
+	ok(map.amount == 0.0, "caves have no war map")
+	await ui._show_layer(-1)
+	# Armies on it.
+	ui._show_town.button_pressed = true
+	for i in 6:
+		await process_frame
+	ui._town_tools.visible = false
+	space.show_all(true)
+	settle.call()
+	var armies: WGArmies = ui._armies
+	for who in 2:
+		_gang(ui._campaign, who)
+	var seen := map._armies()
+	ok(seen.size() == 2, "armies are on the map (%d)" % seen.size())
+	for one in seen:
+		var found: Dictionary = ui._town_hud._find(one.at)
+		ok(found.get("army", -1) == one.army and found.get("player", -1) == one.player, "the army of nation %d can be picked up from the map" % (one.player + 1))
+	# A world that changed gets a new map once somebody looks.
+	space.look_at_cell(Vector2(w.starts[0].pos), 800.0, true)
+	settle.call()
+	var old := map._survey
+	map.show_world(w)
+	for i in 20:
+		await process_frame
+	ok(map._survey == old and map._task < 0, "nobody draws maps while nobody looks")
+	space.show_all(true)
+	var tries := 0
+	while map.working() and tries < 2000:
+		tries += 1
+		await process_frame
+	ok(map._survey != old and not map.working(), "the map is drawn anew when it is looked at")
+	ui.queue_free()
+	root.size = small
 	await process_frame

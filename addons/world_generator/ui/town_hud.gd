@@ -100,6 +100,8 @@ func show_hand(on: bool) -> void:
 		return
 	_on = on
 	visible = on
+	view.war_map.player = player if on else -1
+	view.wake()
 	_let_go()
 	book.player = player
 	if on and armies and book.art == null:
@@ -282,6 +284,9 @@ func _find(at: Vector2) -> Dictionary:
 	var part := book.find(at)
 	if part:
 		return {"book": part}
+	var block := view.war_map.army_at(at)
+	if block:
+		return block
 	for a in view.towns.seen_armies:
 		var pole := _on_screen(a.at)
 		var tip := _on_screen(a.at + Vector3(0, a.tall, 0))
@@ -435,6 +440,9 @@ func _carry_held(cell: Vector2) -> void:
 
 ## What an army would do at a place.
 func _army_target(cell: Vector2) -> Dictionary:
+	var block := view.war_map.army_at(_mouse)
+	if block and block.player != player:
+		return {"player": block.player, "army": block.army}
 	for a in view.towns.seen_armies:
 		var tip := _on_screen(a.at + Vector3(0, a.tall * 0.7, 0))
 		if a.player != player and tip != Vector2.INF and tip.distance_to(_mouse) < 30.0:

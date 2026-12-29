@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The war map.** Zoom far out and ink soaks through the world until it is an old map on a table: hatched mountains,
+  little woods, wavy sea lines, ships, a compass, a list of signs and a scroll with the name of the island. Every
+  world gets its own names, always the same ones for the same seed. Towns, armies with their marching lines,
+  bogarite, giants and the dragon move on it, and armies can be picked up and sent from there. Nothing in 3D is
+  drawn underneath, so it is also lighter on the computer. **War map** in the top row turns it off.
 - **Armies as cards.** A book at the side of the town view holds your unit cards. Three armies with three slots
   each. Clubbers, Slingers, Shellbacks, Sneaks, Ragers, Drummers and Rusthides, which take two slots. Every one
   fights in its own way.

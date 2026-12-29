@@ -29,6 +29,14 @@ var herds: WGHerds
 var visitors: WGVisitors
 ## The towns and their villagers.
 var towns: WGTowns3D
+## Takes over from far away, once it has a world. See WGWarMap.
+var war_map: WGWarMap
+## How many times taller than life the land is drawn.
+var tallness := 2.0:
+	set(v):
+		tallness = v
+		terrain.height_scale = v
+		wake()
 ## The key of the giant the camera goes along with ("dragon" for the dragon), or "".
 var following := "":
 	set(key):
@@ -50,7 +58,11 @@ var editing := false
 ## The same while a player picks the place for a card.
 var aiming := false
 ## While true, direct() places the camera and the mouse and keys rest. Cutscenes use it.
-var directed := false
+var directed := false:
+	set(on):
+		if on and not directed:
+			_put_map_away()
+		directed = on
 
 var _holder: SubViewportContainer
 var _viewport: SubViewport
@@ -72,6 +84,7 @@ var _chase := 34.0
 var _look_aside := 0.0
 var _look_up := 0.30
 var _chase_yaw := 0.0
+var _flattened := false
 
 
 func _init() -> void:
@@ -139,6 +152,8 @@ func _init() -> void:
 	var holder_env := WorldEnvironment.new()
 	holder_env.environment = env
 	_viewport.add_child(holder_env)
+	war_map = WGWarMap.new(self)
+	add_child(war_map)
 	overlay = Control.new()
 	overlay.set_anchors_preset(PRESET_FULL_RECT)
 	overlay.focus_mode = FOCUS_CLICK
@@ -198,6 +213,7 @@ func _color_air() -> void:
 func start_driving(world: WGWorld) -> void:
 	if terrain.relief == null or driving:
 		return
+	_put_map_away()
 	car.yaw = _yaw
 	car.park(_focus, world)
 	car.visible = true
@@ -234,7 +250,7 @@ func show_all(at_once := false) -> void:
 		return
 	following = ""
 	stop_driving()
-	_focus_to = Vector2(0.0, terrain.relief.world_meters * 0.04)
+	_focus_to = Vector2(0.0, 0.0 if war_map.enabled and war_map._world else terrain.relief.world_meters * 0.04)
 	_distance_to = _farthest()
 	_yaw_to = 0.0
 	_pitch_to = 0.95
@@ -304,6 +320,9 @@ func wake() -> void:
 
 
 func _farthest() -> float:
+	if war_map._world and war_map.enabled and terrain.relief.layer < 0:
+		# Far enough to see the whole sheet, up to its frame.
+		return terrain.relief.world_meters * maxf(1.42, 2.42 * size.y / maxf(size.x, 1.0))
 	# A narrow view has to stand further back to fit the whole map.
 	return terrain.relief.world_meters * 1.2 * maxf(1.0, 1.35 * size.y / maxf(size.x, 1.0))
 
@@ -335,6 +354,7 @@ func _process(delta: float) -> void:
 		set_process(false)
 		return
 	delta = minf(delta, 0.1)
+	var turning := _turn_page(delta)
 	if directed:
 		_finish_frame(true)
 		return
@@ -365,8 +385,21 @@ func _process(delta: float) -> void:
 	_yaw = lerpf(_yaw, _yaw_to, ease_by)
 	_pitch = lerpf(_pitch, _pitch_to, ease_by)
 	_focus_height = lerpf(_focus_height, _focus_goal() if spot == Vector3.INF else spot.y, 1.0 - exp(-delta * 8.0))
+	turning = _turn_page(0.0) or turning
 	_place_camera()
-	_finish_frame(false)
+	war_map.follow()
+	_finish_frame(turning)
+
+
+## The land goes flat as the war map takes over, so that every place is where the map shows it.
+func _turn_page(delta: float) -> bool:
+	var turning := war_map.turn_page(distance(), delta)
+	var tall := tallness * maxf(1.0 - war_map.flat(), 0.01)
+	if war_map.amount > 0.0 or _flattened:
+		_flattened = war_map.amount > 0.0
+		if terrain.height_scale != tall:
+			terrain.height_scale = tall
+	return turning
 
 
 func _finish_frame(moving: bool) -> void:
@@ -398,7 +431,8 @@ func _finish_frame(moving: bool) -> void:
 		towns.refresh(sketch)
 	_still = 0 if changed or moving or landmarks.moving or herds.moving or visitors.moving or towns.moving else _still + 1
 	# A few spare frames let the last change reach the screen.
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# Nothing of it can be seen under the war map, so it need not be drawn.
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED if war_map.covers() else SubViewport.UPDATE_ALWAYS
 	overlay.queue_redraw()
 	if _still > 4 and _keys.is_empty():
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -449,7 +483,7 @@ func direct(target: Vector3, away: float, yaw: float, pitch: float, shake := Vec
 
 ## Where the camera looks now, as { target, away, yaw, pitch }.
 func aim() -> Dictionary:
-	return {"target": Vector3(_focus.x, _focus_height, _focus.y), "away": _distance, "yaw": _yaw, "pitch": _pitch}
+	return {"target": Vector3(_focus.x, _focus_height, _focus.y), "away": _distance, "yaw": _yaw, "pitch": _tilt()}
 
 
 ## Every material that follows the shape of the ground or the light of a cutscene.
@@ -466,8 +500,24 @@ func stage() -> Node:
 	return _viewport
 
 
+## Cars and cutscenes need the land standing up at once.
+func _put_map_away() -> void:
+	if war_map.amount > 0.0:
+		_pitch = _tilt()
+		_pitch_to = _pitch
+		war_map.put_away()
+		terrain.height_scale = tallness
+		_flattened = false
+
+
+## A map is looked at from above.
+func _tilt() -> float:
+	return lerpf(_pitch, 1.5, war_map.amount)
+
+
 func _place_camera() -> void:
-	var back := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
+	var tilt := _tilt()
+	var back := Vector3(sin(_yaw) * cos(tilt), sin(tilt), cos(_yaw) * cos(tilt))
 	var target := Vector3(_focus.x, _focus_height, _focus.y)
 	var eye := target + back * _distance
 	var half := terrain.relief.world_meters * 0.5

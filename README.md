@@ -8,7 +8,9 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 2. Click the **World** tab at the top of the editor, set the sliders and press **Generate world**.
 3. Look around in 3D. Drag to move, right-drag to turn and scroll to zoom. After a click on the map,
    WASD or the arrow keys fly, Q and E turn, Shift goes faster and Home shows the whole map.
-   Double-click a spot to go there, and hover to read it.
+   Double-click a spot to go there, and hover to read it. From far away the world turns into an inked war map,
+   with a flag for each town, a half inked block for each army and dots along its way. Armies can be picked up and
+   sent from there too. Untick **War map** to keep the 3D view.
 4. The menu at the top left switches between the surface, height, routes and each underground layer.
    Zoom in over the sea or a lake to dive below the surface. Turn **Water** off to see the bed dry, or
    **3D** off for the flat map.
