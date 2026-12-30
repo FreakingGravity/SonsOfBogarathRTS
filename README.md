@@ -393,6 +393,17 @@ and `least_nodes` how many a world needs for that way to win. An age with `reset
 `scores` is what counts on the leaderboard: points for each of the `nodes`, `goblins`, stolen `embers` and beaten nations (`beat`).
 Without it there is no leaderboard. In code, `campaign.ranking()` has every nation in order. `armies.nodes.owner_of(id)` says who controls a crystal, see `core/wg_nodes.gd`.
 
+## Change the fog of war
+
+`fog` in `tables/70_towns.json` says how far everybody sees, in metres: the land known at the `start`, a `hearth`, any other
+`building`, goblins (`folk`), an `army`, the `spy` and a bogarite `node`. A building with a `sight` of its own, such as the watch
+fire, sees that far. The eyes of the nation's creature change how far goblins, armies and the spy see.
+
+The fog only changes what the player is shown. The other nations and the rules of the match don't know about it. It is saved
+with the campaign and can be turned off in the settings. Worlds opened from **Dev stuff** have none, and the **Fog** box in
+the toolbar turns it on there. In code, `view.fog` is a `WGFog` (`core/wg_fog.gd`) or null: `hides(cell, layer)` and
+`sees(cell, layer)` ask about a place, and `met(nation)` says whether the player has found that nation.
+
 ## Change the goals
 
 `tables/98_goals.json` has what the slab "What to do next" says. Any other table file can have `goals` too, so a new

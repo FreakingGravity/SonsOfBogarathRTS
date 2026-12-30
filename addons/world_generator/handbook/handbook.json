@@ -55,6 +55,7 @@
 			"## Settings",
 			"**Pixelated look** turns the large pixels on and off. Without them everything is drawn smoothly, which is more work for the graphics card. Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
 			"**Cutscenes** shows every world card at work, up close. Turn it off and the cards still change the island, but the camera stays where it is.",
+			"**Fog of war** hides the land you haven't explored. Turn it off to see the whole island and everybody on it. You can change it at any time, and what you have explored is kept.",
 			"**Multiplayer** is not available yet. For now you play against nations controlled by the AI."
 		]},
 		{"id": "creatures", "group": "Playing", "title": "Your creature", "text": [
@@ -456,8 +457,13 @@
 		]},
 		{"id": "map", "group": "The campaign", "title": "The war map", "text": [
 			{"picture": "war_map"},
-			"Zoom far out, or press Home, and the world turns into an old map. It is always up to date: flags mark towns, inked blocks mark armies, dots mark their routes, and purple spheres mark wild crystals. Giants and the dragon walk over it with their names. Nations in the Deep Dark are not on it, because it only shows the surface.",
-			"You can pick up your armies and send them from here. Every island has names of its own."
+			"Zoom far out, or press Home, and the world turns into an old map. Flags mark towns, inked blocks mark armies, dots mark their routes, and purple spheres mark wild crystals. Giants and the dragon walk over it with their names. Nations in the Deep Dark are not on it, because it only shows the surface.",
+			"You can pick up your armies and send them from here. Every island has names of its own.",
+			"## Fog of war",
+			"You only know the land around your first camp. The rest lies under **mist**, and is blank on the map. Your buildings, goblins, armies, your spy and the bogarite nodes you control see the land around them and lift the mist for good.",
+			"Land that you know but nobody watches lies in **shade**. You still see its hills, crystals and towns, but not the goblins, armies and new buildings of other nations there. They show as soon as somebody of yours is near.",
+			"Armies see about as far as your hearth does, and flying armies further. A {buildings.watch_fire.name} sees furthest of all buildings. A creature with sharp eyes helps everybody see further. Caves have mist of their own.",
+			"Send an army or your spy into the mist to find the other nations. Until you have found one, the leaderboard and the sea chart call it **Unknown**. The other nations don't need to explore."
 		]},
 		{"id": "bogarite", "group": "With the dev tools (F1)", "title": "Bogarite and world cards", "text": [
 			"Crystals of bogarite hold power that grows back. In the campaign you win power in battles over crystals. Other uses for it are only available in the dev tools: press F1 and open **World deck**.",

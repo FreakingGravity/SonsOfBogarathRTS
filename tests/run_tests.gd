@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, leaderboard, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, leaderboard, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind, fog. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "leaderboard", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "leaderboard", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind", "fog"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -7604,3 +7604,139 @@ func large_battles() -> void:
 		mine.buildings = kept
 		mine.wall = {"level": 3, "left": 1.0, "next": -1.0}
 	ok(held[true] > held[false], "against three armies, two hold a fortified town more often than an open one: %d and %d of 4" % [held[true], held[false]])
+
+
+## What the player knows of the island: see WGFog.
+func fog() -> void:
+	var c := _campaign()
+	var t := c.towns
+	var m := t._world.cell_meters()
+	var f := WGFog.new(t, c.armies, c.nodes)
+	var land: Array = t.towns.filter(func(n): return n.home == "land").map(func(n): return n.player)
+	f.player = land[0]
+	var them: int = land[1]
+	var home: Vector2 = t.hearth(f.player).at
+	var there: Vector2 = t.hearth(them).at
+	var found := []
+	f.found.connect(func(who): found.append(who))
+	ok(f.look(), "the first look sees something")
+	ok(f.sees(home, -1) and not f.hides(home, -1), "a town sees its own land")
+	ok(not f.sees(there, -1) and f.hides(there, -1) and not f.met(them) and not f.knows(them, t.hearth(them)), "and not that of another nation")
+	ok(f.hides(home, 0), "the caves below are still dark")
+	var past := home + (there - home).normalized() * (f.sight_of(t.hearth(f.player)) + 350.0) / m
+	ok(not f.hides(past, -1) and not f.sees(past, -1), "the land around a new town is known, but not watched")
+	ok(not f.look(), "nothing changes while nobody moves")
+	# An army goes there.
+	var army := _first(c.armies, f.player)
+	_gang(c, f.player)
+	army.at = there + (home - there).normalized() * 300.0 / m
+	army.was = army.at
+	ok(f.look() and f.sees(there, -1) and f.met(them) and f.knows(them, t.hearth(them)) and found == [them], "an army finds the town it comes to")
+	army.at = home
+	army.was = home
+	f.look()
+	ok(not f.sees(there, -1) and not f.hides(there, -1) and f.met(them), "land it leaves is remembered")
+	var hut := t._add_building(t.towns[them], "hut", there + Vector2(3, 0), 1.0)
+	f.look()
+	ok(not f.knows(them, hut), "what is built there later is not known")
+	ok(found.size() == 1, "a town is only found once")
+	# Another layer.
+	army.on = "deep"
+	f.look()
+	ok(f.sees(home, 0), "an army in the caves sees around itself down there")
+	army.erase("on")
+	# Watch fires see further than other buildings, as far as their own number says.
+	var post := there.lerp(home, 0.5)
+	var fire := t._add_building(t.towns[f.player], "watch_fire", post, 1.0)
+	f.look()
+	var far := post + Vector2.from_angle(1.0) * 700.0 / m
+	ok(f.sight_of(fire) == float(t.kinds.watch_fire.sight) and f.sees(far, -1), "a watch fire sees far")
+	fire.done = 0.5
+	f.look()
+	ok(not f.sees(far, -1), "but not before it is finished")
+	fire.done = 1.0
+	# Nodes.
+	var node: Dictionary = c.nodes.all().filter(func(x): return x.layer == -1 and not f.sees(Vector2(x.pos), -1))[0]
+	c.nodes.owners[node.id] = f.player
+	f.look()
+	ok(f.sees(Vector2(node.pos), -1), "a node of the player keeps watch")
+	# Saving.
+	var again := WGFog.new(t, c.armies, c.nodes)
+	again.player = f.player
+	again.recall(bytes_to_var(var_to_bytes(f.to_dict())))
+	ok(again.to_dict() == f.to_dict() and not again.hides(there, -1) and again.met(them), "what is known can be saved")
+	again = WGFog.new(t, c.armies, c.nodes)
+	again.player = f.player
+	again.recall(f.to_dict().merged({"side": 7}, true))
+	ok(again.hides(home, -1) and not again.met(them), "a save of a map of another size is left alone")
+	f.enabled = false
+	ok(f.sees(there, 1) and not f.hides(there, 1) and f.met(them) and f.knows(them, hut), "without fog everything shows")
+	var began := Time.get_ticks_usec()
+	for i in 20:
+		f._key = 0
+		f._still_key = 0
+		f.look()
+	print("a full look takes %.1f ms" % ((Time.get_ticks_usec() - began) / 20000.0))
+	# In the game.
+	var game := WGGameShell.new()
+	game.save_file = "user://fog_test.bgw"
+	game.settings_file = "user://fog_test.cfg"
+	game.nation_file = "user://fog_nation.json"
+	game.album_folder = "user://fog_book"
+	root.add_child(game)
+	await process_frame
+	game.start_game({"world_seed": 5, "size": 512, "player_count": 4, "sea_player_count": 0})
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	var tab: Control = game.tool
+	tab.asks = false
+	var view: WGView3D = tab._space
+	var towns: WGTowns = tab._towns
+	ok(tab.fogged and tab._fog.enabled and view.fog == tab._fog and view.fog_sheet.visible, "a campaign starts in the fog")
+	var other := 1
+	var place: Vector2 = towns.hearth(other).at
+	var stands := func() -> int:
+		view.towns.dirty = true
+		view.look_at_cell(place, 500.0, true)
+		for i in 4:
+			view.wake()
+			await process_frame
+		return view.towns._many.house_new_hearth.visible_instance_count if view.towns._many.has("house_new_hearth") else 0
+	var folk := func() -> int: return view.towns.seen.filter(func(v): return v.player == other).size()
+	await stands.call()
+	ok(folk.call() == 0, "goblins of an unknown town are not drawn")
+	var hud: WGTownHud = tab._town_hud
+	ok(not hud._place_at(view.size * 0.5).has("id"), "and the hand finds no building there")
+	ok(view.war_map._homes().size() == 1, "the war map only has the town of the player")
+	ok(not tab._voyage_hud.met.call(other), "and the sea chart doesn't know the others")
+	var mine: Dictionary = _first(tab._armies, 0)
+	tab._armies.recruit(0, mine.id, "clubs")
+	if mine.cards.is_empty():
+		mine.cards.append({"id": 900, "kind": "clubs", "done": 1.0, "left": 1.0})
+	mine.cards[0].done = 1.0
+	mine.at = place + Vector2(200.0 / towns._world.cell_meters(), 0)
+	mine.was = mine.at
+	tab._fog.look()
+	await stands.call()
+	ok(folk.call() > 0 and view.war_map._homes().size() == 2, "once an army is there, they are")
+	# What is known comes back with a save.
+	towns.towns[0].settled = true
+	tab._campaign.clock = 5.0
+	var before: Dictionary = tab._fog.to_dict()
+	ok(await game.save_game(), "the campaign saves")
+	game.to_menu()
+	game.continue_game()
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok(game.tool._fog.met(other) and game.tool._fog.to_dict().places == before.places, "a saved campaign remembers what was found")
+	game.settings.fog = false
+	game._apply_settings()
+	ok(not game.tool._fog.enabled and not game.tool._fog.hides(Vector2(1, 1), -1), "the setting takes the fog away")
+	game.settings.fog = true
+	game.open_dev()
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok(not game.tool.fogged, "worlds from the dev tools have none")
+	game.free()
+	for file in ["fog_test.bgw", "fog_test.cfg", "fog_nation.json"]:
+		DirAccess.remove_absolute("user://" + file)

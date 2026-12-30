@@ -222,6 +222,7 @@ func _open_fog(known: Dictionary) -> void:
 	_fog.look()
 	_fog.found.connect(func(them: int): _town_hud.announce("You have found the town of nation %d." % (them + 1)))
 	_space.fog = _fog
+	_voyage_hud.met = _fog.met
 
 
 ## With a voyage, the world is the next island of that campaign, and the islands before have left their marks on it.

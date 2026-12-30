@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fog of war.** The island starts under mist, on the land and on the war map. Your buildings, goblins, armies, spy and bogarite
+  nodes lift it around them. Explored land stays visible in shade, but foreign goblins, armies and new buildings only show
+  while somebody of yours is near. The leaderboard and the sea chart call a nation "Unknown" until you find it. Settings can turn
+  the fog off. The distances are `fog` in `70_towns.json`.
 - **A leaderboard.** A slab beside the card book ranks every nation on the island by points for bogarite nodes, goblins, stolen
   embers and beaten nations. Arrows show who went up or down lately. Point at a nation to see where its points come from, click
   it for the sea chart, and fold the slab up when it is in the way. The points are `scores` in `90_campaign.json`.
