@@ -289,7 +289,9 @@ hut. `town_lines` is what goblins say, unless the player has picked another way 
 weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
 the `price` of a hut. `make_parts` are the pieces: the `slot` they go in, the world cards they come `from`, and what they
 do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). `makes.woes` says
-which cards and biomes slow down a town and by how much, and `card_seconds` and `world_cards` are for the cards that the two players get. The shapes
+which cards and biomes slow down a town and by how much, and `card_seconds` (how often) and `world_cards` are for the cards that the two players get.
+`card_size` makes them smaller than omens, `card_town_share` is how often the computer aims at a town, `card_wild_metres`
+how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
 of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_makes.gd` for the rules.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,

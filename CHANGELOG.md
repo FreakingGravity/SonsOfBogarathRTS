@@ -37,8 +37,9 @@
 - **The world teaches the pieces.** When a world card lands, every nation may take one of the three pieces that answer
   it. There are twelve: Stilts, Reed Raft and Fish Hook for floods, Fur Walls, Fur Mittens and Ice Tooth for snow, Smoke
   Pots, Cap Knife and Spore Bag for blight, Deep Well, Water Skin and Dust Cloth for drought.
-- **The two players change the world.** Every four minutes, you and nation 2 each get one world card and choose where it
-  lands, and that can be a town. The other nations get none. Two new relics each give one more card to choose from.
+- **The two players change the world.** Every eight minutes, you and nation 2 each get one world card. Yours waits beside
+  the map until you pick it up and choose where it lands. That of nation 2 lands while you play on, mostly on land where
+  nobody lives. The other nations get none. Two new rare items each give one more card to choose from.
 - **The land matters to towns.** Floods leave ruins, which can be put up again for half the price once the ground is dry.
   Snow, blight and drought slow down the work until a piece makes them harmless. Hearths always stay dry and nobody dies.
 - Armies with rafts cross rivers and lakes. Nobody fights on the water.
