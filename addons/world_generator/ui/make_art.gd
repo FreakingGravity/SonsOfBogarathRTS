@@ -39,7 +39,8 @@ func _paint_all(bases: Dictionary, parts: Dictionary, mine: Dictionary, habit: S
 		remove_child(c)
 		c.queue_free()
 	_order.clear()
-	_order.assign(bases.keys() + parts.keys() + Array(WGMakes.KINDS))
+	# Animals have pictures of their own.
+	_order.assign(bases.keys().filter(func(id): return not bases[id].has("animal")) + parts.keys() + Array(WGMakes.KINDS))
 	size = Vector2i(_cell.x * _order.size(), _cell.y)
 	_stage()
 	for i in _order.size():
@@ -59,6 +60,8 @@ func _paint_all(bases: Dictionary, parts: Dictionary, mine: Dictionary, habit: S
 		elif b.for == "home":
 			var house := WGMakeMeshes.home(id)
 			_put_home(i, house if house else WGCityMeshes.hut(habit, age), [id] if not b.has("slots") else [])
+		elif b.for in WGMakes.MACHINES:
+			_put_hand(i, WGEngineMeshes.picture(b), true)
 		else:
 			_put_hand(i, WGMakeMeshes.picture(b), b.get("slot", "") in ["bag", "handle"])
 	render_target_update_mode = SubViewport.UPDATE_ONCE

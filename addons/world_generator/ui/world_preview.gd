@@ -532,6 +532,11 @@ func _describe_world() -> void:
 		_info.text += "\n\nCheck the map:\n" + "\n".join(_warnings)
 
 
+## What the towns and creatures need to know about a changed world. This runs on a thread, before anybody sees it.
+func _prepare(w: WGWorld, creatures: WGCreatures, maps: Array) -> Dictionary:
+	return {"herds": creatures.herds_of(w), "towns": WGTowns.prepare(w, maps)}
+
+
 ## An edit was worked out. Redraws only what changed.
 func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> void:
 	world = w
@@ -543,10 +548,11 @@ func _on_world_changed(w: WGWorld, areas: Dictionary, pictures: Dictionary) -> v
 		_space.scenery.replant(w, areas[_layer()])
 	_bogarite.use(w)
 	_bogarite_tools.world = w
-	_creatures.use(w)
+	var ready := _edit_tools.prepared
+	_creatures.use(w, ready.get("herds", [] as Array[Dictionary]))
 	_creature_tools.world = w
 	_giants.use(w)
-	_towns.use(w)
+	_towns.use(w, ready.get("towns", {}))
 	if _towns.makes:
 		_towns.makes.look(w, _editor.plays)
 	_armies.use(w)
@@ -1340,6 +1346,7 @@ func _build_ui() -> void:
 	_bogarite_tools.look_at.connect(_look_at)
 	_bogarite_tools.changed.connect(func(): _space.landmarks.dirty = true; _space.wake())
 	_edit_tools.world_changed.connect(_on_world_changed)
+	_edit_tools.preparing = func() -> Callable: return _prepare.bind(_creatures, _towns.maps())
 	_edit_tools.warned.connect(func(warnings: PackedStringArray): _warnings = warnings; _describe_world())
 	_map.visible = false
 	_hover = _label("", TEXT, false)

@@ -13,6 +13,18 @@
   An Ancestor Mound makes the buildings around it harder to pull down. The other nations play by the same rules.
 - The shelf has two tabs, **Town** and **Land**, and there are three new steps in What to do next. Saved campaigns still
   load, and their islands get deposits too.
+- **Cutscenes can be turned off** in Settings, from the main menu or the pause menu. Cards still land and change the
+  island, but the camera stays where it is. The choice is remembered.
+- **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a
+  moment after its cutscene, while towns and herds looked at the changed land. That now happens in the background, also
+  after edits with the brush. The flight to a card does less work in each frame.
+- **Mounts, vehicles and siege engines.** Two new unit cards, Riders and Siege Crew, use a body that you choose under
+  Crafting, War machines, and improve with pieces. A mount is an animal from the region around your hearth, and its riders
+  gain its speed and toughness. The Wheel opens the buggy and the bike, with a magic bogarite drive or a loud gas drive.
+  Siege Craft opens the catapult and the ballista. The Falling Star, the last research of the Stone Age, opens the Star
+  Mortar. It shells the whole battlefield, and an army that has one can shell a town from 900 m away: every star turns a
+  building into a ruin. Riders and crews are your own creature. The other nations use all of it by the same rules. All
+  numbers are in `82_engines.json`. Saved campaigns still load.
 - **Markets and trade.** A new building, the Market, lets nations swap goods. Drop goblins on it to make them traders, and
   click it to open or close it, to choose what you sell, keep and buy, and to shut out single nations. Traders walk to other
   markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also

@@ -593,8 +593,14 @@ static func describe(made: Dictionary) -> String:
 
 ## Lays out the herds, or moves them after the world changed. A herd belongs to its resource marker, so
 ## it stays the same as long as the marker does.
-func use(world: WGWorld) -> void:
-	herds.clear()
+## ready is what herds_of() found for the same world.
+func use(world: WGWorld, ready: Array[Dictionary] = []) -> void:
+	herds = herds_of(world) if ready.is_empty() else ready
+
+
+## Where the wild herds of a world live. Changes nothing, so it can run on a thread.
+func herds_of(world: WGWorld) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	for i in world.resources.size():
 		var r := world.resources[i]
 		if WGHash.unit(_seed, 7001, r.pos.x * 4099 + r.pos.y, r.layer) > SHARE:
@@ -610,7 +616,8 @@ func use(world: WGWorld) -> void:
 			continue
 		var limits: Array = animals[animal].get("herd", [3, 5])
 		var count := int(limits[0]) + int(WGHash.unit(_seed, 7003, r.pos.x * 4099 + r.pos.y, r.layer) * (int(limits[1]) - int(limits[0]) + 1))
-		herds.append({"id": herds.size(), "animal": animal, "layer": r.layer, "cell": spot, "count": count, "home": home, "near": i})
+		out.append({"id": out.size(), "animal": animal, "layer": r.layer, "cell": spot, "count": count, "home": home, "near": i})
+	return out
 
 
 ## Where the finished creatures of the nations live: beside their home base.

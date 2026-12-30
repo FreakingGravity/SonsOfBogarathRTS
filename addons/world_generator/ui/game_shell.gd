@@ -26,7 +26,7 @@ var lobby: WGLobby
 var campaign := false
 ## Where the settings are kept.
 var settings_file := SETTINGS
-var settings := {"fullscreen": false, "vsync": true, "ui_size": 1.0, "pixelated": true, "art_pixels": WGView3D.ART_PIXELS}
+var settings := {"fullscreen": false, "vsync": true, "ui_size": 1.0, "pixelated": true, "art_pixels": WGView3D.ART_PIXELS, "cutscenes": true}
 
 var _curtain: Control
 var _loading: Control
@@ -116,6 +116,7 @@ func _fresh_tool() -> void:
 	# Edits are finished before saving, also from the pause menu.
 	tool._edit_tools.process_mode = PROCESS_MODE_ALWAYS
 	tool.shown.connect(_on_shown)
+	tool._deck_tools.cutscenes_changed.connect(func(on: bool): settings.cutscenes = on; _keep_settings())
 	_apply_settings()
 
 
@@ -201,7 +202,9 @@ func _on_shown(made: bool) -> void:
 		tool._show_town.button_pressed = true
 	while tool and (tool._space.terrain.relief == null or tool._relief_thread):
 		await get_tree().process_frame
-	# One more look, so the first picture is ready behind the curtain.
+	# One more look, so the first picture is ready behind the curtain, and so is what cutscenes are made of.
+	if tool:
+		await tool._deck_tools.warm_up()
 	for i in 4:
 		await get_tree().process_frame
 	if at != At.LOADING:
@@ -609,9 +612,11 @@ func _show_settings(back: Callable) -> void:
 	fine.append(_slide(box, "Art pixels", 160, 900, 10, settings.art_pixels, func(v: float) -> String: return str(int(v)), func(v: float): settings.art_pixels = int(v); _apply_settings()))
 	fine[0].editable = settings.pixelated
 	fine[0].get_parent().modulate.a = 1.0 if settings.pixelated else 0.4
+	_tick(box, "Cutscenes", settings.cutscenes, func(on: bool): settings.cutscenes = on; _apply_settings())
 	# The size changes when the slider is let go, or it would run away from the mouse.
 	var s := _slide(box, "Size of the interface", 0.7, 2.0, 0.05, settings.ui_size, func(v: float) -> String: return "%d%%" % roundi(v * 100.0), func(v: float): settings.ui_size = v)
 	s.drag_ended.connect(func(_changed: bool): _apply_settings())
+	_words(box, "Without cutscenes, world cards still change the island, but the camera stays where it is.")
 	_words(box, "Fewer art pixels look rougher and run faster. Turning off the pixelated look draws everything smoothly and needs the most from your graphics card.")
 	_plate(box, "Back", func(): _apply_settings(); done.call()).grab_focus(true)
 
@@ -620,6 +625,7 @@ func _apply_settings() -> void:
 	WGView3D.show_pixels(get_tree(), settings.pixelated)
 	if tool:
 		tool._space.art_pixels = int(settings.art_pixels)
+		tool._deck_tools.cutscenes = settings.cutscenes
 		tool._pixels_row.visible = settings.pixelated and tool._space.sketch
 	if DisplayServer.get_name() == "headless":
 		return
