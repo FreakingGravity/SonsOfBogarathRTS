@@ -5,10 +5,10 @@ extends Node3D
 ## distance, so they can still be found from high above the map. In a match only what a nation has built is there, where
 ## it was built. Maps without towns have one of each for every nation, to try things out in the World tab.
 
-## Height of a shrine and radius of the largest ball in a pile, in metres.
+## Height of a shrine and size of a crystal, in metres. The largest spire is five times as tall as this.
 const SHRINE := 46.0
 const TOWN_SHRINE := 34.0
-const BALL := 9.0
+const CRYSTAL := 9.0
 ## How high the dragon lies on its hoard, in metres.
 const HOARD_TOP := 13.0
 ## Up to this distance they have their real size.
@@ -17,12 +17,10 @@ const NEAR := 1300.0
 const MOST := 2.6
 ## The magic moves only while a crystal is closer than this, so the view can rest.
 const ALIVE := 700.0
-## Balls of a pile as place and radius, against the largest ball. Home crystals have the first three.
-const PILE: Array[Vector4] = [Vector4(0, 1.05, 0, 1.0), Vector4(1.38, 0.62, 0.52, 0.62), Vector4(-1.18, 0.52, 0.78, 0.5),
-	Vector4(-1.02, 0.66, -0.95, 0.66), Vector4(0.62, 0.42, 1.38, 0.42), Vector4(1.0, 0.75, -1.12, 0.74), Vector4(0.44, 2.2, -0.42, 0.44)]
 ## Seconds for one round of a tower's work.
 const ROUND := 7.0
-const PILE_SIZE := {"home": 3, "wild": 5, "deep": 7}
+## Spires of a crystal, see WGCrystalMeshes.CLUSTER.
+const SPIRES := {"home": 3, "wild": 5, "deep": 7}
 ## Where the spheres lie on a shrine, against its height.
 const SOCKETS: Array[Vector3] = [Vector3(-0.25, 0.375, 0.17), Vector3(0, 0.375, 0.17), Vector3(0.25, 0.375, 0.17)]
 const SOCKET_BALL := 0.085
@@ -59,8 +57,12 @@ var clock := 0.0
 var _stone := ShaderMaterial.new()
 var _glass := ShaderMaterial.new()
 var _light := ShaderMaterial.new()
+var _facets := ShaderMaterial.new()
+var _rays := ShaderMaterial.new()
 var _shrines: MultiMesh
 var _beds: MultiMesh
+var _spires: MultiMesh
+var _sunlight: MultiMesh
 var _balls: MultiMesh
 var _glows: MultiMesh
 var _towers: Array[MultiMesh] = []
@@ -82,6 +84,14 @@ func _init() -> void:
 	_light.shader = preload("res://addons/world_generator/view3d/glow.gdshader")
 	_shrines = _add(_shrine_mesh(), _stone)
 	_beds = _add(_bed_mesh(), _stone)
+	# After the ink, so no lines of the land behind run across the crystal.
+	_facets.shader = preload("res://addons/world_generator/view3d/crystal.gdshader")
+	_facets.set_shader_parameter("sides", WGCrystalMeshes.sides())
+	_facets.render_priority = 101
+	_spires = _add(WGCrystalMeshes.spire(), _facets)
+	_rays.shader = preload("res://addons/world_generator/view3d/crystal_light.gdshader")
+	_rays.render_priority = 102
+	_sunlight = _add(WGCrystalMeshes.light(), _rays)
 	var ball := SphereMesh.new()
 	ball.radius = 1.0
 	ball.height = 2.0
@@ -126,12 +136,15 @@ func refresh(sketch: bool) -> void:
 	if world == null or terrain.relief == null:
 		return
 	for key in ["shape_map", "light_map", "world_size", "cells", "eye", "height_scale", "haze", "show_water", "submerged", "murk"]:
-		for m: ShaderMaterial in [_stone, _glass, _light, _liquid]:
+		for m: ShaderMaterial in materials():
 			m.set_shader_parameter(key, terrain.shared(key))
 	_glass.set_shader_parameter("sketch", sketch)
 	_liquid.set_shader_parameter("sketch", sketch)
+	_facets.set_shader_parameter("sketch", sketch)
 	var shrines := PackedFloat32Array()
 	var beds := PackedFloat32Array()
+	var spires := PackedFloat32Array()
+	var sunlight := PackedFloat32Array()
 	var balls := PackedFloat32Array()
 	var glows := PackedFloat32Array()
 	var tanks := PackedFloat32Array()
@@ -151,18 +164,21 @@ func refresh(sketch: bool) -> void:
 		var at := _ground(c.pos)
 		var far := terrain.camera.position.distance_to(at)
 		moving = moving or far < ALIVE
-		var r := BALL * _growth(far) * (1.25 if c.kind == "deep" else 1.0)
-		var full := bogarite.power_of(c.id) / maxf(c.power, 1.0) if bogarite else 1.0
+		var r := CRYSTAL * _growth(far) * (1.25 if c.kind == "deep" else 1.0)
+		var full := clampf(bogarite.power_of(c.id) / maxf(c.power, 1.0), 0.0, 1.0) if bogarite else 1.0
+		var mined: bool = bogarite != null and bogarite.towers.has(c.id)
 		_put(beds, at, Vector3.ZERO, r, Vector4(1.0, 1.0, c.id * 2.4, 0.0), Color.WHITE)
-		for i: int in PILE_SIZE[c.kind]:
-			var spot := PILE[i]
-			var off := Vector3(spot.x, spot.y, spot.z).rotated(Vector3.UP, c.id * 1.7) * r
-			_put(balls, at, off, spot.w * r, Vector4(off.x, off.z, full * 0.6, i * 1.9 + c.id), color)
-		_put(glows, at, Vector3(0, r, 0), r * 3.6, Vector4(0, 0, (0.08 + 0.3 * full) * (1.0 if layer < 0 else 1.7), 0), color)
+		for i: int in SPIRES[c.kind]:
+			_put_spire(spires, at, WGCrystalMeshes.placed(i, r, c.id * 1.7, mined), Vector2(full, i * 1.9 + c.id))
+		var high := 1.2 if mined else 2.4
+		_put(glows, at, Vector3(0, r * high, 0), r * (2.4 + high), Vector4(0, 0, (0.06 + 0.22 * full) * (1.0 if layer < 0 else 1.9), 0), color)
+		if layer < 0 and not terrain.submerged:
+			var tip := WGCrystalMeshes.placed(0, r, c.id * 1.7, mined) * WGCrystalMeshes.TIP
+			_put(sunlight, at, Vector3.ZERO, r * (0.45 if mined else 1.0), Vector4(tip.x, tip.z, 0.45 + 0.55 * full, c.id), Color.WHITE)
 		if bogarite and bogarite.towers.has(c.id):
 			var tier: int = mini(bogarite.towers[c.id].tier, _towers.size() - 1)
 			working = working or far < ALIVE
-			_put_tower(c.id, tier, at, r / BALL, full, [towers[tier], hoops, tanks, balls, glows])
+			_put_tower(c.id, tier, at, r / CRYSTAL, full, [towers[tier], hoops, tanks, balls, glows])
 	var parts := {"refinery": refineries, "assembly": assemblies, "storage": storages, "claws": claws, "tanks": tanks, "balls": balls, "glows": glows, "shrine": shrines}
 	var match_on: bool = towns != null and towns.exists() and bogarite != null and bogarite.matched
 	if match_on:
@@ -187,7 +203,7 @@ func refresh(sketch: bool) -> void:
 				_put_workshop(s, parts)
 		if layer < 0 and dragon and dragon.exists() and not dragon.nations.is_empty():
 			_put_lair([hoards, balls, glows])
-	var pairs: Array[Array] = [[_shrines, shrines], [_beds, beds], [_balls, balls], [_glows, glows], [_tanks, tanks], [_hoops, hoops],
+	var pairs: Array[Array] = [[_shrines, shrines], [_beds, beds], [_spires, spires], [_sunlight, sunlight], [_balls, balls], [_glows, glows], [_tanks, tanks], [_hoops, hoops],
 			[_hoards, hoards], [_claws, claws], [_refineries, refineries], [_assemblies, assemblies], [_storages, storages]]
 	for tier in _towers.size():
 		pairs.append([_towers[tier], towers[tier]])
@@ -204,7 +220,7 @@ func refresh(sketch: bool) -> void:
 
 
 func materials() -> Array[ShaderMaterial]:
-	return [_stone, _glass, _light, _liquid]
+	return [_stone, _glass, _light, _liquid, _facets, _rays]
 
 
 ## The dragon's bed, with the spheres it was paid, and the fire it breathes while it collects.
@@ -378,7 +394,14 @@ func _put(rows: PackedFloat32Array, at: Vector3, off: Vector3, s: float, custom:
 		tint.r, tint.g, tint.b, 1.0, custom.x, custom.y, custom.z, custom.w])
 
 
-## A rough bed of stone that holds a pile of balls.
+func _put_spire(rows: PackedFloat32Array, at: Vector3, put: Transform3D, state: Vector2) -> void:
+	var b := put.basis
+	var o := put.origin
+	rows.append_array([b.x.x, b.y.x, b.z.x, at.x + o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, at.z + o.z,
+		color.r, color.g, color.b, 1.0, o.x, o.z, state.x, state.y])
+
+
+## The rough stone that crystals grow out of.
 static func _bed_mesh() -> ArrayMesh:
 	var m := WGPropMeshes.new()
 	m.shadow(2.0, 1.4)
