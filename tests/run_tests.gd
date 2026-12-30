@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, warships, land. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, research_screen, warships, card_photos, land. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "warships", "machines", "machines_screen", "land"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "research_screen", "warships", "card_photos", "machines", "machines_screen", "land"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2644,7 +2644,7 @@ func battles() -> void:
 		ok(x.groups.map(func(g): return [g.nerve, g.folk.map(func(one): return one.health), x._under(g, "slow"), x._under(g, "haste"), x._under(g, "hide"), x._under(g, "blind"), g.heard, g.dizzy]).hash() != before, "%s does something" % id)
 		ok(WGDeckHud.picture(id) != null, "%s has a picture" % id)
 	for i in tables.ideas:
-		ok(WGDeckHud.picture(i.id) != null, "%s has a picture" % i.id)
+		ok(WGDeckHud.picture(i.id) != null or i.has("icon"), "%s has a picture" % i.id)
 	# Slingers keep the stones they have picked up.
 	var s := _battle(f, tables, "kingdom", ["slings"], ["clubs"])
 	s.ready(0)
@@ -3664,8 +3664,8 @@ func city_screen() -> void:
 	show.dirty = true
 	for i in 5:
 		await process_frame
-	ok(t.habit(0) == "roost" and show._cities[0].plan.habit == "roost" and show._age == 3, "a creature with wings and a later age change the city")
-	ok(show._cities[0].rows.has("city_wall_star") and show._cities[0].rows.has("city_bridge"), "with bastions and rope bridges")
+	ok(t.habit(0) == "roost" and show._cities[0].plan.habit == "roost" and show._cities[0].rows.keys().any(func(k): return k.ends_with("~3")), "a creature with wings and a later age change the city")
+	ok(show._cities[0].rows.keys().any(func(k): return k.begins_with("city_wall_star")) and show._cities[0].rows.keys().any(func(k): return k.begins_with("city_bridge")), "with bastions and rope bridges")
 	# One more house at a time.
 	var count: float = show._cities[0].shown
 	t.towns[0].most = 50
@@ -5841,6 +5841,55 @@ func research() -> void:
 	ok(not a.works.switch_assembly(0) and me.buildings.any(func(b): return b.get("off", false)), "the assembly can be paused")
 
 
+## The tree on the screen: every idea has its own place, and scholars can be sent to one.
+func research_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	ui._config.world_seed = 5
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	await process_frame
+	ui._show_town.button_pressed = true
+	for i in 10:
+		await process_frame
+	var t: WGTowns = ui._towns
+	var a: WGArmies = ui._armies
+	var me: Dictionary = t.towns[0]
+	me.goods.merge({"food": 900.0, "wood": 900.0, "stone": 900.0}, true)
+	t._add_building(me, "rock", t._choose_spot(me, "rock"), 1.0)
+	var tree: WGResearchTree = ui._research_tree
+	ui._town_hud.research_wanted.emit("rock")
+	for i in 5:
+		await process_frame
+	ok(tree.visible, "the tree opens from the town")
+	var ids: Array = a.research.open_ideas(0).map(func(i): return i.id)
+	ok(ids.all(func(id): return tree.spots.has(id)), "every idea has a place on it")
+	var apart := INF
+	for i in ids.size():
+		for j in i:
+			apart = minf(apart, tree.spots[ids[i]].distance_to(tree.spots[ids[j]]))
+	ok(apart > WGResearchTree.R * 2.0, "and none lies on another (%d)" % apart)
+	ok(ids.all(func(id): return id == "next_age" or not tree.unlocks(id).is_empty() or a.research.idea(id).rule != ""), "each says what it brings")
+	tree.send("thick_skin", "evolution")
+	ok(me.war.studies.is_empty(), "nobody studies without the building for it")
+	tree.send("tapping", "tech")
+	for i in 5:
+		await process_frame
+	ok(me.war.studies == ["tapping"], "an elder can be sent to an idea")
+	tree.close()
+	for i in 5:
+		await process_frame
+	ok(not tree.visible, "and it closes again")
+	ui.queue_free()
+	root.size = small
+	await process_frame
+
+
 ## Warships: which kind, how far they get, and how they fight.
 func warships() -> void:
 	var tables := WGTables.load_default()
@@ -6172,6 +6221,42 @@ func machines_screen() -> void:
 	ui.queue_free()
 	root.size = small
 	await process_frame
+
+
+## The pictures of cards with the creature on them. Without a window only what would be taken can be checked.
+func card_photos() -> void:
+	var t := WGTables.load_default()
+	var creatures := WGCreatures.new(null, t)
+	creatures.gather(2, 4)
+	creatures.choose_body(0, "two_legged")
+	var photos := WGCardPhotos.new()
+	root.add_child(photos)
+	photos.set_process(false)
+	photos.pose(creatures, 0, t)
+	ok(photos.is_done(), "goblins stay on the drawn pictures")
+	creatures.nation(0).cards = ["winter_coat"]
+	creatures.nation(0).done = true
+	t.items[0].photo = false
+	t.items[1].photo = {"at": "right", "size": 0.4}
+	photos.pose(creatures, 0, t)
+	var ids: Array = photos._queue.map(func(q): return q.id)
+	ok(not t.items[0].id in ids and photos._queue[0].id == t.items[1].id and photos._queue[0].how.at == "right", "a card can say how its picture is taken")
+	for card: Dictionary in t.items.slice(1) + t.ideas + t.battle_cards + t.cards:
+		ok(card.id in ids, card.id + " shows the creature")
+	var before := photos._queue.size()
+	photos.pose(creatures, 0, t)
+	ok(photos._queue.size() == before, "the same creature is not taken twice")
+	for i in 2:
+		WGDeckHud.picture("crown_of_branches")
+	ok(photos._queue.size() == before + 1 and photos._queue[-1].made.cards == ["winter_coat", "crown_of_branches"], "a creature card shows the creature with it on")
+	photos.try_on(creatures, 0, ["stilts", "second_lunchbox"])
+	ok(photos._queue.size() == 1 and photos._queue[0].made.cards == ["winter_coat", "stilts"], "and in the lobby those of the hand")
+	ok(WGCardPhotos._drawn("no_such_card", {"color": "#8a5fb0"}).get_size() == WGCardPhotos.SIZE, "a card without a drawing gets paper")
+	photos.queue_free()
+	WGCardPhotos.forget()
+	await process_frame
+
+
 ## Cities, deposits of scarce goods, and land that armies claim and take.
 func land() -> void:
 	var tables := WGTables.load_default()

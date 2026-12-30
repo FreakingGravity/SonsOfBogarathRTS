@@ -557,6 +557,9 @@ func _draw_idea(id: String) -> void:
 		draw_polygon(inner, paint, uv, picture)
 	else:
 		draw_colored_polygon(inner, color.darkened(0.45) * light)
+		# Without a picture it shows what the idea is about.
+		if i.has("icon") and paint_model.is_valid():
+			paint_model.call(self, i.icon, Rect2(at - Vector2.ONE * r * 0.72, Vector2.ONE * r * 1.44), light)
 	if studies:
 		_fill_up(of, at, r * 0.84, armies.towns.towns[player].war.ideas.get(id, 0.0), color)
 	# Glass shines, and shells have spots.

@@ -961,12 +961,12 @@ func _army_target(cell: Vector2) -> Dictionary:
 			return {"home": true, "base": b.id} if armies.is_base(b) else {"home": true}
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false):
 			return {"player": on.player, "camp": on.id}
-		# Artillery fires from afar, unless it is sent to the hearth itself.
-		if _held.has("army") and not towns.kinds[b.kind].get("start", false) and not armies.can_topple(on.player, on.id) and not armies.mortars(armies.army(player, _held.army)).is_empty():
-			return {"player": on.player, "shell": true}
 		if armies.can_topple(on.player, on.id):
 			return {"player": on.player, "raze": on.id}
 		var heart := towns.nearest_hearth(on.player, b.at)
+		# Artillery fires from afar, unless it is sent to the hearth itself.
+		if _held.has("army") and heart == towns.hearth(on.player) and on.id != heart.id and not armies.mortars(armies.army(player, _held.army)).is_empty():
+			return {"player": on.player, "shell": true}
 		return {"player": on.player, "town": true} if heart == towns.hearth(on.player) else {"player": on.player, "town": true, "city": heart.id}
 	var chip := _ground_at(_mouse)
 	if chip < 0:
@@ -1209,7 +1209,7 @@ func _draw_models() -> void:
 	for kind: String in towns.kinds:
 		if not towns.kinds[kind].get("start", false):
 			_order.append(kind)
-			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036)])
+			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036)])
 	for good in WGTowns.ALL:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])

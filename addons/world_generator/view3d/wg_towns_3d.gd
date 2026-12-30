@@ -234,6 +234,10 @@ func people(player: int) -> WGPeople:
 	return _kinds[player]
 
 
+func everybody_ready() -> bool:
+	return not _kinds.is_empty() and _kinds.all(func(p): return p.ready)
+
+
 ## One kind after the other in a thread, the player's own first.
 func _sculpt_next() -> void:
 	if _task >= 0:

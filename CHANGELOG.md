@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Research is a tree.** Three branches, Tech, Evolution and Bogarite, each studied in its own building: the Elder Stone,
+  the Brood Pool and the Bogarite Refinery. Click one, or the Research page, to open the tree. Pull it around, zoom, and
+  drop a scholar on an idea. The Second Circle allows one more of each building. The more a nation learns, the more the
+  world stirs. At the top waits The Next Age, which takes the nation into the next age in the middle of a match.
+- **Bogarite in matches.** The ready-made bogarite buildings are gone from the map. Research Tapping the Crystals, then
+  build an Extraction Tower on a crystal. Bogarite pays for research and warships. An Orb Assembly turns it into spheres,
+  and three spheres in a World Shrine let you play a world card. The shelf has a third tab for all of this.
+- **Warships.** In the next age a Shipyard builds one kind of ship for each people: airship, burrower, warboat or
+  submarine. An army with a ship can reach nations on land, under water and underground. The numbers of all of this are
+  in `88_research.json`.
+- **Your creature is on the cards.** The game takes the pictures itself. In the lobby, every card shows your creature
+  as it would be with that card, and changes when you play one. In the game, your creature stands in the pictures
+  of world cards, battle cards, research, relics and ages. New cards get a picture without anybody drawing one.
+- **Found new cities.** The New Hearth is built on free land, far from every other hearth. Three goblins walk there and
+  settle. Each city gives room for one more army and 15 more goblins, and armies can live there. An enemy who storms it
+  takes the city with everything around it. A first hearth can't be taken.
+- **Scarce goods.** Flint, hides and bone come only from a few deposits, which the map marks. Shields, sneaks, ragers,
+  drums, tuskers and many bases and pieces need them. Every nation has one deposit nearby, and more lie toward its
+  neighbors. They are worked from a Flint Pit, a Hunting Lodge or a Bone Dig, and can be traded on the Market.
+- **Claim and take land.** An army on free land can build a Border Totem, a Watch Fire, a Thorn Fence or a War Camp.
+  An army that is dropped on such a building of an enemy pulls it down, and puts up a totem of its own where one fell.
+  An Ancestor Mound makes the buildings around it harder to pull down. The other nations play by the same rules.
+- The shelf has two tabs, **Town** and **Land**, and there are three new steps in What to do next. Saved campaigns still
+  load, and their islands get deposits too.
 - **Cutscenes can be turned off** in Settings, from the main menu or the pause menu. Cards still land and change the
   island, but the camera stays where it is. The choice is remembered.
 - **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a
@@ -14,17 +38,6 @@
   Mortar. It shells the whole battlefield, and an army that has one can shell a town from 900 m away: every star turns a
   building into a ruin. Riders and crews are your own creature. The other nations use all of it by the same rules. All
   numbers are in `82_engines.json`. Saved campaigns still load.
-- **Found new cities.** The New Hearth is built on free land, far from every other hearth. Three goblins walk there and
-  settle. Each city gives room for one more army and 15 more goblins, and armies can live there. An enemy who storms it
-  takes the city with everything around it. A first hearth can't be taken.
-- **Scarce goods.** Flint, hides and bone come only from a few deposits, which the map marks. Shields, sneaks, ragers,
-  drums, tuskers and many bases and pieces need them. Every nation has one deposit nearby, and more lie toward its
-  neighbors. They are worked from a Flint Pit, a Hunting Lodge or a Bone Dig, and can be traded on the Market.
-- **Claim and take land.** An army on free land can build a Border Totem, a Watch Fire, a Thorn Fence or a War Camp.
-  An army that is dropped on such a building of an enemy pulls it down, and puts up a totem of its own where one fell.
-  An Ancestor Mound makes the buildings around it harder to pull down. The other nations play by the same rules.
-- The shelf has two tabs, **Town** and **Land**, and there are three new steps in What to do next. Saved campaigns still
-  load, and their islands get deposits too.
 - **Markets and trade.** A new building, the Market, lets nations swap goods. Drop goblins on it to make them traders, and
   click it to open or close it, to choose what you sell, keep and buy, and to shut out single nations. Traders walk to other
   markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also

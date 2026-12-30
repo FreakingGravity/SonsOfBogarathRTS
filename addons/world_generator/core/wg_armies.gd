@@ -468,8 +468,8 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 
 
 ## Sends an army somewhere. target is { home: true }, also with { base: building } to live somewhere else from now on, { cell }, { player,
-## raze: building } to pull something down, { player, town: true, city: building } for a city other than the first, { crystal: id }, { player, shell: true } to shell a town from afar
-## with a Star Mortar, { player,
+## raze: building } to pull something down, { player, town: true, city: building } for a city other than the first, { crystal: id }, { player, town: true }, { player,
+## shell: true } to shell a town from afar with a Star Mortar, { player,
 ## camp: building } to rob the sledges on their way, { player, army }, or { spy: player } to catch a spy that this
 ## nation has noticed. Returns why not, or "".
 func order(player: int, id: int, target: Dictionary) -> String:

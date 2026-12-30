@@ -16,9 +16,10 @@ const FOLDER := "res://addons/world_generator/handbook/"
 const FILE := FOLDER + "handbook.json"
 ## The sheets of small pictures: size of one, and what is on it in this order.
 const SHEETS := {
-	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy", "riders", "siege"]],
+	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy", "riders", "siege", "airship", "burrower", "longboat", "submarine"]],
 	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]],
-	"land": [Vector2(56, 56), ["new_hearth", "flint_pit", "hunting_lodge", "bone_dig", "watch_fire", "thorn_fence", "war_camp", "ancestor_mound", "flint", "hides", "bone"]]}
+	"land": [Vector2(56, 56), ["new_hearth", "flint_pit", "hunting_lodge", "bone_dig", "watch_fire", "thorn_fence", "war_camp", "ancestor_mound", "flint", "hides", "bone"]],
+	"bogarite": [Vector2(56, 56), ["pool", "refinery", "tower", "assembly", "storage", "shrine", "shipyard"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
 const SENSES := {"eyes": "True sight", "nose": "Scents spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
@@ -622,3 +623,7 @@ func _add_cards(id: String) -> void:
 	var wide := WGPaper.CARD * _card
 	for one: Array in _faces(id):
 		flow.add_child(_canvas(wide, func(on: Control): WGPaper.card(on, one[0], Rect2(Vector2.ZERO, wide), func(box: Rect2): WGPaper.sign(on, one[1], Color(str(one[0].color)), box))))
+	# Pictures that are still being taken appear one by one.
+	if is_instance_valid(WGCardPhotos.now):
+		for c: Control in flow.get_children():
+			WGCardPhotos.now.taken.connect(c.queue_redraw.unbind(1))

@@ -202,7 +202,12 @@ Cards go in the same files, in a `"cards"` list. The built-in ones are in
   - `freeze`: water turns to ice.
   - `ground`: a `shape` of `rift`, `volcano`, `crater`, `island` or `hill`, with its `metres`.
   - `pits`: shell holes, `metres` deep.
-- For a picture, add `world_cards/<id>.png`, 232 x 144 pixels.
+- The game takes the picture itself: the player's creature on paper in the card's `color`. This goes for every kind of
+  card. A drawing of the scene can go behind it as `addons/world_generator/cards/<id>.png`, 232 x 144 pixels.
+  `"photo": {"look": "away", "at": "right", "size": 0.5}` sets how the creature stands (`look` is `front` or `away`, `at`
+  is `left`, `middle` or `right`), and `"photo": false` leaves it out. A picture in `world_cards/<id>.png` is always
+  shown as it is. To see all cards at once, run
+  `godot --path . -s res://tests/card_pictures.gd -- two_legged ricochet_pot,winter_coat user://cards.png`.
 - `scene` picks the cutscene: `meteor`, `volcano`, `rift`, `island`, `quake`, `rain`, `drought`, `frost`,
   `snow`, `fire`, `spores`, `golden_rain`, `moon` or `growth`.
   Without it, the card gets one that fits its effects.
