@@ -6120,6 +6120,28 @@ func defenses() -> void:
 	ok(open.walls == 0 and not open.heard.has("breach"), "without a wall there is nothing to break")
 	ok(shut.walls > 3 and shut.heard.has("breach"), "gangs on foot break through a palisade")
 	ok(high.heard.has("netted") and not high.heard.has("breach"), "flyers skip the wall, and a cage nets them")
+	# An airship over a cage.
+	mine.wall = {"level": 0, "left": 1.0, "next": -1.0}
+	var above := WGArmies._make({"type": "town", "seed": 1, "sides": [{"player": foe.player, "gangs": _gangs(["airship"])}, {"player": mine.player, "gangs": _gangs(["clubs", "clubs"])}]},
+		a._land_of({"type": "town", "seed": 1, "at": t.hearth(mine.player).at, "come": Vector2(1, 0.2), "sides": [{"player": foe.player}, {"player": mine.player}]}), w, tables)
+	var trapped := above.works.filter(func(x): return x.kind == "net_cage")
+	ok(not trapped.is_empty(), "there is a cage on the field")
+	if trapped:
+		var blimp: Dictionary = above.groups.filter(func(g): return g.kind == "airship")[0]
+		var guard: Dictionary = above.groups.filter(func(g): return g.kind == "clubs")[0]
+		above.stage = "fight"
+		guard.at = above.groups.filter(func(g): return g.side == 1 and g.kind == "chief")[0].at
+		ok(above._aloft(blimp) and above.refusal(1, guard.id, "hit", blimp.id) == "Only stones and shots reach it up there.", "an airship flies out of reach")
+		blimp.at = trapped[0].at + Vector2(20, 0)
+		trapped[0].wait = 0.0
+		above._work_works()
+		ok(blimp.netted > 0.0 and not above._aloft(blimp) and above.refusal(1, guard.id, "hit", blimp.id) == "", "until a net pulls it down, then clubs can hit it")
+		blimp.netted = 0.01
+		trapped[0].wait = 99.0
+		for x in above.works:
+			x.wait = 99.0
+		above._work_works()
+		ok(above._aloft(blimp), "and it rises again when it gets free")
 	var again: Dictionary = fight.call([], 1)
 	ok(str(again.result) == str(shut.result), "the same battle ends the same")
 	d.after(shut.result)
