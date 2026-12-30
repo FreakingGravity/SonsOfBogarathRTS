@@ -755,7 +755,7 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 	if shown >= plan.houses.size() - WGCity.STEP * 0.5:
 		far = INF
 	_cities[t.player].far = minf(far, plan.reach + 30.0)
-	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#a9a493"), Color("#8f8b86")][clampi(age, 0, 4)]
+	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#aba28e"), Color("#a9a493"), Color("#8f8b86")][clampi(age, 0, 5)]
 	for s in plan.streets:
 		var key := "city_canal" if s.kind == "canal" else "city_street"
 		# The first ages only have trodden earth, see WGTownGround.
@@ -771,7 +771,7 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 				var b: Dictionary = plan.houses[j]
 				var long: float = a.at.distance_to(b.at) * m
 				if long < 24.0 and (i + j) % 3 == 0:
-					add.call("city_bridge", _stretch(a.at, b.at, 1.0, 1.0, [11.0, 13.0, 16.0, 18.0, 21.0][clampi(age, 0, 4)] * minf(a.size, b.size), Color.WHITE))
+					add.call("city_bridge", _stretch(a.at, b.at, 1.0, 1.0, [11.0, 13.0, 16.0, 17.0, 18.0, 21.0][clampi(age, 0, 5)] * minf(a.size, b.size), Color.WHITE))
 	for y in plan.yards:
 		if y.at.distance_to(middle) * m <= far:
 			add.call("city_yard" + aged, _row(_ground(y.at), 0.0, 1.0, y.turn))

@@ -664,8 +664,11 @@ func _needs_itself(id: String, from: String, seen: Array) -> bool:
 func _check_campaign() -> void:
 	if campaign.is_empty():
 		return
-	for key in ["islands", "needs", "embers", "embers_to_win", "city_folk", "city_seconds", "city_embers", "hold_seconds", "doom_seconds"]:
+	for key in ["islands", "needs", "embers", "claim_seconds", "least_nodes", "reset_seconds", "doom_seconds"]:
 		_check_number(campaign, key, "Campaign", 1.0)
+	var modes: Variant = campaign.get("modes")
+	if not modes is Dictionary or not modes.has("pve") or not modes.values().all(func(m): return m is Dictionary and m.get("players") is Array and not m.players.is_empty()):
+		errors.append("Campaign: modes must have \"pve\", and each needs its players")
 	if not campaign.get("feats") is Dictionary:
 		errors.append("Campaign: feats must be an object")
 	else:
@@ -673,6 +676,8 @@ func _check_campaign() -> void:
 			_check_number(campaign.feats, key, "Campaign feats", 0.0)
 	if ages.is_empty():
 		errors.append("Campaign: there must be an age to start in")
+	elif ages[0].get("reset", false):
+		errors.append("Campaign: the first age can't be one that only the great reset leads to")
 	var known := {}
 	for c in cards:
 		known[c.id] = true
@@ -687,7 +692,7 @@ func _check_campaign() -> void:
 			errors.append("Campaign: there must be an ending for \"%s\"" % how)
 	for e in endings:
 		var title := "Ending \"%s\"" % e.id
-		if not str(e.get("how", "")) in WGCampaign.HOW:
+		if not str(e.get("how", "")) in WGCampaign.HOW and e.get("how", "") != WGCampaign.PAST:
 			errors.append("%s: how must be one of %s" % [title, ", ".join(WGCampaign.HOW)])
 		for id in e.get("cards", []) + ([e.get("omen", ""), e.get("scene", "")] if e.get("how", "") == "doom" else []):
 			if not known.has(id):

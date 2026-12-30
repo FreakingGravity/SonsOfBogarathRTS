@@ -27,8 +27,7 @@ const NUMBERS: PackedStringArray = ["slots", "armies", "talk", "eyes", "halls", 
 var rules := {}
 var ideas: Array[Dictionary] = []
 var towns: WGTowns
-## How many ages there are.
-var ages := 1
+var ages: Array[Dictionary] = []
 var armies: WGArmies:
 	get: return _armies.get_ref()
 
@@ -42,7 +41,7 @@ func _init(of: WGArmies, tables: WGTables) -> void:
 	towns = of.towns
 	rules = tables.research
 	ideas = tables.ideas
-	ages = maxi(tables.ages.size(), 1)
+	ages = tables.ages
 	for i in ideas:
 		_by_id[i.id] = i
 	for t in towns.towns:
@@ -133,8 +132,18 @@ func most_halls(player: int) -> int:
 
 ## The age a nation would go on to, or -1 after the last one.
 func next_age(player: int) -> int:
-	var next := towns.age_of(player) + 1
-	return next if next < ages else -1
+	var now := towns.age_of(player)
+	var next := age_after(ages, now)
+	return next if next > now else -1
+
+
+## The number of the age after another one, or the same if it is the last. Ages marked "reset" are left out, because only the
+## great reset leads to them, see WGCampaign.
+static func age_after(some: Array, now: int) -> int:
+	for i in range(now + 1, some.size()):
+		if not some[i].get("reset", false):
+			return i
+	return maxi(now, 0)
 
 
 ## Every idea a nation can see: there is nothing after the last age.
@@ -207,7 +216,7 @@ func _learn(t: Dictionary, i: Dictionary) -> void:
 	refresh(t)
 	if i.gives.has("age"):
 		if rules.get("age_in_match", true):
-			t.era = mini(towns.age_of(t.player) + 1, ages - 1)
+			t.era = age_after(ages, towns.age_of(t.player))
 			aged.emit(t.player, t.era)
 		else:
 			t.head_start = 1

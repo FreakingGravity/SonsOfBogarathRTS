@@ -46,6 +46,8 @@ var perks := {}
 var age := {}
 ## Whom a nation that runs itself should go for first, as a target of order(), by player.
 var grudges := {}
+## Who controls the bogarite nodes, once there is a campaign. See WGNodes.
+var nodes: WGNodes
 ## The spy of every nation, who is no part of any army.
 var spies: WGSpies
 ## Who leads the armies.
@@ -1512,6 +1514,8 @@ func _claim_of(player: int, at: Vector2) -> Dictionary:
 
 
 func _go_to_war(t: Dictionary, a: Dictionary) -> void:
+	if nodes and nodes.beaten.call(t.player):
+		return
 	var home: Vector2 = towns.hearth(t.player).at
 	var others := towns.towns.filter(func(o): return o.player != t.player and (not ships.of(a).is_empty() or ships.reaches(t.player, t.home, o.home)))
 	# Walls that this army can't get past in good time make a town look further away.
@@ -1544,7 +1548,10 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 				var spot := Vector2(c.pos)
 				if c.layer == WGWorld.layer_of(t.home) and c.kind == "wild" and (best.is_empty() or home.distance_to(spot) < home.distance_to(Vector2(best.pos))):
 					best = c
-			if best:
+			var next := nodes.wanted(t.player) if nodes else -1
+			if next >= 0:
+				target = {"crystal": next}
+			elif best:
 				target = {"crystal": best.id}
 		if order(t.player, a.id, target) == "":
 			happened.emit(t.player, "left", a.id)

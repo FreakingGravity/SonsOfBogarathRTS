@@ -466,7 +466,8 @@ func _on_news(who: int, them: int, what: String) -> void:
 	match what:
 		"ember":
 			if who == player:
-				announce("You captured an ember from nation %d. %d of %d." % [them + 1, campaign.stands[who].taken, int(campaign.rules.embers_to_win)])
+				var left: int = campaign.stands[them].home + campaign.stands[them].taken
+				announce("You captured an ember from nation %d. %s" % [them + 1, "Its hearth has %d left." % left if left > 0 else "It was the last one."])
 			elif them == player:
 				announce("%s has stolen an ember from your hearth!" % nation)
 			else:
@@ -474,17 +475,28 @@ func _on_news(who: int, them: int, what: String) -> void:
 		"cold":
 			if them == player:
 				announce("Your hearth has gone cold. Storm a town and bring back an ember.")
-		"city":
-			var short: bool = campaign.embers_for_city(who) > campaign.stands[who].taken
-			announce(("Your town has become a city." + (" Capture an ember to claim victory with it." if short else " Hold it to win the island.")) if who == player else "%s has built a city." % nation)
+			elif who == player and armies.towns.hearths(them).size() > 1:
+				announce("The hearth of nation %d is cold. Take its other cities to beat it." % (them + 1))
+		"beaten":
+			announce("You have beaten nation %d. Its bogarite nodes are yours." % (them + 1) if who == player else "Nation %d has been beaten." % (them + 1))
+		"node":
+			view.landmarks.dirty = true
+			var mine: int = campaign.nodes.of(player).size()
+			if who == player:
+				announce("You control another bogarite node. %d of %d." % [mine, campaign.nodes.needed()])
+			elif them == player:
+				announce("%s has taken a bogarite node from you. %d of %d." % [nation, mine, campaign.nodes.needed()])
+		"reset":
+			announce(("You control most of the bogarite. Keep it for %d seconds, and the great reset wins the island." if who == player else nation + " controls most of the bogarite. Take a node back within %d seconds!") % int(campaign.rules.reset_seconds))
+		"safe":
+			announce("You lost a node, and the great reset has stopped." if who == player else "%s lost a node, and the great reset has stopped." % nation)
 		"age":
 			announce(("Your nation has entered the %s. Your people can build a Shipyard now." if who == player else nation + " has entered the %s.") % campaign.age_of(who).name)
 			if who == player:
 				show_models()
 				paint_makes()
 			view.towns.dirty = true
-		"sits": announce("You have held the crystals for half of the time needed to win." if who == player else "%s has held the crystals for half of the time needed to win." % nation)
-		"ahead": announce("You are close to winning the island. The other nations are turning on you." if who == player else "%s is close to winning the island!" % nation)
+		"ahead": announce("You are close to winning the island. The other nations can see it too." if who == player else "%s is close to winning the island!" % nation)
 
 
 func _on_awarded(one: Dictionary, how: String) -> void:
@@ -1238,7 +1250,8 @@ func _held_text() -> String:
 	if _target.has("raze"):
 		return "Tear down the %s of nation %d" % [towns.kinds[towns.building(_target.player, _target.raze).kind].name, _target.player + 1]
 	if _target.has("crystal"):
-		return "Hold this crystal"
+		var who := campaign.nodes.owner_of(_target.crystal) if campaign else -1
+		return "Hold this node, it is yours" if who == player else ("Take this node from nation %d" % (who + 1) if who >= 0 else "Take this node")
 	if _target.has("camp"):
 		return "Raid the sledges of nation %d" % (_target.player + 1)
 	if _target.has("spy"):
@@ -1778,6 +1791,9 @@ func _draw_chart() -> void:
 	draw_rect(Rect2(box.position.x + 14, box.position.y - 2, 12, box.size.y + 4), INK)
 	draw_rect(Rect2(box.position.x + 16, box.position.y, 8, box.size.y), view.towns.colors[player % view.towns.colors.size()])
 	_ink(box.position + Vector2(36, 26), "Island %d of %d" % [campaign.island, int(campaign.rules.islands)], 21)
+	if not campaign.ends():
+		# Nothing burns down where the world doesn't end.
+		return
 	var left := campaign.time_left() / float(campaign.rules.doom_seconds)
 	var foot := box.position + Vector2(box.size.x + 32, box.size.y + 2)
 	var high := 8.0 + 34.0 * left
@@ -2221,7 +2237,7 @@ func _draw_tag() -> void:
 		_draw_goal(board.tell(_over.board))
 		return
 	elif _over.has("chart"):
-		text = "Sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "Your boat is ready to sail"
+		text = "Your boat is ready to sail" if not campaign.over.is_empty() else ("Sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.ends() else "Sea chart")
 	elif _over.has("spy"):
 		var s := armies.spies.spy(_over.spy)
 		text = "Your spy. %s%s" % [WGWarBook.spy_state(s), ". Discovered, betrayed by " + WGSpies.MARKS.get(s.how, "") if not s.seen.is_empty() else ""] if _over.spy == player else "Spy of nation %d, betrayed by %s" % [_over.spy + 1, WGSpies.MARKS.get(s.get("how", ""), "luck")]

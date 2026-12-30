@@ -5,11 +5,14 @@ extends RefCounted
 ## nation wins it, or when the world ends first. Then everybody sails on, and the next island remembers.
 ##
 ## Call pass_time() here instead of on WGArmies. A nation wins an island when it
-## - carries home enough embers from the hearths of others ("embers"),
-## - is a city for long enough and has at least one such ember ("city"), or
-## - sits on wild bogarite crystals for long enough ("crown").
-## Every island has a clock as well. Omens come first, then the world ends ("doom"), and whoever is clearly ahead
-## wins. If nobody is, the island is drawn.
+## - controls more than half of all bogarite nodes until the great reset is through ("nodes"), see WGNodes, or
+## - has beaten the others ("domination"). A nation is beaten once every ember of its hearth is gone and it has no other city.
+## Either way the great reset follows, and the next island skips ahead to the age marked "reset".
+##
+## Who can win at all depends on the kind of match, see "modes" in the rules. In "pve" one player has the world to
+## themselves: the other nations can't win, all of them have to be beaten, and the world doesn't end. In "pvp" there are two
+## players, and only the other one has to be beaten. With "ends" the island has a clock as well: omens come first, then the
+## world ends ("doom"), and whoever is clearly ahead wins. If nobody is, the island is drawn.
 ##
 ## Rare items go to gangs that do insanely well, and to anybody with insane luck. There is one of each. A gang
 ## takes its item along to the next island, and whoever wipes it out takes the item.
@@ -25,25 +28,32 @@ signal stirred(number: int)
 signal cards_due(number: int)
 ## A rare item found an owner, or a new one. how is "glory", "luck" or "taken".
 signal awarded(item: Dictionary, how: String)
-## Something everybody should know: "ember" (player took one from them), "cold" (them has none left), "city"
-## (player calls itself one), "age" (player has reached the next age), "sits" (player holds a crystal and has half of the time) or "ahead" (player is
-## close to winning).
+## Something everybody should know: "ember" (player took one from them), "cold" (them has none left), "beaten" (them is out of
+## the war, because of player or -1), "age" (player has reached the next age), "ahead" (player is close to winning), "node"
+## (player took a node from them, -1 for nobody), "reset" (player controls most of the nodes and the great reset begins) or
+## "safe" (player lost that again).
 signal news(player: int, them: int, what: String)
 ## The island is over. See over.
 signal ended(outcome: Dictionary)
 
-const HOW: PackedStringArray = ["embers", "city", "crown", "doom"]
+const HOW: PackedStringArray = ["nodes", "domination", "doom"]
+## Endings of islands that were won in ways that are gone. Only the memory of them is left.
+const PAST := "past"
 ## What a boon can change for a gang (rules of a unit) and for a nation.
 const GANG: PackedStringArray = ["health", "pace", "hit", "hurt", "every", "steady", "range", "throw", "throw_every", "stones"]
 const TOWN: PackedStringArray = ["gather", "grow", "build", "march", "heal", "train", "study", "slots", "picks"]
 
 var rules := {}
+## The kind of match, one of "modes" in the rules.
+var mode := "pve"
 var ages: Array[Dictionary] = []
 var endings := {}
 var items := {}
 
 ## The number of this island, from 1.
 var island := 1
+## The number of the age of this island in ages, from 0.
+var stage := 0
 var seed_value := 0
 ## Islands won, by player.
 var wins: Array = []
@@ -69,18 +79,25 @@ var omens := 0
 var ballots := 0
 ## The world cards the player has not placed yet. They wait until the next round.
 var waiting: Array = []
-## By player: { home (embers of its own), taken, city (seconds), sat (seconds) }.
+## By player: { home (embers of its own), taken, beaten (once it is out of the war) }.
 var stands: Array[Dictionary] = []
 var feats := {"glory": 0, "luck": 0}
 var tries := 0
 ## { winner, how, ending, story } once the island is over, or {}.
 var over := {}
+## The great reset once it has begun: { player, left (seconds) }, or {}.
+var reset := {}
+## Who controls which node, see WGNodes.
+var nodes: WGNodes
 ## Once the whole campaign is over: { winner } (-1 for nobody), or {}.
 var final := {}
 
 var towns: WGTowns
 var armies: WGArmies
 var _told := {}
+# Saved nodes, and whether this comes from before there was an age in the middle.
+var _held := {}
+var _old := false
 
 
 func _init(tables: WGTables = null) -> void:
@@ -110,6 +127,18 @@ func open(with: WGArmies, config: WGConfig) -> void:
 		seed_value = config.world_seed
 	while wins.size() < towns.towns.filter(func(t): return not t.has("rebel")).size():
 		wins.append(0)
+	if _old:
+		_old = false
+		for t in towns.towns:
+			if t.has("era"):
+				t.era = _newer(int(t.era))
+	nodes = WGNodes.new(with, rules)
+	var me: WeakRef = weakref(self)
+	nodes.beaten = func(player: int) -> bool: return me.get_ref() != null and me.get_ref().is_beaten(player)
+	nodes.owners = _held.get("owners", {}).duplicate()
+	nodes.claims = _held.get("claims", {}).duplicate(true)
+	_held = {}
+	armies.nodes = nodes
 	if stands.size() != towns.towns.size():
 		_land()
 	for id: String in items:
@@ -118,7 +147,7 @@ func open(with: WGArmies, config: WGConfig) -> void:
 	armies.age = age().get("battle", {})
 	armies.spies.owned = owned
 	armies.ages = ages.map(func(a): return a.get("battle", {}))
-	towns.age = clampi(island - 1, 0, maxi(ages.size() - 1, 0))
+	towns.age = clampi(stage, 0, maxi(ages.size() - 1, 0))
 	_refresh()
 	towns.happened.connect(_on_town)
 	armies.battle_over.connect(_on_battle)
@@ -135,6 +164,9 @@ func _land() -> void:
 	ballots = 0
 	waiting = []
 	over = {}
+	reset = {}
+	nodes.owners.clear()
+	nodes.claims.clear()
 	_told = {}
 	feats = {"glory": 0, "luck": 0}
 	doom = _pick_doom()
@@ -142,8 +174,8 @@ func _land() -> void:
 	var gift := age()
 	for t in towns.towns:
 		if t.player in ahead:
-			t.era = mini(island, ages.size() - 1)
-		stands.append({"home": int(rules.embers), "taken": 0, "city": 0.0, "sat": 0.0})
+			t.era = WGResearch.age_after(ages, stage)
+		stands.append({"home": int(rules.embers), "taken": 0})
 		if past.is_empty():
 			continue
 		for good: String in gift.get("goods", {}):
@@ -196,7 +228,7 @@ func _put_down(id: String) -> void:
 # --- Looking things up ---------------------------------------------------------------------
 
 func age() -> Dictionary:
-	return ages[clampi(island - 1, 0, ages.size() - 1)] if not ages.is_empty() else {}
+	return ages[clampi(stage, 0, ages.size() - 1)] if not ages.is_empty() else {}
 
 
 func ending(id: String) -> Dictionary:
@@ -232,35 +264,53 @@ func item_of(player: int, card: int) -> Dictionary:
 	return {}
 
 
+func mode_rules() -> Dictionary:
+	return rules.modes[mode]
+
+
+## Whether a nation can win the island. The others are only part of the world.
+func can_win(player: int) -> bool:
+	return player < towns.towns.size() and mode_rules().players.any(func(p): return int(p) == player)
+
+
+## Whether the world comes to an end by itself.
+func ends() -> bool:
+	return mode_rules().get("ends", false)
+
+
+## The nations a player has to beat: the other players, or everybody if there are none.
+func rivals(player: int) -> Array:
+	var some := towns.towns.filter(func(t): return t.player != player and not t.has("rebel"))
+	var people := some.filter(func(t): return can_win(t.player))
+	return (people if people else some).map(func(t): return t.player)
+
+
+func is_beaten(player: int) -> bool:
+	return stands[player].get("beaten", false)
+
+
 ## How far a nation is on each of the ways to win, from 0 to 1.
 func progress(player: int) -> Dictionary:
-	var s := stands[player]
-	var lit := 1.0 if s.taken >= embers_for_city(player) else 0.0
-	return {"embers": clampf(float(s.taken) / rules.embers_to_win, 0.0, 1.0),
-		"city": minf(0.6 * towns.people(player) / rules.city_folk, 0.6) + 0.2 * lit + 0.2 * clampf(s.city / rules.city_seconds, 0.0, 1.0),
-		"crown": clampf(s.sat / rules.hold_seconds, 0.0, 1.0)}
+	if not can_win(player):
+		return {"nodes": 0.0, "domination": 0.0}
+	var them := rivals(player)
+	var gone := 0.0
+	for p: int in them:
+		gone += 1.0 if is_beaten(p) else 0.9 * (1.0 - clampf(float(stands[p].home + stands[p].taken) / rules.embers, 0.0, 1.0))
+	var needed := nodes.needed()
+	return {"nodes": clampf(float(nodes.of(player).size()) / needed, 0.0, 1.0) if needed > 0 else 0.0,
+		"domination": gone / them.size() if them else 0.0}
 
 
 ## How well a nation stands when the world ends.
 func standing(player: int) -> float:
 	var p := progress(player)
-	# A big town alone is nothing special.
-	return maxf(maxf(p.embers, p.crown), p.city * 0.8) + 0.1 * (p.embers + p.crown + p.city)
+	return maxf(p.nodes, p.domination) + 0.1 * (p.nodes + p.domination)
 
 
-## Seconds until the world ends.
+## Seconds until the world ends, or INF if it doesn't.
 func time_left() -> float:
-	return maxf(float(rules.doom_seconds) - clock, 0.0)
-
-
-func is_city(player: int) -> bool:
-	return towns.people(player) >= int(rules.city_folk)
-
-
-## A city needs a fire that burned for somebody else first, unless there is nobody to take one from.
-func embers_for_city(player: int) -> int:
-	var home: String = towns.towns[player].home
-	return int(rules.city_embers) if towns.towns.any(func(o): return o.player != player and o.home == home) else 0
+	return INF if not ends() else maxf(float(rules.doom_seconds) - clock, 0.0)
 
 
 func is_cold(player: int) -> bool:
@@ -284,46 +334,67 @@ func pass_time(seconds: float) -> void:
 
 func _step() -> void:
 	clock += WGTowns.STEP
+	if fposmod(clock, WGNodes.EVERY) < WGTowns.STEP:
+		_watch_nodes()
+		for t in towns.towns:
+			_look_for_defeat(t)
+	if reset:
+		reset.left = maxf(reset.left - WGTowns.STEP, 0.0)
+		if reset.left <= 0.0:
+			return _end(reset.player, "nodes")
 	for t in towns.towns:
-		var s := stands[t.player]
-		if is_city(t.player):
-			if s.city == 0.0:
-				news.emit(t.player, -1, "city")
-			s.city += WGTowns.STEP
-		else:
-			s.city = maxf(s.city - WGTowns.STEP, 0.0)
-		# Every crystal counts, so two armies on two hills are twice as fast.
-		var held := {}
-		for a: Dictionary in t.war.armies:
-			if a.job.do == "hold" and a.path.is_empty() and a.busy < 0 and not held.has(a.job.crystal) and _is_wild(a.job.crystal) and not armies.fit(a).is_empty():
-				held[a.job.crystal] = true
-		s.sat += WGTowns.STEP * held.size()
-		_tell_once(t.player, "sits", s.sat >= rules.hold_seconds * 0.5)
-	for t in towns.towns:
-		if t.has("rebel"):
-			continue
-		var s := stands[t.player]
-		if s.taken >= int(rules.embers_to_win):
-			return _end(t.player, "embers")
-		if s.sat >= float(rules.hold_seconds):
-			return _end(t.player, "crown")
-		if s.city >= float(rules.city_seconds) and s.taken >= embers_for_city(t.player):
-			return _end(t.player, "city")
+		if can_win(t.player):
+			var them := rivals(t.player)
+			if them and them.all(is_beaten):
+				return _end(t.player, "domination")
 	if fposmod(clock, 10.0) < WGTowns.STEP:
 		_hold_grudges()
 		for t in towns.towns:
 			if t.auto:
 				_hand_out(t)
 	var some: Array = rules.get("omens", [])
-	if omens < some.size() and clock >= float(some[omens]) * float(rules.doom_seconds):
+	if ends() and omens < some.size() and clock >= float(some[omens]) * float(rules.doom_seconds):
 		omens += 1
 		omen.emit(ending(doom).omen, omens)
 	_deal_cards(some)
-	if clock >= float(rules.doom_seconds):
+	if ends() and clock >= float(rules.doom_seconds):
 		_end(_leader(), "doom")
 
 
-## Every few minutes. Close to an omen it waits a little, and when the world is about to end there is none.
+## Whoever controls more than half of the nodes sets off the great reset. The others have until it is through to take some back.
+func _watch_nodes() -> void:
+	for one: Array in nodes.look(WGNodes.EVERY):
+		news.emit(one[1], one[2], "node")
+	var needed := nodes.needed()
+	if needed <= 0:
+		return
+	if reset and nodes.of(reset.player).size() < needed:
+		var who: int = reset.player
+		reset = {}
+		news.emit(who, -1, "safe")
+	if not reset.is_empty():
+		return
+	for t in towns.towns:
+		if can_win(t.player) and nodes.of(t.player).size() >= needed:
+			reset = {"player": t.player, "left": float(rules.reset_seconds)}
+			news.emit(t.player, -1, "reset")
+			_hold_grudges()
+			return
+
+
+## A nation without a fire and without another city is out of the war. It stays where it is and lives on, but it marches
+## against nobody any more, and its nodes go to whoever took the last ember. In "pve" the player themselves is never beaten.
+func _look_for_defeat(t: Dictionary) -> void:
+	if is_beaten(t.player) or not is_cold(t.player) or towns.hearths(t.player).size() > 1 or (can_win(t.player) and mode_rules().players.size() < 2):
+		return
+	var s := stands[t.player]
+	s.beaten = true
+	var by := int(s.get("by", -1))
+	nodes.pass_on(t.player, by)
+	news.emit(by, t.player, "beaten")
+
+
+## Every few minutes.## Every few minutes. Close to an omen it waits a little, and when the world is about to end there is none.
 func _deal_cards(omens_at: Array) -> void:
 	if not towns.makes.exists():
 		return
@@ -332,7 +403,7 @@ func _deal_cards(omens_at: Array) -> void:
 		return
 	var clear := float(towns.makes.rules.card_clear)
 	var end := float(rules.doom_seconds)
-	if clock >= end - clear * 2.0 or omens_at.any(func(share): return absf(clock - float(share) * end) < clear):
+	if ends() and (clock >= end - clear * 2.0 or omens_at.any(func(share): return absf(clock - float(share) * end) < clear)):
 		return
 	# A game saved before there were such rounds doesn't have to catch up.
 	ballots = int(clock / every)
@@ -342,10 +413,6 @@ func _deal_cards(omens_at: Array) -> void:
 ## The number of this round, counted over all islands, for the pieces it brings.
 func round_number() -> int:
 	return island * 1000 + ballots
-
-
-func _is_wild(id: int) -> bool:
-	return towns._world.crystals.any(func(c): return c.id == id and c.kind == "wild")
 
 
 func _tell_once(player: int, what: String, now: bool) -> void:
@@ -360,7 +427,7 @@ func _leader() -> int:
 	var most := -1.0
 	var second := 0.0
 	for t in towns.towns:
-		if t.has("rebel"):
+		if not can_win(t.player):
 			continue
 		var s := standing(t.player)
 		if s > most:
@@ -372,33 +439,30 @@ func _leader() -> int:
 	return best if most >= float(rules.least_lead) and most - second >= float(rules.clear_lead) else -1
 
 
-## Nations that run themselves go for whoever is about to win.
+## Nations that run themselves go for the player who is about to win, but only if there is another one to lose to. Rebels
+## always remember where they came from.
 func _hold_grudges() -> void:
 	armies.grudges.clear()
+	var many: bool = mode_rules().players.size() > 1
 	for t in towns.towns:
 		var worst := -1
 		var most := float(rules.grudge_at)
 		for o in towns.towns:
-			if o.has("rebel"):
+			if o.player == t.player or not can_win(o.player):
 				continue
 			var p := progress(o.player)
-			var far := maxf(maxf(p.embers, p.crown), p.city if is_city(o.player) else 0.0)
-			if o.player != t.player and o.home == t.home and far > most:
+			var far := maxf(p.nodes, p.domination)
+			if far > float(rules.grudge_at):
+				_tell_once(o.player, "ahead", true)
+			if many and far > most and armies.ships.reaches(t.player, t.home, o.home):
 				most = far
 				worst = o.player
-			if o.player != t.player and far > float(rules.grudge_at):
-				_tell_once(o.player, "ahead", true)
-		if worst < 0:
-			if t.has("rebel"):
-				# They remember where they came from.
-				armies.grudges[t.player] = {"player": t.rebel, "town": true}
-			continue
-		armies.grudges[t.player] = {"player": worst, "town": true}
-		var p := progress(worst)
-		if p.crown >= p.embers and p.crown >= p.city:
-			for a: Dictionary in towns.towns[worst].war.armies:
-				if a.job.do == "hold" and not armies.fit(a).is_empty():
-					armies.grudges[t.player] = {"player": worst, "army": a.id}
+		if worst >= 0:
+			var p := progress(worst)
+			var lost := nodes.wanted(t.player, worst) if p.nodes >= p.domination else -1
+			armies.grudges[t.player] = {"crystal": lost} if lost >= 0 else {"player": worst, "town": true}
+		elif t.has("rebel"):
+			armies.grudges[t.player] = {"player": t.rebel, "town": true}
 
 
 func _pick_doom() -> String:
@@ -443,7 +507,7 @@ func _on_battle(report: Dictionary) -> void:
 
 ## Some of the gangs of a nation are a nation of their own now. It has no embers, and what its gangs carry is theirs.
 func _on_split(them: int, player: int, cards: Array) -> void:
-	stands.append({"home": 0, "taken": 0, "city": 0.0, "sat": 0.0})
+	stands.append({"home": 0, "taken": 0})
 	for one in owned:
 		if one.player == player and one.card in cards:
 			one.player = them
@@ -477,6 +541,7 @@ func _take_ember(player: int, them: int) -> void:
 	stands[player].taken += 1
 	news.emit(player, them, "ember")
 	if is_cold(them):
+		s.by = player
 		news.emit(player, them, "cold")
 
 
@@ -622,6 +687,7 @@ func _refresh() -> void:
 # --- From one island to the next -----------------------------------------------------------
 
 func _end(winner: int, how: String) -> void:
+	reset = {}
 	var id := doom
 	if how != "doom":
 		id = endings.keys().filter(func(e): return endings[e].how == how)[0]
@@ -668,8 +734,20 @@ func sail() -> void:
 			if c:
 				aboard.append({"player": one.player, "card": c.duplicate(true)})
 	island += 1
+	stage = next_stage()
 	over = {}
+	reset = {}
 	stands.clear()
+
+
+## The number of the age of the next island. The great reset after a victory skips ahead to the age marked "reset", unless
+## everybody is past it already.
+func next_stage() -> int:
+	if over.get("winner", -1) >= 0 and over.how != "doom":
+		for i in range(stage + 1, ages.size()):
+			if ages[i].get("reset", false):
+				return i
+	return WGResearch.age_after(ages, stage)
 
 
 ## The settings of this island: those of the first one, changed by everything that happened since.
@@ -717,7 +795,13 @@ func mark(world: WGWorld, tables: WGTables) -> WGDeck:
 
 # --- Saving --------------------------------------------------------------------------------
 
-const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "ahead", "first", "clock", "doom", "omens", "ballots", "waiting", "stands", "feats", "tries", "over", "final"]
+const _SAVED: PackedStringArray = ["mode", "island", "seed_value", "wins", "past", "owned", "aboard", "crew", "ahead", "first", "clock", "doom", "omens", "ballots", "waiting", "stands", "feats", "tries", "over", "final", "stage", "reset"]
+
+
+## The number of an age from a save that knew no ages marked "reset".
+func _newer(number: int) -> int:
+	var plain := range(ages.size()).filter(func(i): return not ages[i].get("reset", false))
+	return plain[clampi(number, 0, plain.size() - 1)] if plain else 0
 
 
 func untouched() -> bool:
@@ -725,7 +809,7 @@ func untouched() -> bool:
 
 
 func to_dict() -> Dictionary:
-	var out := {"told": _told.keys()}
+	var out := {"told": _told.keys(), "nodes": {"owners": nodes.owners.duplicate(), "claims": nodes.claims.duplicate(true)} if nodes else _held.duplicate(true)}
 	for key in _SAVED:
 		var v: Variant = get(key)
 		out[key] = v.duplicate(true) if v is Array or v is Dictionary else v
@@ -741,6 +825,11 @@ static func from_dict(d: Dictionary, tables: WGTables) -> WGCampaign:
 			out.get(key).assign(d[key].duplicate(true))
 		else:
 			out.set(key, d[key].duplicate(true) if d[key] is Dictionary else d[key])
+	out._held = d.get("nodes", {})
+	if d.has("island") and not d.has("stage"):
+		# Saved before there was an age that only the great reset leads to.
+		out._old = true
+		out.stage = out._newer(out.island - 1)
 	for one in d.get("told", []):
 		out._told[one] = true
 	return out

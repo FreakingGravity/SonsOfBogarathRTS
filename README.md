@@ -102,10 +102,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	out is gone for good, and one that runs away limps home.
 
 15. **A campaign** goes over five islands, and whoever wins three first has won. Click on the rolled chart under your
-	goods to see who is how far. There are three ways to win an island: carry home three embers by storming the
-	hearths of others, be a city of 55 goblins for four minutes with at least one stolen ember, or let your armies sit
-	on wild crystals for twelve minutes. The candle on the chart burns for 35 minutes. Then the world ends, and
-	whoever is clearly ahead wins, or nobody. Drag the boat to the next island. It lies in the next age and
+	goods to see who is how far. There are two ways to win an island: control more than
+	half of all bogarite nodes for 90 seconds, or beat every other nation by taking all embers of its hearth. An army
+	takes a node by standing on it for 15 seconds. Playing alone is a sandbox without a time limit, and the other nations
+	can't win. A victory sets off the great reset, which skips ahead to the Medieval Age. Drag the boat to the next island. It lies in the next age and
 	remembers how the last ones ended.
 16. **Relics** are earned through great feats in battle and rare strokes of luck. They are on the
 	Relics page of the book. Drop one on a gang that is at home. Gangs with an item sail along to the next island. If

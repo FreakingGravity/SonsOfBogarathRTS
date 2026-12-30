@@ -1,10 +1,10 @@
 {
 	"city": {
 		"from": 8,
-		"houses": [0.7, 1.4, 2.4, 3.4, 4.4],
+		"houses": [0.7, 1.4, 2.4, 2.9, 3.4, 4.4],
 		"most": 260,
-		"walls": ["fence", "palisade", "stone", "star", "star"],
-		"wall_folk": [30, 20, 18, 16, 14],
+		"walls": ["fence", "palisade", "stone", "stone", "star", "star"],
+		"wall_folk": [30, 20, 18, 17, 16, 14],
 		"field_folk": 5
 	},
 	"habits": [

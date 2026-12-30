@@ -330,6 +330,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_visitor_tools.open(_giants, _dragon)
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.towns = _towns
+	_space.landmarks.nodes = _armies.nodes
 	_space.landmarks.color = Color(str(tables.bogarite.color))
 	_space.landmarks.world = w
 	_space.war_map.show_world(w, _campaign)
@@ -991,6 +992,8 @@ func wear(new: WGNation) -> void:
 	_space.towns.fly(nation, PLAYER_COLORS)
 	_towns.lines = nation.lines(_words, "town")
 	_voyage_hud.colors = _space.towns.colors
+	_space.landmarks.colors = _space.towns.colors
+	_space.landmarks.dirty = true
 	_voyage_hud.flags = _space.towns.flags
 	_guild_hud.flags = _space.towns.flags
 	_market_hud.flags = _space.towns.flags

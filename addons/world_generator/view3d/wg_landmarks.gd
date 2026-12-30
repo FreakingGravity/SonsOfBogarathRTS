@@ -34,6 +34,13 @@ var dragon: WGDragon:
 		dragon = d
 		dirty = true
 var visitors: WGVisitors
+## Who controls the crystals, for the banners in the colors of the nations. Null without a campaign.
+var nodes: WGNodes:
+	set(value):
+		nodes = value
+		if nodes:
+			nodes.changed.connect(func(): dirty = true)
+var colors: Array[Color] = [Color.WHITE]
 ## The towns of a match, or null.
 var towns: WGTowns:
 	set(t):
@@ -71,6 +78,7 @@ var _hoards: MultiMesh
 var _claws: MultiMesh
 var _hoops: MultiMesh
 var _tanks: MultiMesh
+var _flags: MultiMesh
 var _liquid := ShaderMaterial.new()
 ## Where each nation's workshop stands, worked out once for a world.
 var _spots := {}
@@ -101,6 +109,7 @@ func _init() -> void:
 	_hoards = _add(WGBuildingMeshes.hoard(), _stone)
 	_hoops = _add(WGBuildingMeshes.hoop(), _stone)
 	_tanks = _add(WGBuildingMeshes.tube(), _liquid)
+	_flags = _add(_flag_mesh(), _stone)
 
 
 func _add(mesh: Mesh, material: Material) -> MultiMesh:
@@ -137,6 +146,7 @@ func refresh(sketch: bool) -> void:
 	var tanks := PackedFloat32Array()
 	var hoops := PackedFloat32Array()
 	var claws := PackedFloat32Array()
+	var flags := PackedFloat32Array()
 	var towers: Array[PackedFloat32Array] = []
 	for tier in _towers.size():
 		towers.append(PackedFloat32Array())
@@ -159,6 +169,9 @@ func refresh(sketch: bool) -> void:
 			var off := Vector3(spot.x, spot.y, spot.z).rotated(Vector3.UP, c.id * 1.7) * r
 			_put(balls, at, off, spot.w * r, Vector4(off.x, off.z, full * 0.6, i * 1.9 + c.id), color)
 		_put(glows, at, Vector3(0, r, 0), r * 3.6, Vector4(0, 0, (0.08 + 0.3 * full) * (1.0 if layer < 0 else 1.7), 0), color)
+		var who: int = nodes.owner_of(c.id) if nodes else -1
+		if who >= 0:
+			_put(flags, at, Vector3(r * 2.6, 0, 0), r / BALL, Vector4(1.0, 1.0, 0.0, 0.0), colors[who % colors.size()])
 		if bogarite and bogarite.towers.has(c.id):
 			var tier: int = mini(bogarite.towers[c.id].tier, _towers.size() - 1)
 			working = working or far < ALIVE
@@ -188,7 +201,7 @@ func refresh(sketch: bool) -> void:
 		if layer < 0 and dragon and dragon.exists() and not dragon.nations.is_empty():
 			_put_lair([hoards, balls, glows])
 	var pairs: Array[Array] = [[_shrines, shrines], [_beds, beds], [_balls, balls], [_glows, glows], [_tanks, tanks], [_hoops, hoops],
-			[_hoards, hoards], [_claws, claws], [_refineries, refineries], [_assemblies, assemblies], [_storages, storages]]
+			[_hoards, hoards], [_flags, flags], [_claws, claws], [_refineries, refineries], [_assemblies, assemblies], [_storages, storages]]
 	for tier in _towers.size():
 		pairs.append([_towers[tier], towers[tier]])
 	for pair in pairs:
@@ -376,6 +389,18 @@ func _put(rows: PackedFloat32Array, at: Vector3, off: Vector3, s: float, custom:
 	# The shaders add the height of the ground.
 	rows.append_array([s, 0.0, 0.0, at.x + off.x, 0.0, s, 0.0, off.y, 0.0, 0.0, s, at.z + off.z,
 		tint.r, tint.g, tint.b, 1.0, custom.x, custom.y, custom.z, custom.w])
+
+
+## The banner beside a node that somebody controls, in their color.
+static func _flag_mesh() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.limb(Vector3(0, -4, 0), Vector3(0, 46, 0), 0.9, Color("#8a8078"), 6)
+	for side: float in [-1.0, 1.0]:
+		var face := Vector3.BACK * side
+		var z := 0.2 * side
+		m.quad(Vector3(0, 45, z), Vector3(18, 45, z), Vector3(18, 25, z), Vector3(0, 25, z), Color.WHITE, face)
+		m.triangle(Vector3(0, 25, z), Vector3(18, 25, z), Vector3(9, 19, z), face, face, face, Color.WHITE)
+	return m.mesh()
 
 
 ## A rough bed of stone that holds a pile of balls.

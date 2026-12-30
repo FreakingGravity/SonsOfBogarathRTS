@@ -217,7 +217,7 @@ func _draw_sheet() -> void:
 func _draw_heading() -> void:
 	var age: Dictionary = campaign.age()
 	var title := "Island %d of %d, %s" % [campaign.island, _count(), age.name]
-	var text := "The world ends in %d minutes." % ceili(campaign.time_left() / 60.0)
+	var text := "The world ends in %d minutes." % ceili(campaign.time_left() / 60.0) if campaign.ends() else "Sandbox. The world waits for you."
 	if mode in ["over", "final"]:
 		var e := campaign.ending(campaign.over.ending)
 		var who: int = campaign.over.winner
@@ -226,6 +226,8 @@ func _draw_heading() -> void:
 			var best: int = campaign.final.winner
 			title = "Campaign over. %s won the most islands" % _name(best) if best >= 0 else "Campaign over. No nation prevailed"
 		text = "%s. %s" % [e.name, e.text]
+		if who >= 0 and campaign.over.how != "doom" and mode != "final":
+			text += " The great reset leads to the %s." % campaign.ages[campaign.next_stage()].name
 	elif mode == "sail":
 		title = "At sea"
 		text = SAIL_LINES[int(_time / 4.0) % SAIL_LINES.size()]
@@ -347,11 +349,11 @@ func _draw_card() -> void:
 	var picture := ""
 	if mode in ["over", "final"]:
 		var e := campaign.ending(campaign.over.ending)
-		c = {"name": e.name, "text": e.text, "rule": e.after, "color": e.color, "label": e.mark, "corner": {"embers": "Embers", "city": "City", "crown": "King of the hill", "doom": "World's end"}[campaign.over.how]}
+		c = {"name": e.name, "text": e.text, "rule": e.after, "color": e.color, "label": e.mark, "corner": WGHandbook.HOW.get(campaign.over.how, "")}
 		picture = e.picture
 	else:
 		var a := campaign.age()
-		c = {"name": a.name, "text": a.text, "rule": a.rule, "color": a.color, "label": "Age %d" % campaign.island, "corner": ""}
+		c = {"name": a.name, "text": a.text, "rule": a.rule, "color": a.color, "label": "Great reset" if a.get("reset", false) else "Island %d" % campaign.island, "corner": ""}
 		picture = "age_" + str(a.id)
 	WGPaper.card(self, c, Rect2(74, 400, 205, 300), func(box: Rect2): WGPaper.sign(self, picture, Color(str(c.color)), box))
 
@@ -359,7 +361,7 @@ func _draw_card() -> void:
 func _draw_nations() -> void:
 	var box := Rect2(304, 398, 552, 302)
 	WGStone.hole(self, box)
-	var heads := {"Islands": 104.0, "Embers": 210.0, "City": 318.0, "Hill": 438.0}
+	var heads := {"Islands": 104.0, "Hearth": 210.0, "Goblins": 330.0, "Bogarite nodes": 426.0}
 	for title: String in heads:
 		_line(box.position + Vector2(heads[title], 21), title, 19, WGStone.MUTED)
 	var n := campaign.stands.size()
@@ -381,16 +383,20 @@ func _draw_nations() -> void:
 			draw_colored_polygon(PackedVector2Array([at + Vector2(-6, 9), at + Vector2(-6, -9), at + Vector2(12, -3), at + Vector2(-3, 3), at + Vector2(-3, 9)]), INK if k < won else Color(WGStone.MUTED, 0.3))
 			if k < won:
 				draw_colored_polygon(PackedVector2Array([at + Vector2(-3, -5), at + Vector2(7, -2.5), at + Vector2(-3, 1)]), _color(i))
-		for k in int(campaign.rules.embers_to_win):
-			_draw_ember(Vector2(box.position.x + heads.Embers + 10 + k * 24, middle), k < s.taken)
-		if campaign.is_cold(i):
-			_line(Vector2(box.position.x + heads.Embers + 76, middle + 6), "cold", 16, Color("#8fc4dc"))
-		var p := campaign.progress(i)
-		_draw_bar(Rect2(box.position.x + heads.City, middle - 7, 104, 14), p.city, Color("#dcae52"), "%d" % campaign.towns.people(i))
-		_draw_bar(Rect2(box.position.x + heads.Hill, middle - 7, 104, 14), p.crown, Color("#a45fe0"), "")
-	var r := campaign.rules
-	_lines(Vector2(box.position.x + 10, box.end.y - 55), "To win: capture %d embers, or keep a city of %d goblins for %d minutes with a captured ember, or hold wild crystals for %d minutes. If the world ends first, the clear leader wins." % [
-		int(r.embers_to_win), int(r.city_folk), roundi(r.city_seconds / 60.0), roundi(r.hold_seconds / 60.0)], 16, box.size.x - 20.0, WGStone.MUTED)
+		# What is left of its fire. More than it began with is stolen from others.
+		var fire: int = s.home + s.taken
+		if campaign.is_beaten(i) or fire <= 0:
+			_line(Vector2(box.position.x + heads.Hearth, middle + letters * 0.32), "beaten" if campaign.is_beaten(i) else "cold", letters, Color("#8fc4dc"))
+		else:
+			for k in mini(fire, 4):
+				_draw_ember(Vector2(box.position.x + heads.Hearth + 10 + k * 24, middle), true)
+		_line(Vector2(box.position.x + heads.Goblins, middle + letters * 0.32), str(campaign.towns.people(i)), letters)
+		var many: int = campaign.nodes.of(i).size()
+		_draw_bar(Rect2(box.position.x + heads["Bogarite nodes"], middle - 7, 104, 14), clampf(float(many) / maxi(campaign.nodes.needed(), 1), 0.0, 1.0), Color("#a45fe0"), str(many))
+	var words := "To win: control %d of the %d bogarite nodes for %d seconds, or beat %s." % [campaign.nodes.needed(), campaign.nodes.all().size(), int(campaign.rules.reset_seconds),
+		"the other player" if campaign.mode_rules().players.size() > 1 else "every other nation"]
+	words += " If the world ends first, the player clearly ahead wins." if campaign.ends() else " There is no time limit."
+	_lines(Vector2(box.position.x + 10, box.end.y - 55), words, 16, box.size.x - 20.0, WGStone.MUTED)
 
 
 func _draw_ember(at: Vector2, lit: bool) -> void:

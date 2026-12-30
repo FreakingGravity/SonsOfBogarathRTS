@@ -297,7 +297,7 @@ func _draw_list(font: Font) -> void:
 	_pen.draw_rect(box.grow(-0.0055 * DOTS), WGWarMapArt.INK, false, 0.0007 * DOTS)
 	var letters := int(0.0205 * DOTS)
 	WGWarMapArt.words(_pen, font, box.position + Vector2(box.size.x * 0.5, 0.034 * DOTS), "Legend", int(0.024 * DOTS), WGWarMapArt.RED, WGWarMapArt.PALE)
-	var rows := [["town", "Town"], ["army", "Army"], ["march", "Army route"], ["crystal", "Wild bogarite"], ["cave", "Cave entrance"], ["whirl", "Flooded cave"]]
+	var rows := [["town", "Town"], ["army", "Army"], ["march", "Army route"], ["crystal", "Bogarite node"], ["cave", "Cave entrance"], ["whirl", "Flooded cave"]]
 	var gray := Color("#8f978a")
 	for i in rows.size():
 		var at := box.position + Vector2(0.034, 0.066 + i * 0.0305) * DOTS
@@ -337,11 +337,12 @@ func _draw_marks() -> void:
 	var s := _size()
 	var middle := Vector2(0.5, 0.5)
 	for c in _world.crystals:
-		if c.layer < 0 and c.kind == "wild":
+		if c.layer < 0 and (c.kind == "wild" or _campaign and _campaign.exists()):
 			var p := spot(Vector2(c.pos) + middle)
 			var tower: Dictionary = view.landmarks.bogarite.towers.get(c.id, {}) if view.landmarks.bogarite else {}
+			var who: int = _campaign.nodes.owner_of(c.id) if _campaign and _campaign.exists() else tower.get("player", -1)
 			if p != Vector2.INF:
-				WGWarMapArt.crystal(_marks, p, s * 0.40, _clock, _color(tower.player) if tower else Color.TRANSPARENT)
+				WGWarMapArt.crystal(_marks, p, s * 0.40, _clock, _color(who) if who >= 0 else Color.TRANSPARENT)
 	var towns := view.towns.towns
 	var on := towns != null and towns.exists()
 	var homes := _homes()
