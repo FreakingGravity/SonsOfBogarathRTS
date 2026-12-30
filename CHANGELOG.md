@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **See what your towers cover.** The Defense shelf shows the reach of your Ballista Towers in orange and Net Cages in blue, and
+  the land your Watch Fires watch inside a dashed yellow line. Areas of one color flow together, so gaps stand out. You also
+  see it while placing a new one, and when pointing at one. A dotted line means that it is unfinished or has no crew.
 - **New ways to win an island.** Control more than half of all bogarite nodes for 90 seconds, or beat every other nation by
   taking all embers of its hearth and its other cities. The wins by three embers, by a great city and by time on crystals
   are gone. An army takes a node by standing on it for 15 seconds, and the node stays yours when the army leaves. Banners

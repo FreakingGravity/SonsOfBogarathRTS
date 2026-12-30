@@ -18,6 +18,8 @@ extends RefCounted
 signal told(player: int, what: String, them: int, at: Vector2, from: Vector2)
 
 const WORKS: PackedStringArray = ["turret", "net_cage", "trench", "mine"]
+## What a tower can cover: shots, nets, or land that somebody watches.
+const COVERS: PackedStringArray = ["turret", "net_cage", "sight"]
 const THINK := 4.0
 ## Seconds a picture of a shot or a blast is kept for the view.
 const SHOWN := 2.5
@@ -124,6 +126,26 @@ func ready_for(b: Dictionary, what: String) -> bool:
 ## How many of a crew stand at a tower.
 func crew(t: Dictionary, b: Dictionary) -> int:
 	return t.folk.filter(func(v): return v.job.get("do", "") == "man" and v.job.id == b.id and v.phase == "work").size()
+
+
+## What a kind of building covers: { what (one of COVERS), reach (metres) }, or {} if it covers nothing.
+func covers(kind: String) -> Dictionary:
+	var k: Dictionary = towns.kinds.get(kind, {})
+	if k.get("works", "") in COVERS and exists():
+		return {"what": k.works, "reach": float(rules[k.works].reach)}
+	return {"what": "sight", "reach": float(k.sight)} if k.has("sight") else {}
+
+
+## The land that the towers of a nation cover on the map: { at (cell), what, reach (metres), ready, id }. A tower that is not
+## finished or has no crew is not ready.
+func cover(player: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var t := towns.towns[player]
+	for b: Dictionary in t.buildings:
+		var c := covers(b.kind)
+		if c and not b.get("ruin", false):
+			out.append(c.merged({"at": b.at, "id": b.id, "ready": b.done >= 1.0 and (c.what != "turret" or crew(t, b) > 0)}))
+	return out
 
 
 func step() -> void:
