@@ -2774,6 +2774,8 @@ func armies() -> void:
 		a.pass_time(1.0)
 	ok(a.slots(0) == 4, "a fourth slot")
 	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
+	# Enough to charge all that follows.
+	crystals.nations[0].power = 150.0
 	ok(a.study(0, "spare_hat") == "", "a spare hat can be thought of")
 	for i in 190:
 		a.pass_time(1.0)
