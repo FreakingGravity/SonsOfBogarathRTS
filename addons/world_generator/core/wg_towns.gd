@@ -77,6 +77,8 @@ var node_owner := func(_id: int) -> int: return -1
 var city := {}
 var habits := {}
 var habit_ids: PackedStringArray = []
+## What every nation grows by the creature it made and the land it lives on. See WGCrops.
+var crops: WGCrops
 ## Nations whose creature has true sight. See WGSpies.
 var sharp: Array = []
 ## What the people of every nation can do because of their creature, see WGNature. Empty for plain goblins.
@@ -128,6 +130,7 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 		city = tables.city
 		for h in tables.habits:
 			habits[h.id] = h
+		crops = WGCrops.new(tables)
 		for b in tables.town_buildings:
 			kinds[b.id] = b
 		line_rules = tables.defense.get("line", {})
@@ -781,6 +784,25 @@ func habit(player: int) -> String:
 		# They only know one way to build.
 		return habit(towns[player].rebel)
 	return habit_ids[player] if player < habit_ids.size() else "crowd"
+
+
+## What a nation grows at a place, such as "grain-dry", or around its hearth without one.
+func crop(player: int, cell := Vector2.INF) -> String:
+	if crops == null or player >= towns.size():
+		return WGCrops.USUAL
+	var at := Vector2i((cell if cell != Vector2.INF else hearth(player).at as Vector2).floor()).clamp(Vector2i.ZERO, Vector2i.ONE * (_world.size - 1))
+	var land: WGWorld = _lands[towns[player].home]
+	var from := player
+	while is_rebel(from):
+		from = towns[from].rebel
+	return crops.key(from, land.biomes[land.biome[land.index(at)]])
+
+
+## The name of a kind of building in the words of a nation: its garden is called after what grows there.
+func name_of(player: int, kind: String, cell := Vector2.INF) -> String:
+	if kinds.get(kind, {}).get("farm", "") == "food" and crops and crops.exists():
+		return crops.strain(crop(player, cell)).patch
+	return kinds.get(kind, {}).get("name", "")
 
 
 ## The most goblins that ever lived in a town. A city doesn't shrink when some of them are lost.

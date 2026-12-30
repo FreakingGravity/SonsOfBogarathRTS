@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind, crops. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind", "crops"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -7481,3 +7481,88 @@ func large_battles() -> void:
 		mine.buildings = kept
 		mine.wall = {"level": 3, "left": 1.0, "next": -1.0}
 	ok(held[true] > held[false], "against three armies, two hold a fortified town more often than an open one: %d and %d of 4" % [held[true], held[false]])
+
+
+func crops() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables of crops are fine")
+	for b in tables.bodies:
+		ok(tables.crops.filter(func(c): return b.id in c.bodies).size() == 1, "%s eats one crop" % b.name)
+	var names := {}
+	var looks := {}
+	var all := WGCrops.new(tables)
+	for form in WGCrops.FORMS:
+		for region in WGCrops.REGIONS:
+			var key := "%s-%s" % [form, region]
+			names[all.strain(key).patch] = true
+			var big := WGCropMeshes.garden(key, 2)
+			var small := WGCropMeshes.field(key)
+			looks[hash(big.surface_get_arrays(0)[Mesh.ARRAY_COLOR])] = true
+			ok(big.get_faces().size() / 3 in range(100, 6000) and big.get_aabb().size.y > 5.0 and small.get_faces().size() / 3 in range(50, 450), "%s has a garden and a field (%d and %d triangles)" % [key, big.get_faces().size() / 3, small.get_faces().size() / 3])
+	for region in WGCrops.REGIONS:
+		ok(WGCropMeshes.meadow(region).get_faces().size() / 3 in range(50, 450) and WGCropMeshes.hedge(region).get_aabb().size.y > 0.5, "%s has fields that rest, and hedges" % region)
+	ok(names.size() == 63 and looks.size() == 63, "every race and region has its own crop (%d names, %d looks)" % [names.size(), looks.size()])
+	var w := build({"world_seed": 5}, tables)
+	for b in w.biomes:
+		ok(all.region(b) in WGCrops.REGIONS, "%s has a region" % b.name)
+	var c := WGCreatures.new(w, tables)
+	var before := c.to_dict()
+	ok(c.eats(tables.crops)[0] == "caps" and c.to_dict() == before, "plain goblins grow mushrooms, and asking changes no creature")
+	c.reset(0)
+	c.practice.body = "mudsnout"
+	c.give(0)
+	ok(c.eats(tables.crops)[0] == "grain", "an animal eats what its kind of body eats")
+	# The land decides the strain, also after it changed.
+	var t := WGTowns.new(w, tables)
+	var saved := t.to_dict()
+	t.crops.eaten = c.eats(tables.crops)
+	var at := Vector2i(t.hearth(0).at.floor())
+	for pair in [["grassland", "grain-green", "Barley Field"], ["desert", "grain-dry", "Red Millet Field"], ["snowfield", "grain-cold", "Winter Rye Field"], ["kelp_sea", "grain-sea", "Sea Oat Field"]]:
+		w.biome[w.index(at)] = range(w.biomes.size()).filter(func(i): return w.biomes[i].id == pair[0])[0]
+		ok(t.crop(0) == pair[1] and t.name_of(0, "garden") == pair[2], "%s grows a %s" % [pair[0], pair[2]])
+	ok(t.name_of(0, "hut") == "Bone Hut" and t.to_dict() == saved, "other buildings keep their names, and a save stays as it was")
+	ok(t.crops.said("Fresh caps for supper.", "clams-sea") == "Fresh reef clams for supper." and t.crops.said("Good caps.", "caps-dry") == "Good dustcaps.", "goblins know what they tend")
+	# Only looks: a nation gathers the same food from any crop.
+	var got := {}
+	for body: String in ["caps", "clams"]:
+		var one := WGTowns.new(build({"world_seed": 5}, tables), tables)
+		one.crops.eaten = PackedStringArray([body])
+		one._add_building(one.towns[0], "garden", one._choose_spot(one.towns[0], "garden"), 1.0)
+		for v in one.towns[0].folk.slice(0, 2):
+			one.assign(0, v.id, {"id": one.towns[0].buildings[-1].id})
+		one.pass_time(120.0)
+		got[one.towns[0].goods.food] = true
+	ok(got.size() == 1, "every crop feeds a nation equally well")
+	await _crops_on_screen()
+
+
+func _crops_on_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._show_town.button_pressed = true
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var show: WGTowns3D = ui._space.towns
+	t._add_building(t.towns[0], "garden", t._choose_spot(t.towns[0], "garden"), 1.0)
+	t.towns[0].most = 40
+	var garden: Dictionary = t.towns[0].buildings[-1]
+	for body: String in ["", "winged"]:
+		if body:
+			ui._creatures.choose_body(0, body)
+			ui._creature_tools.changed.emit()
+		show.dirty = true
+		ui._space.look_at_cell(garden.at, 300.0, true)
+		for i in 5:
+			await process_frame
+		var form := "seeds" if body else "caps"
+		var key: String = "house_garden_" + t.crop(0, garden.at)
+		ok(key.contains(form) and show._many.has(key) and show._many[key].visible_instance_count != 0 and show._many[key].instance_count > 0, "the garden shows %s" % key)
+		ok(show._cities[0].rows.keys().any(func(k): return k.begins_with("city_field_0_" + form)), "and so do the fields")
+		ok(t.crops.strain(t.crop(0, garden.at)).patch in ui._town_hud.describe_building(0, garden.id), "and its name says so")
+	ui.queue_free()
+	await process_frame

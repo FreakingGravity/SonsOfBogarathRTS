@@ -604,7 +604,10 @@ static func gate(kind: String, age: int) -> ArrayMesh:
 
 
 ## A strip of a field, about ten metres long along X and seven deep. Kinds: crops, mushrooms, paddy, meadow.
-static func field(kind: int) -> ArrayMesh:
+## With crop it shows what grows there, see WGCrops. A meadow only needs the region for that.
+static func field(kind: int, crop := "") -> ArrayMesh:
+	if crop != "":
+		return WGCropMeshes.meadow(crop) if kind == 3 else WGCropMeshes.field(crop)
 	var m := WGPropMeshes.new()
 	var soil := Color("#7c5232")
 	match kind:

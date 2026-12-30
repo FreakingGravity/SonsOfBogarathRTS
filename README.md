@@ -321,6 +321,10 @@ landed. A `siege` gang shoots as far as `far`, not closer than `near`, hurts eve
 seconds for each shot. A rig with `shells` can shell towns, see `army.shell`. The models are in
 `view3d/wg_engine_meshes.gd`.
 
+`tables/73_crops.json` says what every race grows. A crop lists the `bodies` that eat it, and under `strains` its name and
+colors in each of the seven regions. `crop_rules` puts every biome into a region, by its own name or else by its zone. The shapes
+are in `view3d/wg_crop_meshes.gd`. Crops change how gardens and fields look and what they are called, never how much food they give.
+
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
 nation notices spies with: `eyes`, `nose`, `web` or `steps`. `grows` is what the player reads about the template while
