@@ -85,7 +85,7 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 		return
 	var mine := armies.armies(player)
 	var room := hud.size.y - 176.0
-	var units: Array = armies.kinds.values().filter(func(k): return armies.offers(player, k.id)).map(func(k): return armies.unit(player, k.id))
+	var units: Array = armies.kinds.values().filter(func(k): return armies.offers(player, k.id) and (not k.has("ship") or armies.has_docks(player))).map(func(k): return armies.unit(player, k.id))
 	if has_spies():
 		units.append(spy_kind())
 	var rows := ceili(units.size() / 4.0)

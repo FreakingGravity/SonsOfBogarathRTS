@@ -490,7 +490,15 @@ func _put_places(eye: Vector3) -> void:
 				_put_path(rows.pebble, line.path, eye, t.home)
 	if guide:
 		_put_guide(rows, eye)
-	if ghost:
+	if ghost.has("line"):
+		var dashes := PackedFloat32Array()
+		for p: Dictionary in ghost.line:
+			var tint := Color(1.05, 1.7, 0.85) if p.why == "" else Color(1.5, 0.5, 0.42)
+			var at := _ground(p.at)
+			_put(rows[_house_key(ghost.kind, ghost.player)], at, Vector3(0, 2.0, 0), clampf(eye.distance_to(at) / NEAR, 1.0, MOST), p.turn, tint)
+			_put_dash(dashes, p, ghost.kind, 0.46, 5.0 * clampf(eye.distance_to(at) / 450.0, 1.0, 3.0), Color(0.75, 1.9, 0.5) if p.why == "" else Color(1.9, 0.4, 0.3))
+		_put_streets(rows, dashes)
+	elif ghost:
 		var tint := Color(1.05, 1.7, 0.85) if ghost.fits else Color(1.5, 0.5, 0.42)
 		# A hearth on its way is seen from further off than other things in the hand.
 		var large := clampf(eye.distance_to(_ground(ghost.cell)) / 420.0, 1.0, 2.4) if ghost.get("moves", false) else 1.0
@@ -517,12 +525,25 @@ func _put_guide(rows: Dictionary, eye: Vector3) -> void:
 		_put_plot(out, p, 15.0, 1.3 * thick, Color(0.75, 0.8, 0.95), false)
 	for p: Dictionary in guide.places:
 		if not ghost or ghost.cell != p.at:
+			if towns.kinds[guide.kind].has("row"):
+				_put_dash(out, p, guide.kind, 0.32, 4.0 * thick, Color(1.4, 1.14, 0.55))
+				continue
 			_put_plot(out, p, r, 1.8 * thick, Color(1.4, 1.14, 0.55), true)
+	_put_streets(rows, out)
+
+
+func _put_streets(rows: Dictionary, out: PackedFloat32Array) -> void:
 	if not _many.has("city_street"):
 		_add("city_street", _city_mesh("city_street"), _look)
 	if not rows.has("city_street"):
 		rows.city_street = PackedFloat32Array()
 	rows.city_street.append_array(out)
+
+
+## One stretch of a line that is still only an idea.
+func _put_dash(out: PackedFloat32Array, p: Dictionary, kind: String, share: float, wide: float, tint: Color) -> void:
+	var half := Vector2.from_angle(p.turn) * float(towns.kinds[kind].row) * share / world.cell_meters()
+	out.append_array(_stretch(p.at - half, p.at + half, wide, 1.0, 1.8, tint))
 
 
 func _put_plot(out: PackedFloat32Array, p: Dictionary, r: float, wide: float, tint: Color, filled: bool) -> void:
@@ -819,6 +840,12 @@ func _draw_up_borders() -> void:
 		var stood := _around(t, true)
 		if _stood.get(t.player, 0) == stood and _edges.has(t.player) and _lines.has(t.player):
 			continue
+		if _edges.has(t.player) and running:
+			# One nation in each frame, and not in one in which a city was planned.
+			if _planned:
+				_waits = true
+				continue
+			_planned = true
 		_stood[t.player] = stood
 		_edges[t.player] = towns.border(t.player)
 		_lines[t.player] = towns.supply_lines(t.player)

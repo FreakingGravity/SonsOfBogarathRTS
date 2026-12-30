@@ -323,6 +323,10 @@ building. The templates themselves are in `plots()` in `core/wg_city.gd`.
 and `turret`, `net_cage`, `trench` and `mine` hold the numbers on the map and in battles (metres and seconds). `breaks` is how well
 gangs break walls, and a gang can have a `breaks` of its own. A town building with `works` is one of the four. See `core/wg_defense.gd`.
 
+Buildings with `row` are drawn as lines, with a stretch every so many metres, and `slim` is the room they need instead of
+`radius`. `line` holds the rules: the `longest` line in stretches, how far `out` of the border goblins go, how close an `army`
+has to stand to dig, how many `hands` work on a line, and the widest gap (`choke`) that other nations close.
+
 ### Research, bogarite and warships
 
 `tables/88_research.json` has the research tree, the bogarite buildings and the warships. An idea in any file finds its own

@@ -283,6 +283,11 @@ func offers(_player: int, kind: String) -> bool:
 	return kinds[kind].get("taught", true)
 
 
+## Whether a nation can build a Shipyard by now, or has one. Before that, warships are nothing to think about.
+func has_docks(player: int) -> bool:
+	return not _house(player, "ships").is_empty() or towns.kinds.values().any(func(b): return b.get("ships", false) and towns.missing(player, b) == "")
+
+
 ## Which building, idea or age a nation still needs before it can train a unit, or "".
 func house_refusal(player: int, kind: String) -> String:
 	var k: Dictionary = kinds[kind]
@@ -1199,18 +1204,22 @@ func _look_out() -> void:
 		if p.sight <= 0.0:
 			continue
 		for t in towns.towns:
-			if t.player == p.player or t.home != p.home:
+			if t.player == p.player:
 				continue
 			for a: Dictionary in t.war.armies:
-				if not is_home(t.player, a) and not a.runs and not fit(a).is_empty() and a.at.distance_to(p.at) * m < p.sight and not a.get("spotted", {}).has(p.player):
+				if ships.ground(t, a) == p.home and not is_home(t.player, a) and not a.runs and not fit(a).is_empty() and a.at.distance_to(p.at) * m < p.sight and not a.get("spotted", {}).has(p.player):
 					a.get_or_add("spotted", {})[p.player] = true
 					towns.clash.emit(p.player, t.player, "sighted", a.at)
 
 
 ## Armies put up what they were told to build where they stand.
 func _raise(t: Dictionary) -> void:
+	var rows := {}
 	for b: Dictionary in t.buildings:
-		if b.has("army") and b.done < 1.0 and towns._army_at(t.player, b.at):
+		if b.has("army") and b.done < 1.0 and not rows.has(b.get("row", -1)) and towns._army_at(t.player, b.at, towns.hands_of(b.kind)):
+			if b.has("row"):
+				# One stretch of a line after the other.
+				rows[b.row] = true
 			b.done = minf(b.done + WGTowns.STEP * towns.boon(t.player, "build") / float(towns.kinds[b.kind].seconds), 1.0)
 			if b.done >= 1.0:
 				towns.finish(t, b)
@@ -1288,7 +1297,7 @@ func capture(from: int, city: int, by: int) -> int:
 	for b: Dictionary in some:
 		towns.leave(them, b.id)
 		b.id = WGTowns.take_id(t)
-		for key in ["plot", "army", "fall", "fell"]:
+		for key in ["plot", "army", "fall", "fell", "row"]:
 			b.erase(key)
 		t.buildings.append(b)
 	for v: Dictionary in them.folk:

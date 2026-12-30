@@ -13,8 +13,9 @@
 		"turret": {"health": 24, "reach": 280, "every": 9, "hurt": 0.06, "range": 230, "fire_every": 4.4, "luck": 0.62, "damage": 4.5, "through": 2},
 		"net_cage": {"health": 16, "reach": 260, "hold": 25, "every": 60, "range": 130, "down": 5, "stays_down": 20, "fire_every": 18},
 		"trench": {"reach": 40, "slow": 0.45, "long": 52, "wide": 16},
-		"mine": {"reach": 30, "hurt": 0.22, "stun": 4, "range": 11, "blast": 27, "damage": 4},
+		"mine": {"reach": 30, "hurt": 0.16, "stun": 4, "range": 11, "blast": 27, "damage": 4},
 		"least": 0.15,
+		"line": {"longest": 24, "out": 220, "army": 320, "hands": 3, "choke": 260},
 		"from_folk": 13,
 		"plan": ["mason", "turret", "trench", "mine", "net_cage", "turret", "mine", "trench", "mine"]
 	},
@@ -22,8 +23,8 @@
 		{"id": "mason", "name": "Mason's Yard", "plot": "work", "shelf": "defense", "text": "Timber and stone are cut here for the town's defenses.", "rule": "Raises a palisade around your town. Click it to build the wall higher.", "cost": {"wood": 70, "stone": 40}, "seconds": 30, "border": 130, "radius": 19, "walls": true, "most": 1},
 		{"id": "turret", "name": "Ballista Tower", "plot": "guard", "shelf": "defense", "text": "A heavy bow on a platform, and a crew that never looks away.", "rule": "Shoots enemy armies in reach. Needs a crew of at least 1, and 2 shoot faster.", "cost": {"wood": 70, "stone": 40}, "seconds": 30, "border": 60, "radius": 13, "works": "turret", "crew": 2, "most": 6, "topple": 30},
 		{"id": "net_cage", "name": "Net Cage", "plot": "guard", "shelf": "defense", "text": "Weighted nets, wound tight and aimed at the sky.", "rule": "Pulls down anything that flies past. Then it takes a while to rewind.", "cost": {"wood": 60, "stone": 20}, "seconds": 24, "border": 60, "radius": 12, "works": "net_cage", "most": 4, "topple": 25},
-		{"id": "trench", "name": "Trench", "plot": "guard", "shelf": "defense", "text": "Deep, muddy, and lined with sharpened stakes.", "rule": "Slows enemies that cross it. Your own gangs take cover in it. An army can dig one where it stands.", "cost": {"wood": 25}, "seconds": 18, "border": 40, "radius": 20, "works": "trench", "most": 8, "field": true, "topple": 12},
-		{"id": "mine", "name": "Spore Mine", "plot": "guard", "shelf": "defense", "text": "A buried jar of fermenting spores. One step is enough.", "rule": "Hidden from other nations. Bursts under the first enemy army that walks over it. An army can bury one where it stands.", "cost": {"wood": 10, "stone": 20}, "seconds": 12, "border": 30, "radius": 7, "works": "mine", "most": 8, "field": true}
+		{"id": "trench", "name": "Trench", "plot": "guard", "shelf": "defense", "text": "Deep, muddy, and lined with sharpened stakes.", "rule": "Slows enemies that cross it. Your own gangs take cover in it. Draw a line across the way.", "cost": {"wood": 12}, "seconds": 9, "border": 1, "radius": 20, "slim": 9, "row": 47, "works": "trench", "most": 60, "field": true, "topple": 12},
+		{"id": "mine", "name": "Spore Mine", "plot": "guard", "shelf": "defense", "text": "A buried jar of fermenting spores. One step is enough.", "rule": "Hidden from other nations. Bursts under the first enemy army that walks over it. Draw a line across the way.", "cost": {"wood": 6, "stone": 12}, "seconds": 7, "border": 1, "radius": 7, "slim": 5, "row": 42, "works": "mine", "most": 60, "field": true}
 	],
 	"gangs": [
 		{"id": "tuskers", "breaks": 2.5, "rule": "Two beasts that charge straight through gangs and batter down walls. Badly hurt, they run wild and trample friend and foe."}
