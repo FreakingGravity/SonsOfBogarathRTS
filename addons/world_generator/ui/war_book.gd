@@ -453,7 +453,7 @@ func _paint_unit(hud: WGTownHud, kind: Dictionary, box: Rect2, k: float, over: D
 	var up: bool = over.get("unit", "") == kind.id or (over.has("novice") and kind.id == "spy")
 	if up:
 		box.position.y -= 3.0 * k
-	var short: bool = armies.lacks(player, kind.cost) != "" or armies.house_refusal(player, kind.id) != ""
+	var short: bool = armies.lacks(player, kind.cost) != "" or (kind.id != "spy" and armies.house_refusal(player, kind.id) != "")
 	small(hud, kind, box, {}, Color(0.66, 0.63, 0.60) if short else Color.WHITE)
 	spots.append({"box": Rect2(box.position, box.size + Vector2(0, 20.0 * k)), "what": {"novice": true} if kind.id == "spy" else {"unit": kind.id}})
 	# The price, one small number for each good.

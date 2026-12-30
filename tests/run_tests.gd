@@ -5302,7 +5302,7 @@ func trade() -> void:
 					out[good] = out.get(good, 0.0) + v.load[good]
 		return out
 	var set_up := func() -> void:
-		a.goods = {"food": 5000.0, "wood": 500.0, "stone": 10.0}
+		a.goods = {"food": 5000.0, "wood": 500.0, "stone": 10.0, "flint": 0.0, "hides": 0.0, "bone": 0.0}
 		b.goods = {"food": 5000.0, "wood": 10.0, "stone": 500.0}
 		for good in WGTrade.goods():
 			for n in [a, b]:

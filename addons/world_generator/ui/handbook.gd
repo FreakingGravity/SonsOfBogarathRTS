@@ -498,8 +498,9 @@ func _add_list(id: String, notes: Dictionary) -> void:
 		"ideas":
 			for i in t.ideas:
 				var words := [_name(i.name, "%s seconds" % number(i.seconds)), _prose(i.rule), _price(i.cost)]
-				if i.get("needs", "") != "":
-					words.append(_prose("Requires **%s**." % _title_of(t.ideas, i.needs), WGStone.MUTED, 14))
+				var first: Array = i.needs if i.get("needs") is Array else ([i.needs] if i.get("needs", "") != "" else [])
+				if not first.is_empty():
+					words.append(_prose("Requires %s." % " and ".join(first.map(func(n): return "**%s**" % _title_of(t.ideas, n))), WGStone.MUTED, 14))
 				_add_row(_canvas(Vector2(124, 78), func(on: Control):
 					on.draw_rect(Rect2(0, 0, 124, 78), WGStone.DARK)
 					WGPaper.sign(on, i.id, Color("#8a5fb0"), Rect2(3, 3, 118, 72))), words)

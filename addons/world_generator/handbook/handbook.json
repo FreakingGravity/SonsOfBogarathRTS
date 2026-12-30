@@ -242,7 +242,13 @@
 			{"list": "others"}
 		]},
 		{"id": "ideas", "group": "Fighting", "title": "Research", "text": [
-			"Set down a **{buildings.rock.name}**, open the Research page of the book and drop a card anywhere on the land. The cost is paid at once, and you can research one thing at a time.",
+			"Research is a tree with three branches: **Tech**, **Evolution** and **Bogarite**. Each branch is studied in its own building: the **{buildings.rock.name}**, the **{buildings.pool.name}** and the **{buildings.refinery.name}**.",
+			"Click a research building, or the Research page of the book, to open the tree. Drag it to look around and turn the wheel to zoom. Take a scholar from the ledge and drop it on an idea, or simply click the idea. The cost is paid at once, and every building studies one idea at a time.",
+			"You can have one of each research building. **{ideas.second_circle.name}** allows one more of each.",
+			"At the top of the tree waits **{ideas.next_age.name}**. It needs the end of every branch, and it takes your nation into the next age in the middle of the match.",
+			"## Bogarite",
+			"Research **{ideas.tapping.name}**, then set an **{buildings.tower.name}** on a crystal inside your border. It gathers bogarite by itself. A **{buildings.assembly.name}** turns bogarite into magic spheres, and three spheres in a **{buildings.shrine.name}** let you play a world card.",
+			"## Every idea",
 			{"list": "ideas"},
 			"Research only lasts for the current island. On the next one, every nation starts over."
 		]},
