@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A new race for the sea: the Claw Brute.** Half crab, half lobster, with one claw that crushes and one that cuts. Slow, very
+  strong and tough. It starts under water, builds a canal town, digs stone 20% faster and can walk ashore. It draws six
+  cards instead of eight. The other nations can be Claw Brutes as well. Its shell is the first creature model with flat,
+  sharp planes, and every creature card fits it. The Miner's Claws make its own claws larger.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as

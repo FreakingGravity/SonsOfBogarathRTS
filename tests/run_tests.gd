@@ -1289,6 +1289,8 @@ func nature() -> void:
 	ok(kind.call("serpent", [], "sea").ways == ["land"] and kind.call("swimmer", [], "sea").ways.is_empty(), "serpents leave the water")
 	ok(kind.call("digger", [], "deep").ways == ["dig"] and kind.call("four_legged", ["miners_hands"]).ways == ["dig"], "claws dig")
 	ok(kind.call("four_legged", ["tidal_feet"]).ways == ["sea"] and kind.call("many_legged").ways == ["sea", "climb"], "webbed feet swim and many legs climb")
+	var brute: Dictionary = kind.call("claw_brute", [], "sea")
+	ok(brute.ways == ["land"] and brute.pace < 1.0 and brute.fight.hit > 1.0 and brute.fight.health > 1.0, "claw brutes are slow, strong and tough, and leave the water")
 	ok(kind.call("four_legged").carry > 1.4 and kind.call("two_legged").build > 1.2, "bodies without special ways are good at work")
 	for body: String in c.bodies:
 		for home in ["land", "sea", "deep"]:
@@ -1534,6 +1536,27 @@ func creatures() -> void:
 					or made.traits != plain.traits or made.herd != plain.herd), "%s changes a %s" % [id, base])
 			_check_model(WGCreatureMesh.arrays(made, 15), "%s with %s" % [base, id])
 	print("slowest animal model: %d ms" % slow)
+	# The crab and lobster people of the sea.
+	var brute := c.make("claw_brute", [], "sea")
+	ok(c.spawn_of("claw_brute") == "sea" and brute.moves.has("sea") and WGCity.habit_of("claw_brute", [], tables.habits) == "canal", "claw brutes live in the sea")
+	var reach := func(made: Dictionary) -> Vector2:
+		var out := Vector2.ZERO
+		for v: Vector3 in WGCreatureMesh.arrays(made, 24)[Mesh.ARRAY_VERTEX]:
+			if v.x > 0.0:
+				out.x = maxf(out.x, -v.z)
+			else:
+				out.y = maxf(out.y, -v.z)
+		return out
+	var plain_reach: Vector2 = reach.call(brute)
+	var great_reach: Vector2 = reach.call(c.make("claw_brute", ["miners_hands"], "sea"))
+	ok(absf(plain_reach.x - plain_reach.y) > 0.01, "their two claws are not the same %s" % plain_reach)
+	ok(great_reach.x > plain_reach.x and great_reach.y > plain_reach.y, "great pincers make their claws larger %s" % great_reach)
+	var sea_bodies := {}
+	for i in 200:
+		c._seed = i
+		sea_bodies[c.body_for(1, ["sea"])] = true
+	c._seed = w.final_seed
+	ok(sea_bodies.has("claw_brute") and not sea_bodies.has("winged"), "nations that run themselves play them too")
 	# Any mix a player can end up with.
 	for i in 60:
 		var played: Array = []

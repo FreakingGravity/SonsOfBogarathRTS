@@ -75,7 +75,7 @@ func _init(creature := {}) -> void:
 	_armed = shape.arms > 0.0
 	var shoulder: Vector3 = _body._along(0.08)
 	if _armed:
-		var side: float = shape.chest * 1.05 - 0.04
+		var side: float = WGCreatureMesh.reach_of(shape) - 0.04
 		_hand = (shoulder + Vector3(side, -shape.arms * 0.72, 0.03 - shape.arms * 0.55)) * scale
 	else:
 		# Whoever has no hands wears things at the shoulder.
