@@ -805,6 +805,8 @@ func _place_at(at: Vector2) -> Dictionary:
 			if t.player != player and towns.kinds[b.kind].get("works", "") == "mine":
 				# Nobody can see the mines of others.
 				continue
+			if view.fog and not view.fog.knows(t.player, b):
+				continue
 			var r := float(towns.kinds[b.kind].radius)
 			var off: float = minf(cell.distance_to(b.at) * m / (r + 5.0), _screen_far(b.at, r * 0.5, at) / 34.0)
 			if off < reach:
@@ -815,7 +817,7 @@ func _place_at(at: Vector2) -> Dictionary:
 	for y in range(-wide, wide + 1):
 		for x in range(-wide, wide + 1):
 			var c := here + Vector2i(x, y)
-			if towns.node(c).get("left", 0) <= 0 or towns.layer_at(c) != layer:
+			if towns.node(c).get("left", 0) <= 0 or towns.layer_at(c) != layer or _hidden(c, layer):
 				continue
 			var middle := Vector2(c) + Vector2(0.5, 0.5)
 			var off := minf(cell.distance_to(middle) * m / 24.0, _screen_far(middle, 10.0, at) / 26.0)
@@ -825,7 +827,7 @@ func _place_at(at: Vector2) -> Dictionary:
 	if best.is_empty() and at_home():
 		for i in towns.grounds.size():
 			var g := towns.grounds[i]
-			if g.home == towns.towns[player].home and cell.distance_to(g.at) * m < WGTowns.GROUND_ROOM and towns.works_on(g).is_empty():
+			if g.home == towns.towns[player].home and not _hidden(g.at, layer) and cell.distance_to(g.at) * m < WGTowns.GROUND_ROOM and towns.works_on(g).is_empty():
 				return {"ground": i}
 	return best
 
@@ -1207,7 +1209,7 @@ func _army_target(cell: Vector2) -> Dictionary:
 		return {"cell": armies._open_spot(towns.towns[player], g.at, 55.0), "ground": chip}
 	for c in towns._world.crystals:
 		var spot := Vector2(c.pos) + Vector2(0.5, 0.5)
-		if c.layer == shown_layer() and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
+		if c.layer == shown_layer() and not _hidden(spot, c.layer) and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
 			return {"crystal": c.id}
 	var out := {"cell": cell, "on": "deep"}
 	if shown_layer() < 0:
@@ -1903,12 +1905,12 @@ func _draw_grounds() -> void:
 	var flat := view.war_map.shown()
 	for i in towns.grounds.size():
 		var g := towns.grounds[i]
-		if g.home != towns.towns[player].home or towns.layer_of(player) != (view.terrain.relief.layer if view.terrain.relief else -1):
+		if g.home != towns.towns[player].home or towns.layer_of(player) != (view.terrain.relief.layer if view.terrain.relief else -1) or _hidden(g.at, shown_layer()):
 			continue
 		var p: Vector2 = view.war_map.spot(g.at) if flat else _on_screen(view.terrain.to_world(g.at, true) + Vector3(0, 46, 0))
 		if p == Vector2.INF or not Rect2(Vector2.ZERO, size).has_point(p):
 			continue
-		var owner := towns.owner_at(g.at, g.home)
+		var owner := _known_owner(g.at, g.home)
 		var r := 15.0 if flat else 18.0
 		draw_circle(p, r + 5.0, INK)
 		draw_circle(p, r + 3.0, view.towns.colors[owner % view.towns.colors.size()] if owner >= 0 else PAPER_SHADE)
@@ -1918,6 +1920,17 @@ func _draw_grounds() -> void:
 		_chips.append({"box": Rect2(p - Vector2.ONE * (r + 5.0), Vector2.ONE * (r + 5.0) * 2.0), "i": i})
 
 
+## Whether the player has never seen a place. See WGFog.
+func _hidden(cell: Vector2, layer: int) -> bool:
+	return view.fog != null and view.fog.hides(cell, layer)
+
+
+## Whose land a place is as far as the player can know, or -1.
+func _known_owner(cell: Vector2, home: String) -> int:
+	var owner := towns.owner_at(cell, home)
+	return owner if owner < 0 or view.fog == null or view.fog.met(owner) or view.fog.sees(cell, WGWorld.layer_of(home)) else -1
+
+
 func _ground_name(i: int) -> String:
 	return str(towns.stuff(towns.grounds[i].good).get("ground", towns.grounds[i].good))
 
@@ -1925,7 +1938,7 @@ func _ground_name(i: int) -> String:
 ## What there is to know about a deposit.
 func describe_ground(i: int) -> String:
 	var g := towns.grounds[i]
-	var owner := towns.owner_at(g.at, g.home)
+	var owner := _known_owner(g.at, g.home)
 	var works := towns.works_on(g)
 	var kind := {}
 	for id: String in towns.kinds:

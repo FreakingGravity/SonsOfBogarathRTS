@@ -30,6 +30,19 @@ var settles := false:
 		if _town_hud:
 			_town_hud.settles = v
 
+## Whether land that the player has never seen is hidden. See WGFog.
+var fogged := false:
+	set(on):
+		fogged = on
+		if _fog:
+			_fog.enabled = on
+			_space.towns.dirty = true
+			_space.landmarks.dirty = true
+			_space.visitors.dirty = true
+			_space.wake()
+		if _show_fog:
+			_show_fog.set_pressed_no_signal(on)
+
 ## How the nation of the player looks and speaks. Change it with wear().
 var nation := WGNation.new()
 ## The tables that have the lines to choose from.
@@ -85,6 +98,8 @@ var _battles: Array[Dictionary] = []
 var _show_town: Button
 ## The campaign of WGCampaign, its chart, and the world cards it still has to show: [card, caption].
 var _campaign: WGCampaign
+var _fog: WGFog
+var _show_fog: CheckBox
 var _voyage_hud: WGVoyageHud
 var _guild_hud: WGGuildHud
 var _market_hud: WGMarketHud
@@ -185,7 +200,28 @@ func _keep_edits() -> void:
 	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched() and _giants.untouched() and _dragon.untouched() and _towns.untouched() and _campaign.untouched():
 		_kept.erase(_editor.base.config.world_seed)
 	else:
-		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict(), _towns.to_dict(), _campaign.to_dict()]
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict(), _towns.to_dict(), _campaign_notes()]
+
+
+## The campaign, with what the player has seen of this island.
+func _campaign_notes() -> Dictionary:
+	var out := _campaign.to_dict()
+	if _fog and _fog.exists():
+		out.fog = _fog.to_dict()
+	return out
+
+
+## Starts to look at a new island with the eyes of the player. known is what they saw of it before.
+func _open_fog(known: Dictionary) -> void:
+	_fog = WGFog.new(_towns, _armies, _armies.nodes)
+	_fog.enabled = fogged
+	_fog.player = _town_hud.player
+	if _fog.exists():
+		_fog.keen = clampf(_creatures.creature(_fog.player).get("traits", {}).get("sight", 1.0), 0.7, 1.6)
+	_fog.recall(known)
+	_fog.look()
+	_fog.found.connect(func(them: int): _town_hud.announce("You have found the town of nation %d." % (them + 1)))
+	_space.fog = _fog
 
 
 ## With a voyage, the world is the next island of that campaign, and the islands before have left their marks on it.
@@ -315,6 +351,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_armies.battle_due.connect(func(war: Dictionary): _battles.append(war); _next_battle.call_deferred())
 	_space.towns.armies = _armies
 	_campaign = WGCampaign.from_dict(editor.base.campaign, tables)
+	var known: Dictionary = editor.base.campaign.get("fog", {})
 	editor.base.campaign = {}
 	_campaign.open(_armies, w.config)
 	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
@@ -328,6 +365,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_research_tree.close()
 	_town_hud.open(_towns, _armies, _campaign)
 	_town_tools.open(_towns, _armies, _campaign)
+	_open_fog(known)
 	_voyage_hud.arrive(_campaign, _space.towns.colors)
 	wear(nation)
 	_visitor_tools.open(_giants, _dragon)
@@ -800,6 +838,10 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 	var middle := Vector2(0.5, 0.5)
 	# The war map has signs of its own for all but the resources and the cards.
 	var inked := canvas != _map and _space.war_map.shown()
+	# The flat map is only for making worlds, so it shows everything.
+	var everywhere := place
+	if canvas != _map and _fog and _fog.enabled:
+		place = func(cell: Vector2) -> Vector2: return Vector2.INF if _fog.hides(cell, layer) else everywhere.call(cell)
 	if _show_resources.button_pressed:
 		for n in world.resources:
 			if n.layer != layer:
@@ -845,7 +887,7 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			if WGWorld.layer_of(s.home) != layer:
 				continue
 			var p: Vector2 = place.call(Vector2(s.pos) + middle)
-			if p == Vector2.INF or (_show_town.button_pressed and canvas != _map and _space.distance() < 2500.0):
+			if p == Vector2.INF or canvas != _map and _fog and not _fog.met(s.player) or (_show_town.button_pressed and canvas != _map and _space.distance() < 2500.0):
 				continue
 			if s.home == "sea":
 				canvas.draw_circle(p, 17.0, SEA_RING)
@@ -871,6 +913,8 @@ func _draw_visitors(canvas: Control, place: Callable) -> void:
 	if _dragon.exists() and not _dragon.nations.is_empty():
 		some.append({"name": _dragon.data.name, "color": _dragon.data.color, "at": _dragon.whereabouts().at})
 	for v in some:
+		if not flat and _fog and not _fog.sees(v.at, -1):
+			continue
 		var p: Vector2 = place.call(v.at)
 		if p == Vector2.INF:
 			continue
@@ -1047,7 +1091,7 @@ func save_to(path: String) -> Error:
 	if not _towns.untouched():
 		world.towns = _towns.to_dict()
 	if not _campaign.untouched():
-		world.campaign = _campaign.to_dict()
+		world.campaign = _campaign_notes()
 	if not _editor.edits.is_empty() or not _editor.plays.is_empty():
 		world.base = _editor.base
 		world.edits = _editor.edits
@@ -1247,6 +1291,12 @@ func _build_ui() -> void:
 	old_map.tooltip_text = "From far away, show the world as an old inked map"
 	old_map.toggled.connect(func(on: bool): _space.war_map.enabled = on)
 	_tools_3d.add_child(old_map)
+	_show_fog = CheckBox.new()
+	_show_fog.text = "Fog"
+	_show_fog.button_pressed = fogged
+	_show_fog.tooltip_text = "Hide the land that the nation you play has never seen"
+	_show_fog.toggled.connect(func(on: bool): fogged = on)
+	_tools_3d.add_child(_show_fog)
 	_tools_3d.add_child(_label("Height", MUTED, false))
 	var tall := HSlider.new()
 	tall.min_value = 1.0
@@ -1362,6 +1412,7 @@ func _build_ui() -> void:
 	_space.towns.built.connect(func(): if _creatures and _photos.again.is_valid(): _photos.again.call())
 	_town_tools.look_at.connect(_look_at)
 	_town_tools.grew.connect(_on_town_grew)
+	_town_tools.played.connect(func(): if _fog and _fog.towns == _towns and _fog.player != _town_hud.player: _open_fog({}))
 	_space.towns.built.connect(_space.wake)
 	_space.towns.spread.connect(_on_city_grew)
 	_space.towns.ground_changed.connect(func(area: Rect2):

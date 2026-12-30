@@ -79,6 +79,8 @@ var armies: WGArmies:
 var seen_armies: Array[Dictionary] = []
 ## The nation that is looking. Spies of others are only drawn while it has noticed them.
 var eyes := 0
+## What the player knows. Others only show where they were seen, and whoever moves only while they are. Null shows all.
+var fog: WGFog
 ## The spies on show, for picking: { player, at, tall }.
 var seen_spies: Array[Dictionary] = []
 
@@ -357,6 +359,15 @@ func _here() -> Array:
 	return towns.towns.filter(func(t): return WGWorld.layer_of(t.home) == layer)
 
 
+func _met(player: int) -> bool:
+	return fog == null or fog.met(player)
+
+
+## Whether the player can see what goes on at a place of the layer on show.
+func _sees(cell: Vector2) -> bool:
+	return fog == null or fog.sees(cell, terrain.relief.layer)
+
+
 ## Whether an army is on the layer on show, such as one that came by ship.
 func _visited() -> bool:
 	return armies != null and armies.exists() and towns.towns.any(func(t): return t.war.armies.any(func(a): return WGWorld.layer_of(armies.ships.ground(t, a)) == terrain.relief.layer))
@@ -394,7 +405,7 @@ func _put_places(eye: Vector3) -> void:
 		_know_houses(t)
 	var cities: Array[Dictionary] = []
 	for t in _here():
-		if eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
+		if _met(t.player) and eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
@@ -430,6 +441,8 @@ func _put_places(eye: Vector3) -> void:
 		var home := _ground(t.buildings[0].at)
 		for b: Dictionary in t.buildings:
 			if ghost.get("moves", false) and ghost.player == t.player and b == t.buildings[0]:
+				continue
+			if fog and not fog.knows(t.player, b):
 				continue
 			var at := _ground(b.at)
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
@@ -477,7 +490,7 @@ func _put_places(eye: Vector3) -> void:
 				_put(rows.stone, at + side, Vector3.ZERO, 24.0 * s, 0.0)
 				_put(rows.rag, at + side, Vector3.ZERO, 24.0 * s, 0.0, color)
 			_put_heaps(rows, at, s, b, t)
-		if eye.distance_to(home) > GONE * 1.6:
+		if eye.distance_to(home) > GONE * 1.6 or not _met(t.player):
 			continue
 		for spot: Vector2 in _edges[t.player]:
 			var at := _ground(spot)
@@ -922,14 +935,17 @@ func _put_villagers(eye: Vector3) -> void:
 	_put_spies(rows, eye)
 	_put_shots(rows, eye)
 	for t in _here():
+		if not _met(t.player) and not t.folk.any(func(v): return fog.sees(v.at, terrain.relief.layer)):
+			continue
 		var home := _ground(ghost.cell if ghost.get("moves", false) and ghost.player == t.player else t.buildings[0].at)
 		var away := eye.distance_to(home)
 		var fire := (0.62 + 0.12 * sin(clock * 9.0 + t.player) * sin(clock * 5.3)) * (0.5 if t.hungry else 1.0)
 		var s := clampf(away / NEAR, 1.0, MOST)
-		rows.glow.append_array([26.0 * s, 0.0, 0.0, home.x, 0.0, 26.0 * s, 0.0, 7.0 * s, 0.0, 0.0, 26.0 * s, home.z, FIRE.r, FIRE.g, FIRE.b, 1.0, 0.0, 0.0, fire, 0.0])
+		if _met(t.player):
+			rows.glow.append_array([26.0 * s, 0.0, 0.0, home.x, 0.0, 26.0 * s, 0.0, 7.0 * s, 0.0, 0.0, 26.0 * s, home.z, FIRE.r, FIRE.g, FIRE.b, 1.0, 0.0, 0.0, fire, 0.0])
 		moving = moving or (running and away < GONE + 1500.0)
 		var color: Color = colors[t.player % colors.size()]
-		if flags.has(t.player) and away < GONE:
+		if flags.has(t.player) and away < GONE and _met(t.player):
 			# A nation with a flag of its own flies it at the hearth.
 			var beside := home + Vector3(float(towns.kinds[t.buildings[0].kind].radius) * 1.5, 0, -6.0) * s
 			_put(rows.pole, beside, Vector3.ZERO, BANNER * 1.7 * s, turn)
@@ -945,6 +961,8 @@ func _put_villagers(eye: Vector3) -> void:
 			var lifted: bool = held.get("id", -1) == v.id and held.player == t.player
 			var cell: Vector2 = held.cell if lifted else towns.place_of(v)
 			if eye.distance_to(terrain.to_world(cell)) > GONE + 400.0:
+				continue
+			if t.player != eyes and not _sees(cell):
 				continue
 			moving = moving or running
 			var spot := _ground(cell)
@@ -1026,6 +1044,8 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 		for a: Dictionary in t.war.armies:
 			var some := armies.fit(a)
 			if some.is_empty() or WGWorld.layer_of(armies.ships.ground(t, a)) != terrain.relief.layer:
+				continue
+			if t.player != eyes and not _sees(armies.place_of(a)):
 				continue
 			var lifted: bool = held.get("army", -1) == a.id and held.player == t.player
 			var at := _ground(armies.place_of(a))
@@ -1146,6 +1166,8 @@ func _put_shots(rows: Dictionary, eye: Vector3) -> void:
 		var from := _ground(x.from)
 		var to := _ground(x.to)
 		if towns.layer_at(Vector2i(x.from.floor())) != layer or eye.distance_to(to) > GONE:
+			continue
+		if not _sees(x.from) and not _sees(x.to):
 			continue
 		moving = moving or running
 		var s := clampf(eye.distance_to(to) / NEAR, 1.0, MOST)

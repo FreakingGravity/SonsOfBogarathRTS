@@ -16,6 +16,8 @@ var creatures: WGCreatures: set = _set_creatures
 var giants: WGGiants
 var dragon: WGDragon
 var material := ShaderMaterial.new()
+## They only show where the player sees them. Null shows them everywhere.
+var fog: WGFog
 var moving := false
 var dirty := true
 ## The dragon breathes fire just now.
@@ -65,9 +67,11 @@ func refresh(sketch: bool, clock: float) -> void:
 	if terrain.relief.layer < 0 and visible:
 		if giants:
 			for v in giants.visits:
+				if fog and not fog.sees(giants.whereabouts(v).at, -1):
+					continue
 				used[v.giant] = true
 				_put_giant(v)
-		if dragon and dragon.exists() and not dragon.nations.is_empty():
+		if dragon and dragon.exists() and not dragon.nations.is_empty() and (fog == null or fog.sees(dragon.whereabouts().at, -1)):
 			used.dragon = true
 			_put_dragon()
 	for key in _bodies:

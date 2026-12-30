@@ -7,6 +7,8 @@ extends HFlowContainer
 signal look_at(layer: int, cell: Vector2, distance: float, yaw: float)
 ## A building was set down here, by any nation.
 signal grew(cell: Vector2)
+## Another nation is played from now on.
+signal played
 
 const SPEEDS: Array[float] = [1.0, 3.0, 8.0]
 
@@ -88,6 +90,7 @@ func _choose() -> void:
 		_state.text = "No nations on this map"
 		return
 	_hud.player = _nation.selected
+	played.emit()
 	_auto.set_pressed_no_signal(towns.towns[_nation.selected].auto)
 	_hud.show_hand(running)
 

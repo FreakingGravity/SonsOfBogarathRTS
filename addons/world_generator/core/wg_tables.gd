@@ -378,6 +378,13 @@ func _check_towns(resource_ids: Dictionary) -> void:
 	if town.has("nature"):
 		for key in ["power", "least", "most", "fly", "fly_from", "climb", "dig", "dig_stone", "swim_from", "heal", "herd"]:
 			_check_number(town.nature, key, "Town nature", 0.0)
+	if not town.get("fog", {}) is Dictionary:
+		errors.append("Town: fog must be an object of how far everybody sees, in metres")
+	else:
+		for key: String in town.get("fog", {}):
+			if not WGFog.USUAL.has(key):
+				errors.append("Town: fog doesn't know \"%s\", only %s" % [key, ", ".join(WGFog.USUAL.keys())])
+			_check_number(town.fog, key, "Town fog", 0.0)
 	if not town.get("gives") is Dictionary:
 		errors.append("Town: gives must be an object of resource and good")
 	else:

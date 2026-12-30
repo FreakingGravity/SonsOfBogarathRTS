@@ -4,6 +4,7 @@
 		"age": "Stone Age",
 		"folk": 6,
 		"settle": 600,
+		"fog": {"start": 1500, "hearth": 700, "building": 340, "folk": 220, "army": 700, "spy": 500, "node": 420},
 		"goods": {"food": 80, "wood": 90, "stone": 30, "flint": 8, "hides": 8, "bone": 8},
 		"stuff": {
 			"food": {"name": "Food", "worth": 1, "color": "#cf4433"},

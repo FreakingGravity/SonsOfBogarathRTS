@@ -41,6 +41,16 @@ var visitors: WGVisitors
 var towns: WGTowns3D
 ## Takes over from far away, once it has a world. See WGWarMap.
 var war_map: WGWarMap
+## What the player knows of the land, or null to show all of it. See WGFog.
+var fog: WGFog:
+	set(f):
+		fog = f
+		fog_sheet.fog = f
+		towns.fog = f
+		landmarks.fog = f
+		visitors.fog = f
+		wake()
+var fog_sheet := WGFog3D.new()
 ## A battle in the caves has its own small map, which only looks like land. This puts the dark back over it.
 var in_cave := false
 ## How many times taller than life the land is drawn.
@@ -160,6 +170,7 @@ func _init() -> void:
 	_ink.position = Vector3(0, 0, -2)
 	_ink.visible = false
 	camera.add_child(_ink)
+	camera.add_child(fog_sheet)
 	_sky_material = ShaderMaterial.new()
 	_sky_material.shader = preload("res://addons/world_generator/view3d/sky.gdshader")
 	var sky := Sky.new()
@@ -510,6 +521,7 @@ func _finish_frame(moving: bool) -> void:
 		landmarks.refresh(sketch)
 	if changed or herds.dirty or herds.moving:
 		herds.refresh(sketch)
+	moving = fog_sheet.refresh(self) or moving
 	towns.ground.still = directed
 	if changed or towns.dirty or towns.moving:
 		towns.refresh(sketch)

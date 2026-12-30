@@ -32,6 +32,8 @@ var dragon: WGDragon:
 		dragon = d
 		dirty = true
 var visitors: WGVisitors
+## Hides what the player has never seen. Null shows everything.
+var fog: WGFog
 ## Who controls the crystals, for the banners in the colors of the nations. Null without a campaign.
 var nodes: WGNodes:
 	set(value):
@@ -169,7 +171,7 @@ func refresh(sketch: bool) -> void:
 	var hoards := PackedFloat32Array()
 	var layer := terrain.relief.layer
 	for c in world.crystals:
-		if c.layer != layer:
+		if c.layer != layer or fog and fog.hides(Vector2(c.pos), layer):
 			continue
 		var at := _ground(c.pos)
 		var far := terrain.camera.position.distance_to(at)
@@ -200,7 +202,7 @@ func refresh(sketch: bool) -> void:
 				continue
 			for b: Dictionary in t.buildings:
 				var what: String = towns.kinds[b.kind].get("liquid", "")
-				if b.done < 1.0 or b.get("ruin", false) or what in ["", "tower"]:
+				if b.done < 1.0 or b.get("ruin", false) or what in ["", "tower"] or fog and not fog.knows(t.player, b):
 					continue
 				var at := terrain.to_world(b.at, true)
 				var far := terrain.camera.position.distance_to(at)
@@ -214,7 +216,7 @@ func refresh(sketch: bool) -> void:
 			_put_shrine(s.player, at, 0.0, SHRINE * _growth(far), far, parts)
 			if bogarite and s.player < bogarite.nations.size():
 				_put_workshop(s, parts)
-		if layer < 0 and dragon and dragon.exists() and not dragon.nations.is_empty():
+		if layer < 0 and dragon and dragon.exists() and not dragon.nations.is_empty() and not (fog and fog.hides(dragon.lair, layer)):
 			_put_lair([hoards, balls, glows])
 	var pairs: Array[Array] = [[_shrines, shrines], [_beds, beds], [_spires, spires], [_sunlight, sunlight], [_balls, balls], [_glows, glows], [_tanks, tanks], [_hoops, hoops],
 			[_hoards, hoards], [_flags, flags], [_claws, claws], [_refineries, refineries], [_assemblies, assemblies], [_storages, storages]]
