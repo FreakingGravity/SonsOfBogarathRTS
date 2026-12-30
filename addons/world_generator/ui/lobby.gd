@@ -28,7 +28,7 @@ const MOUTH := Vector2(720, 540)
 const BELL := Rect2(1335, 640, 210, 260)
 const PANEL := Rect2(1312, 190, 276, 440)
 const STAGE := Rect2(500, 196, 440, 330)
-const GUY := Vector2(865, 240)
+const GUY := Rect2(832, 252, 455, 364)
 const TABLE := 590.0
 const SPAWN_COLORS := {"land": Color("#9cc04f"), "sea": Color("#5fb8d8"), "deep": Color("#b98ae8")}
 const SPAWN_WORDS := {"land": "Starts on land.", "sea": "Starts on the seabed.",
@@ -57,6 +57,7 @@ var keeps: Array = []
 
 var _stands: Array[WGCreatureStand] = []
 var _photos := WGCardPhotos.new()
+var _guy := WGShadyGuyStand.new()
 var _tried := ""
 var _hits: Array[Dictionary] = []
 var _over := {}
@@ -113,6 +114,7 @@ func _init(count := 6, roll_seed := 1, with: WGTables = null) -> void:
 	WGCardPhotos.forget()
 	_photos.before = func(): return _stands.any(func(s): return not s._wanted.is_empty() and not s.ready_to_see())
 	add_child(_photos)
+	add_child(_guy)
 	# Whatever is clicked, the letters go on the tag.
 	focus_entered.connect(func(): if step == Step.NAME: _name.grab_focus.call_deferred())
 
@@ -405,12 +407,10 @@ func _take_picture() -> void:
 func _develop(seen: Image) -> Image:
 	var corner := Vector2i((STAGE.position / ART).round())
 	var out := _painted("room").get_region(Rect2i(corner, Vector2i((STAGE.size / ART).round())))
-	var guy := _painted("guy")
-	guy.resize(roundi(guy.get_width() * 0.75), roundi(guy.get_height() * 0.75), Image.INTERPOLATE_NEAREST)
-	for y in guy.get_height():
-		for x in mini(guy.get_width(), 40):
-			guy.set_pixel(x, y, guy.get_pixel(x, y) * Color(0.33, 0.33, 0.43))
-	out.blend_rect(guy, Rect2i(Vector2i.ZERO, guy.get_size()), Vector2i(GUY / ART) - corner)
+	var guy := _guy.get_texture().get_image()
+	guy.convert(Image.FORMAT_RGBA8)
+	guy.resize(roundi(GUY.size.x / ART), roundi(GUY.size.y / ART), Image.INTERPOLATE_BILINEAR)
+	out.blend_rect(guy, Rect2i(Vector2i.ZERO, guy.get_size()), Vector2i(GUY.position / ART) - corner)
 	var pot := _painted("cauldron")
 	out.blend_rect(pot, Rect2i(Vector2i.ZERO, pot.get_size()), Vector2i(POT.position / ART) - corner)
 	if out.get_size() != seen.get_size():
@@ -467,7 +467,7 @@ func _process(delta: float) -> void:
 	_blink -= delta
 	if _blink < -0.16:
 		_blink = 3.0 + 5.0 * WGHash.unit(71, int(_time * 10.0))
-	var there := ((_mouse - _v(GUY + Vector2(180, 160))) / maxf(size.x, 1.0)).limit_length(1.0) if _mouse.x > -500.0 else Vector2.ZERO
+	var there := ((_mouse - _v(GUY.get_center())) / maxf(size.x, 1.0)).limit_length(1.0) if _mouse.x > -500.0 else Vector2.ZERO
 	_look = _look.lerp(there, 1.0 - exp(-delta * 1.6))
 	_others_play(delta)
 	if step == Step.CARDS:
@@ -627,21 +627,14 @@ func _draw_room() -> void:
 			draw_texture_rect_region(room, part, Rect2(0, 0, -whole.x if x else whole.x, -whole.y if y else whole.y), Color.WHITE if x == 0 and y == 0 else Color(0.6, 0.6, 0.6))
 
 
-## He watches. Most of him is lost in the dark of his arch.
+## He watches, from the arch behind the table, and turns to whatever the hand does.
 func _draw_guy() -> void:
-	var breath := floorf(sin(_time * 1.1) * 1.2) * ART
-	var lean := roundf(_look.x * 5.0) * ART
-	var at := GUY + Vector2(lean, breath + 4.0)
-	var fire := 0.02 * sin(_time * 7.0) + 0.02 * sin(_time * 11.3)
-	_art("guy", at, Color(0.33 + fire, 0.33 + fire, 0.43), 0.75)
-	var one := ART * 0.75
-	# The growths glow by themselves.
-	for g: Array in [[Vector2(116, 25), 21.0], [Vector2(79, 41), 10.0], [Vector2(147, 43), 11.0], [Vector2(45, 97), 11.0], [Vector2(30, 107), 8.0], [Vector2(134, 113), 5.0]]:
-		var pulse := 0.055 + 0.02 * sin(_time * 1.7 + g[0].x)
-		for k in 4:
-			draw_circle(_v(at + g[0] * one), g[1] * one * (1.0 + k * 0.45) * _s(), Color(0.62, 0.32, 1.0, pulse))
+	var fire := 0.03 * sin(_time * 7.0) + 0.03 * sin(_time * 11.3)
+	_guy.set_room(Color(0.66 + fire, 0.60 + fire, 0.62))
+	_guy.look = _look
+	draw_texture_rect(_guy.get_texture(), _r(GUY), false)
 	if _blink > 0.0:
-		_draw_eye(at + Vector2(93, 91) * one + _look * 5.0)
+		_draw_eye(GUY.position + _guy.eye() * GUY.size)
 	# The table stands in front of him.
 	var room := WGStone.texture("lobby_room")
 	draw_texture_rect_region(room, _r(Rect2(840, TABLE, 480, 60)), Rect2(840 / ART, TABLE / ART, 480 / ART, 60 / ART))

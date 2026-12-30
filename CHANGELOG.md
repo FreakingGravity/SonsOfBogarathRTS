@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Bases with cleaner, finer models.** The hearth, the huts and the watchtower are built anew: a floor of laid stones around
+  a stone fire ring, smooth roped tusks, huts of stretched hide panels over bent ribs, and towers of squared beams lashed
+  with rope. With the smooth picture, buildings and creatures have flat, clean colors without speckles, and the edges of
+  buildings are worn bright.
+- **The Shady Guy of the Small Farm game.** He now stands in the cellar before a match as the same 3D model as over there,
+  hat included. He breathes and turns to what the hand does.
 - **Bogarite crystals are real crystals.** Wild bogarite grows out of its rocks as sharp, clear spires instead of a pile of
   balls. You see the back edges and the land behind through them, sunlight falls through and lands as a colored patch, and
   a used-up crystal turns to plain glass from the top down. They have far fewer triangles than before. Refined

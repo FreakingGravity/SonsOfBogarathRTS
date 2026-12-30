@@ -4519,6 +4519,7 @@ func lobby() -> void:
 		l.press("body", body)
 		l.press("crate")
 		ok(l.creatures.nations[0].hand.is_empty(), "no cards before the body")
+		ok(Rect2(0.3, 0.3, 0.4, 0.4).has_point(l._guy.eye()), "the Shady Guy's eye glows in his face")
 		l.press("bell")
 		ok(l.step == WGLobby.Step.CARDS and l.creatures.nations[0].body == body, "the bell takes the %s" % body)
 		ok(range(1, l.seats.size()).any(func(i): return l.creatures.spawn_of(l.creatures.nations[i].body) == home), "somebody else starts in the %s too" % home)
