@@ -882,7 +882,7 @@ func _put_heaps(rows: Dictionary, at: Vector3, s: float, b: Dictionary, t: Dicti
 func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3, home: String, line := {}) -> void:
 	var road := int(line.get("road", 0))
 	var apart := 13.0 - 3.5 * mini(road, 2)
-	var tint := Color(1.25, 0.72, 1.7) if line.get("liquid", false) else Color.WHITE
+	var tint := Color(0.85, 0.55, 1.75) if line.get("liquid", false) else Color.WHITE
 	if line.get("cut", false):
 		tint = Color(1.7, 0.45, 0.4)
 	var m := world.cell_meters()
