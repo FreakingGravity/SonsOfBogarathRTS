@@ -24,6 +24,8 @@
   fifth of its pace.
 - **Nodes and towers.** A tower can stand on any node you control, also outside your border if the land is nobody's. A
   tower on a node that somebody else controls stands still until its owner takes the node back.
+- **No more stalled nations.** A nation that runs itself, yours too, could end up with every goblin beside an empty camp or a
+  full hearth and nobody gathering wood. Now some go back to gathering when a line has no work for them.
 - **Roads.** Click a tower or a camp twice to build a Packed Road, then a Stone Road. Sledges on them are faster.
 - **Raids cut lines.** Whoever wins an ambush takes the sledges and the vat, and the line stays closed for 45 seconds. Nations
   that run themselves guard their lines, improve them and raid others, but together they raid each nation at most once every 8 minutes.

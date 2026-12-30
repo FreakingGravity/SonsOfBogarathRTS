@@ -6289,6 +6289,26 @@ func supply() -> void:
 	ok(me.folk[0].load.is_empty(), "nobody sets out on it")
 	run.call(60)
 	ok(not t.is_cut(b), "it opens again")
+	# Nobody left to gather.
+	crystals.nations[who].power = a.works.room(who)
+	for v: Dictionary in me.folk:
+		v.load = {}
+		v.then = {}
+		v.job = {"do": "haul", "id": b.id}
+		v.phase = "work"
+	for i in 3:
+		t._call_back(me)
+	var left: int = me.folk.filter(func(v): return v.job.get("do", "") == "haul").size()
+	ok(left == me.folk.size() - 3, "a nation that runs itself takes haulers off a line without work (%d of %d left)" % [left, me.folk.size()])
+	for v: Dictionary in me.folk:
+		if v.job.is_empty():
+			v.job = {"do": "gather", "node": t.nodes()[0]}
+	for i in me.folk.size():
+		t._call_back(me)
+		for v: Dictionary in t.idle(who):
+			v.job = {"do": "gather", "node": t.nodes()[0]}
+	left = me.folk.filter(func(v): return v.job.get("do", "") == "haul").size()
+	ok(left > 0 and left < me.folk.size() - 1, "but only until enough of them gather")
 	# What the raiders carry counts once they are home.
 	var had: float = stock.call()
 	if not a.is_home(foe, force):

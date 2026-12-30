@@ -1794,6 +1794,7 @@ func _think(t: Dictionary) -> void:
 				if v.job.get("do", "") == "gather":
 					assign(t.player, v.id, {"id": b.id})
 					break
+	_call_back(t)
 	if fposmod(clock + t.player * 0.4, THINK * 2.0) < STEP:
 		makes.think(t.player)
 		trade.think(t.player)
@@ -1832,7 +1833,7 @@ func _staff(t: Dictionary, b: Dictionary) -> void:
 	var hands := workers(t.player, b.id)
 	if stock > float(rules.rare_plenty):
 		leave(t, b.id)
-	elif stock < float(rules.rare_plenty) * 0.6 and hands < 2 and t.folk.size() >= 9:
+	elif stock < float(rules.rare_plenty) * 0.6 and hands < 2 and t.folk.size() >= 9 and _gatherers(t) > 2:
 		var best := {}
 		for v: Dictionary in t.folk:
 			if v.job.get("do", "") == "gather" and v.load.is_empty() and (best.is_empty() or v.at.distance_squared_to(b.at) < best.at.distance_squared_to(b.at)):
@@ -1844,7 +1845,9 @@ func _staff(t: Dictionary, b: Dictionary) -> void:
 ## Sends another hauler to a tower whose vat fills up faster than it is emptied. Once there are enough, the road gets better.
 func _strengthen(t: Dictionary, b: Dictionary) -> void:
 	var hands := workers(t.player, b.id)
-	if hands > 0 and (is_cut(b) or not _wants_liquid(t.player) or float(b.store.get(LIQUID, 0.0)) < float(bogarite.rules.match.get("vat", 40)) * 0.8):
+	if not _wants_liquid(t.player) or _gatherers(t) < 3:
+		return
+	if hands > 0 and (is_cut(b) or float(b.store.get(LIQUID, 0.0)) < float(bogarite.rules.match.get("vat", 40)) * 0.8):
 		return
 	if hands >= 2 and pave_refusal(t.player, b.id) == "" and can_spare(t.player, road_cost(t.player, b), 2.0):
 		pave(t.player, b.id)
@@ -1853,6 +1856,34 @@ func _strengthen(t: Dictionary, b: Dictionary) -> void:
 			if v.job.get("do", "") == "gather" and v.load.is_empty():
 				assign(t.player, v.id, {"id": b.id})
 				break
+
+
+## Takes a hauler off a line that has nothing to haul when too few goblins gather, so that a nation doesn't end up with
+## everybody waiting beside empty camps or in front of a full hearth. A tower keeps its last hauler while anybody gathers.
+func _call_back(t: Dictionary) -> void:
+	var gather := _gatherers(t)
+	if gather >= maxi(2, ceili(t.folk.size() * 0.35)):
+		return
+	for v: Dictionary in t.folk:
+		if v.job.get("do", "") != "haul" or v.phase != "work" or not v.load.is_empty():
+			continue
+		var b := building(t.player, v.job.id)
+		if (gather < 2 or workers(t.player, b.id) > 1 and not _wants_liquid(t.player)) if carries_liquid(b) else _total(b.store) < float(rules.carry):
+			v.then = {}
+			_free(t, v)
+			return
+	if gather > 1:
+		return
+	for v: Dictionary in t.folk:
+		# Wood and stone come before scarce goods.
+		if v.job.get("do", "") == "farm" and v.load.is_empty() and kinds[building(t.player, v.job.id).kind].has("on"):
+			v.then = {}
+			_free(t, v)
+			return
+
+
+func _gatherers(t: Dictionary) -> int:
+	return t.folk.filter(func(v): return v.job.get("do", "") == "gather").size()
 
 
 ## Something a nation that runs itself builds beyond its plan: on a deposit it owns, a city where it needs one, and what
