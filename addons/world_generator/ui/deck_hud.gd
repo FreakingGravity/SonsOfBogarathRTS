@@ -71,12 +71,16 @@ func refit() -> void:
 
 
 ## Shows the draw and returns once the cards have been read. The caption says who set it off.
+## Without cards, and with stay, only the frame for narrate() opens.
 func present(cards: Array, shuffle := true, caption := "", stay := false) -> void:
 	_caption = caption
 	_stays = stay
 	_cards = cards
 	_shuffles = shuffle
 	_begin()
+	if cards.is_empty() and stay:
+		_stage = Rect2(Vector2.ZERO, size)
+		return
 	await finished
 
 

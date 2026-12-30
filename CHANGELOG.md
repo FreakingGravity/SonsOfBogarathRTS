@@ -7,6 +7,11 @@
 - **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a
   moment after its cutscene, while towns and herds looked at the changed land. That now happens in the background, also
   after edits with the brush. The flight to a card does less work in each frame.
+- **What to do next.** A slab at the left shows up to three useful steps, from the first gathering to the last push for
+  the win, and never runs out. Click a step to see the building, the page of the book or the place on the map it
+  needs. Below it are bars for every way to win the island, with a mark for the best rival, the minutes until the
+  world ends and who is clearly ahead. It can be folded up. The line at the top now only tells what can't wait.
+  All steps are in `98_goals.json`, and other tables can add their own.
 - **All in-game text is rewritten** in a plainer, more serious voice: menus, tips, news, the handbook, cards, relics,
   what goblins and the dragon say, and the names on the war map. Some names changed. Ideas are Research, Finds and
   rare items are Relics, Makes is Crafting, the Clubbing Ground is the Training Ground and the Thinking Rock is the
@@ -32,8 +37,9 @@
 - **The world teaches the pieces.** When a world card lands, every nation may take one of the three pieces that answer
   it. There are twelve: Stilts, Reed Raft and Fish Hook for floods, Fur Walls, Fur Mittens and Ice Tooth for snow, Smoke
   Pots, Cap Knife and Spore Bag for blight, Deep Well, Water Skin and Dust Cloth for drought.
-- **The two players change the world.** Every four minutes, you and nation 2 each get one world card and choose where it
-  lands, and that can be a town. The other nations get none. Two new relics each give one more card to choose from.
+- **The two players change the world.** Every eight minutes, you and nation 2 each get one world card. Yours waits beside
+  the map until you pick it up and choose where it lands. That of nation 2 lands while you play on, mostly on land where
+  nobody lives. The other nations get none. Two new rare items each give one more card to choose from.
 - **The land matters to towns.** Floods leave ruins, which can be put up again for half the price once the ground is dry.
   Snow, blight and drought slow down the work until a piece makes them harmless. Hearths always stay dry and nobody dies.
 - Armies with rafts cross rivers and lakes. Nobody fights on the water.
