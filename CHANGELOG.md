@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Markets and trade.** A new building, the Market, lets nations swap goods. Drop goblins on it to make them traders, and
+  click it to open or close it, to choose what you sell, keep and buy, and to shut out single nations. Traders walk to other
+  markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also
+  between land and water. A battle stops the trade of two nations for four minutes. The table beside your goods shows what
+  trading brings in a minute. All numbers are in `72_trade.json`. Saved campaigns still load.
 - **All in-game text is rewritten** in a plainer, more serious voice: menus, tips, news, the handbook, cards, relics,
   what goblins and the dragon say, and the names on the war map. Some names changed. Ideas are Research, Finds and
   rare items are Relics, Makes is Crafting, the Clubbing Ground is the Training Ground and the Thinking Rock is the

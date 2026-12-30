@@ -553,10 +553,16 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 		return "No path to that place."
 	v.then = {}
 	_new_trip(v)
+	# A trader who is called away brings home what it has on its sledge.
+	var sledge: bool = v.job.get("do", "") == "trade" and not v.load.is_empty()
+	v.erase("deal")
 	if carried:
 		v.job = job
 		v.phase = "dizzy"
 		v.wait = DIZZY
+	elif job.is_empty() and sledge:
+		v.job = {}
+		_begin(t, v)
 	elif job.is_empty():
 		_send(t, v, _beside(t, {"at": goal, "id": 0}, v.id) if target.has("id") else goal)
 		v.job = {}
@@ -1063,7 +1069,8 @@ func _look_further(t: Dictionary, v: Dictionary) -> bool:
 
 func _arrive(t: Dictionary, v: Dictionary) -> void:
 	if v.phase == "sell":
-		trade.strike(t.player, v)
+		if v.has("deal"):
+			trade.strike(t.player, v)
 		_begin(t, v)
 	elif v.phase == "back":
 		var b := _drop_for(t, v)

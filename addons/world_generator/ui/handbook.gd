@@ -17,7 +17,7 @@ const FILE := FOLDER + "handbook.json"
 ## The sheets of small pictures: size of one, and what is on it in this order.
 const SHEETS := {
 	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy"]],
-	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild"]]}
+	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
 const SENSES := {"eyes": "True sight", "nose": "Scents spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
