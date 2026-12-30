@@ -514,7 +514,7 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					_add_unit(g, fill(str(notes.get(g.id, ""))))
 		"ideas":
 			for i in t.ideas:
-				var words := [_name(i.name, "%s seconds" % number(i.seconds)), _prose(i.rule), _price(i.cost)]
+				var words := [_name(i.name, "%s seconds" % number(i.seconds)), _prose(i.rule), _price(i.cost, "uses up %s bogarite" % number(i.charge) if i.get("charge", 0) > 0 else "")]
 				var first: Array = i.needs if i.get("needs") is Array else ([i.needs] if i.get("needs", "") != "" else [])
 				if not first.is_empty():
 					words.append(_prose("Requires %s." % " and ".join(first.map(func(n): return "**%s**" % _title_of(t.ideas, n))), WGStone.MUTED, 14))

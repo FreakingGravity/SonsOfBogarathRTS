@@ -99,6 +99,7 @@
 				["Berries, trees, stone", "Gathers there and carries it to the hearth, or to a Storage Camp if that is closer. Under water, kelp counts as wood and coral as stone."],
 				["Something half built", "Builds it. More goblins build faster."],
 				["A Storage Camp", "Hauls what lies there to the hearth."],
+				["An Extraction Tower", "Hauls bogarite to the hearth, where it charges your research."],
 				["A Flint Pit, a Hunting Lodge or a Bone Dig", "Works there and brings home flint, hides or bone."],
 				["A Mushroom Patch", "Tends it for food that never runs out."],
 				["A Market", "Trades with other nations. See the chapter Markets and trade."],
@@ -123,7 +124,7 @@
 			"Every finished building claims a circle of land, so each one pushes your border out. Where the land of two nations meets, it goes to the one that is deeper inside its own.",
 			"Enemies can't destroy the buildings of your town, only those on the **Land** shelf. You can't remove buildings yourself, so choose their places with care.",
 			{"list": "buildings"},
-			"> A Storage Camp far from home has a long supply line, and enemy armies can ambush the sledges on it."
+			"> A Storage Camp far from home has a long supply line, and enemy armies can ambush the sledges on it. The same goes for an Extraction Tower."
 		]},
 		{"id": "land", "group": "Playing", "title": "Cities and scarce goods", "text": [
 			"## Flint, hides and bone",
@@ -301,11 +302,20 @@
 		]},
 		{"id": "ideas", "group": "Fighting", "title": "Research", "text": [
 			"Research is a tree with three branches: **Tech**, **Evolution** and **Bogarite**. Each branch is studied in its own building: the **{buildings.rock.name}**, the **{buildings.pool.name}** and the **{buildings.refinery.name}**.",
-			"Click a research building, or the Research page of the book, to open the tree. Drag it to look around and turn the wheel to zoom. Take a scholar from the ledge and drop it on an idea, or simply click the idea. The cost is paid at once, and every building studies one idea at a time.",
+			"Click a research building, or the Research page of the book, to open the tree. Drag it to look around and turn the wheel to zoom. Take a scholar from the ledge and drop it on an idea, or simply click the idea. The goods are paid at once, and every building studies one idea at a time.",
+			"Most ideas also need a **charge of bogarite**. A study uses it up bit by bit, from what lies at your hearth. Without any, it creeps along at a fifth of its usual pace, so strong supply lines mean fast research.",
 			"You can have one of each research building. **{ideas.second_circle.name}** allows one more of each.",
 			"At the top of the tree waits **{ideas.next_age.name}**. It needs the end of every branch, and it takes your nation into the next age in the middle of the match.",
 			"## Bogarite",
-			"Research **{ideas.tapping.name}**, then set an **{buildings.tower.name}** on a crystal inside your border. It gathers bogarite by itself. A **{buildings.assembly.name}** turns bogarite into magic spheres, and three spheres in a **{buildings.shrine.name}** let you play a world card.",
+			"Research **{ideas.tapping.name}**, then set an **{buildings.tower.name}** on a crystal inside your border. It fills its vat with up to {bogarite.match.vat} bogarite. **Nothing counts before it lies at a hearth**, so goblins have to haul it there. Whoever builds the tower stays as its first hauler.",
+			"## Strong supply lines",
+			"- **More haulers.** Drop goblins on the tower. A sledge holds {town.haul_liquid} bogarite. If the vat stays full, the line is too weak.",
+			"- **Better roads.** Click a tower or a camp twice to build a Packed Road and later a Stone Road. Longer roads cost more.",
+			"- **More land.** A Border Totem can bring a wild crystal inside your border. It holds more, but its line is longer.",
+			"- **Guards.** An army posted halfway fights off raiders. If they win, they take the sledges and the vat, and the line stays closed for {army.cut_seconds} seconds. You can do the same to others: drop an army on their tower.",
+			"An army that holds a crystal fills its sacks with up to {bogarite.match.sack} bogarite. Send it home to unload them. If it loses a battle, the winner takes them.",
+			"## Spheres",
+			"A **{buildings.assembly.name}** turns bogarite into magic spheres, and three spheres in a **{buildings.shrine.name}** let you play a world card.",
 			"## Every idea",
 			{"list": "ideas"},
 			"Research only lasts for the current island. On the next one, every nation starts over."

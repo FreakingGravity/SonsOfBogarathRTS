@@ -53,6 +53,10 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	facts["gangs"] = func(p): return _gangs(p).size()
 	facts["ideas"] = func(p): return armies.ideas.filter(func(i): return armies.knows(p, i.id)).size() if armies else 0
 	facts["studying"] = func(p): return armies.towns.towns[p].war.studies.size() if armies else 0
+	facts["tapped"] = func(p): return int(armies.knows(p, "tapping")) if armies else 0
+	facts["power_lines"] = func(p): return towns.towns[p].buildings.filter(func(b): return b.done >= 1.0 and towns.carries_liquid(b) and towns.workers(p, b.id) > 0).size()
+	facts["roads"] = func(p): return towns.towns[p].buildings.filter(func(b): return b.get("road", 0) > 0).size()
+	facts["starved"] = func(p): return int(armies.towns.towns[p].war.studies.any(func(id): return armies.research.starves(p, id))) if armies else 0
 	facts["spies"] = func(p): return int(not armies.spies.spy(p).is_empty()) if armies and armies.spies.exists() else 0
 	facts["rivals"] = func(p): return _rivals(p).size()
 	facts["crystals"] = func(p): return _crystals(p).size()

@@ -1125,6 +1125,12 @@ func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 			c.won += int(result.winner == i)
 			if result.best.get("card", -1) == c.id and result.best.side == i:
 				report.best = {"side": i, "kind": c.kind, "kills": f.kills}
+		if result.winner == 1 - i and a.get("sack", 0.0) > 0.0:
+			# Whoever loses leaves the bogarite behind.
+			var other := army(war.sides[1 - i].player, war.sides[1 - i].army) if war.sides[1 - i].army >= 0 else {}
+			if other:
+				works.stow(other, a.sack)
+			a.erase("sack")
 		guild.fought(a, result.winner == i, int(result.get("chiefs", [0, 0])[i]))
 		# Winners of a hill or an open field keep it. Everybody else goes home.
 		var stays: bool = result.winner == i and war.type in ["kingdom", "bogarite"] and strength(a) > 0.35 and not a.job.do == "home"
@@ -1174,11 +1180,21 @@ func _share_out(war: Dictionary, winner: int, report: Dictionary) -> void:
 					loot[good] = floorf(minf(some.get(good, 0.0), float(rules.ambush_most)))
 					if loot[good] > 0.0:
 						some[good] -= loot[good]
-				# Sledges are never empty.
-				loot.food = loot.get("food", 0.0) + float(rules.ambush_least)
+				var fell := towns.cut(them.player, war.prize.building, float(rules.get("cut_seconds", 0.0)))
+				for good in WGTowns.ALL:
+					loot[good] += fell.get(good, 0.0)
+				if b and towns.carries_liquid(b):
+					var robbers := army(mine.player, war.sides[0].army)
+					var much := minf(float(b.store.get(WGTowns.LIQUID, 0.0)), float(rules.ambush_most))
+					b.store[WGTowns.LIQUID] = b.store.get(WGTowns.LIQUID, 0.0) - much
+					loot.power = floorf(works.stow(robbers, much + fell.get(WGTowns.LIQUID, 0.0))) if robbers else 0.0
+				else:
+					# Sledges are never empty.
+					loot.food = loot.get("food", 0.0) + float(rules.ambush_least)
 		"bogarite":
-			if bogarite:
-				loot.power = floorf(bogarite.gather(mine.player, war.prize.crystal, float(rules.hill_power)))
+			var a := army(mine.player, war.sides[winner].army) if war.sides[winner].army >= 0 else {}
+			if bogarite and a and works.exists():
+				loot.power = floorf(works.stow(a, bogarite.draw(war.prize.crystal, minf(float(rules.hill_power), works.sacks() - float(a.get("sack", 0.0))))))
 		"kingdom":
 			loot.food = floorf(minf(them.goods.food * 0.2, float(rules.field_food)))
 			them.goods.food -= loot.food
@@ -1414,11 +1430,13 @@ func _next_card(player: int, a: Dictionary, plan: Array) -> String:
 	return ""
 
 
-## Sends an army after somebody who is pulling something down.
+## Sends an army after somebody who is pulling something down, or who has been seen on the way to a supply line.
 func _defend(t: Dictionary) -> bool:
 	for o in towns.towns:
 		for foe: Dictionary in o.war.armies:
-			if o.player == t.player or foe.job.do != "raze" or foe.job.player != t.player or not foe.path.is_empty() or foe.busy >= 0:
+			var razes: bool = foe.job.do == "raze" and foe.path.is_empty()
+			var robs: bool = foe.job.do == "rob" and foe.known
+			if o.player == t.player or not (razes or robs) or foe.job.player != t.player or foe.busy >= 0:
 				continue
 			for a: Dictionary in t.war.armies:
 				if is_home(t.player, a) and strength(a) * fit(a).size() >= strength(foe) * fit(foe).size() * 0.8 and order(t.player, a.id, {"player": o.player, "army": foe.id}) == "":
@@ -1511,6 +1529,24 @@ func _claim_of(player: int, at: Vector2) -> Dictionary:
 	return best if best and can_topple(player, best.id) else {}
 
 
+## Whether the nations that run themselves leave the supply lines of a nation alone for now. Together they come only once in a
+## while, however many there are.
+func may_rob(player: int) -> bool:
+	return towns.clock - float(towns.towns[player].war.get("robbed", -INF)) >= float(rules.get("rob_every", 0.0))
+
+
+## The supply line that raiders go for: one with bogarite before others, and the longest of those.
+func _best_line(player: int, some: Array) -> Dictionary:
+	var best: Dictionary = some[0]
+	var most := -1.0
+	for b: Dictionary in some:
+		var worth: float = b.at.distance_to(towns.nearest_hearth(player, b.at).at) + (100000.0 if towns.carries_liquid(b) else 0.0)
+		if worth > most:
+			most = worth
+			best = b
+	return best
+
+
 func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	var home: Vector2 = towns.hearth(t.player).at
 	var others := towns.towns.filter(func(o): return o.player != t.player and (not ships.of(a).is_empty() or ships.reaches(t.player, t.home, o.home)))
@@ -1536,8 +1572,13 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 		if cities[0] != o.buildings[0]:
 			target.city = cities[0].id
 		var camps: Array = o.buildings.filter(func(b): return b.done >= 1.0 and towns.kinds[b.kind].get("line", false))
-		if roll < robs - 0.3 and not camps.is_empty():
-			target = {"player": o.player, "camp": camps[0].id}
+		if roll < robs - 0.3 and not camps.is_empty() and may_rob(o.player):
+			target = {"player": o.player, "camp": _best_line(o.player, camps).id}
+			if order(t.player, a.id, target) == "":
+				towns.towns[o.player].war.robbed = towns.clock
+				happened.emit(t.player, "left", a.id)
+				return
+			target = {"player": o.player, "town": true}
 		elif roll > 1.35 - robs:
 			var best := {}
 			for c in _world.crystals:

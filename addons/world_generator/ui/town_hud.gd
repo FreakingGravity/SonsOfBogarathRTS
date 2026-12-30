@@ -30,6 +30,8 @@ const SAY_SECONDS := 3.4
 var towns: WGTowns
 var player := 0
 var view: WGView3D
+## The road a click has asked about: { id (of the building), at (time), road (its step then) }.
+var _paving := {}
 ## The player opens the chart of the campaign.
 signal chart_wanted
 ## The player picks up the world card that waits for them.
@@ -847,6 +849,8 @@ func _grab(at: Vector2) -> void:
 		run_itself(not towns.towns[player].auto)
 	elif _studies_at(on) != "":
 		_click = {"at": at, "study": _studies_at(on)}
+	elif _is_line(on):
+		_pave(on.id)
 	elif _is_works(on, "assembly"):
 		tell("The Orb Assembly is at work again." if armies.works.switch_assembly(player) else "The Orb Assembly is paused.")
 	elif _is_market(on):
@@ -990,6 +994,39 @@ func _is_works(on: Dictionary, what: String) -> bool:
 		return false
 	var b := towns.building(player, on.id)
 	return b.get("done", 0.0) >= 1.0 and towns.kinds[b.kind].get("liquid", "") == what
+
+
+## Whether a supply line of the player begins at this building.
+func _is_line(on: Dictionary) -> bool:
+	if not on.has("id") or on.get("player", -1) != player:
+		return false
+	var b := towns.building(player, on.id)
+	return b.get("done", 0.0) >= 1.0 and not b.get("ruin", false) and towns.kinds[b.kind].get("line", false)
+
+
+## A click on a camp or a tower asks about its road, and a second one builds it.
+func _pave(id: int) -> void:
+	var b := towns.building(player, id)
+	var cost := towns.road_cost(player, b)
+	if cost.is_empty():
+		tell("The road from here is as good as it gets.")
+		return
+	var name: String = towns.roads()[int(b.get("road", 0))].name
+	var why := towns.pave_refusal(player, id)
+	if why != "":
+		tell("%s. %s" % [name, why])
+	elif _paving.get("id", -1) == id and towns.clock - _paving.at < 20.0 and _paving.road == int(b.get("road", 0)):
+		_paving = {}
+		towns.pave(player, id)
+		view.towns.dirty = true
+		tell("%s finished. Sledges on it are %d%% faster than on a path." % [name, roundi(towns.road_pace(b) * 100.0 - 100.0)])
+	else:
+		_paving = {"id": id, "at": towns.clock, "road": int(b.get("road", 0))}
+		tell("%s to your hearth for %s. Click again to build it." % [name, _price_text(cost)])
+
+
+static func _price_text(cost: Dictionary) -> String:
+	return " and ".join(cost.keys().map(func(good): return "%d %s" % [int(cost[good]), good]))
 
 
 ## Whether this is the finished market of the player.
@@ -2107,11 +2144,17 @@ func advice() -> String:
 		if b.done < 1.0 and towns.workers(player, b.id) == 0 and not (b.has("army") and towns._army_at(player, b.at)):
 			return "A building is unfinished. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
-			return "Your Storage Camp needs a hauler. Drop a goblin on it."
+			return "Your %s needs a hauler. Drop a goblin on it." % towns.kinds[b.kind].name
+		if b.done >= 1.0 and towns.carries_liquid(b) and armies and armies.works.exists() and b.store.get(WGTowns.LIQUID, 0.0) >= armies.works.vat() - 0.5 and not towns.is_cut(b) and armies.works.stock(player) < armies.works.room(player):
+			return "The vat of an Extraction Tower is full. Drop another goblin on it, or click it for a better road."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("trade", false) and towns.workers(player, b.id) == 0 and towns.trade.find(player):
 			return "Another nation wants to trade. Drop a goblin on your Market."
 		if b.done >= 1.0 and towns.kinds[b.kind].has("crew") and towns.workers(player, b.id) == 0:
 			return "Your Ballista Tower has no crew. Drop a goblin on it."
+	if armies and armies.works.exists():
+		for a: Dictionary in armies.armies(player):
+			if a.job.do == "hold" and a.path.is_empty() and a.get("sack", 0.0) >= armies.works.sacks() - 0.5:
+				return "The sacks of your %s are full of bogarite. Send it home to unload." % _army_name(a.id).to_lower()
 	return board.advice()
 
 
@@ -2228,6 +2271,8 @@ func _draw_tag() -> void:
 	elif _over.has("army"):
 		var a := armies.army(_over.player, _over.army)
 		text = ("%s%s. %s" % [_army_name(a.id), " under " + a.chief.name if not a.chief.is_empty() else "", WGWarBook.state(armies, player, a)] if _over.player == player else "Army of nation %d" % (_over.player + 1)) + ", %d gangs" % armies.fit(a).size()
+		if _over.player == player and a.get("sack", 0.0) >= 1.0:
+			text += ", carries %d bogarite" % int(a.sack)
 		if _over.player != player and armies.spies.exists() and armies.spies.watches(player, _over.player):
 			text += ". " + WGWarBook.state(armies, _over.player, a).replace("nation %d" % (player + 1), "you")
 	elif _over.has("villager"):
@@ -2277,7 +2322,7 @@ func _order_text(target: Dictionary) -> String:
 			return "Trade with other nations"
 		if k.has("crew"):
 			return "Man the ballista"
-		return "Haul to the hearth" if k.get("line", false) else "Rest here"
+		return "Haul bogarite to the hearth" if towns.carries_liquid(b) else ("Haul to the hearth" if k.get("line", false) else "Rest here")
 	return "Stand here" if target else ""
 
 
@@ -2286,7 +2331,7 @@ func describe(who: int, id: int) -> String:
 	var v := towns.villager(who, id)
 	if v.is_empty():
 		return ""
-	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth", "man": "Mans the ballista", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
+	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls to the hearth", "man": "Mans the ballista", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
 	if v.job.get("do", "") == "farm" and towns.kinds[towns.building(who, v.job.id).kind].has("on"):
 		text = "Works at the %s" % towns.kinds[towns.building(who, v.job.id).kind].name
 	if v.has("deal"):
@@ -2314,7 +2359,7 @@ func _each_minute(folk: Array) -> String:
 			for good: String in some:
 				sums[good] = sums.get(good, 0.0) + some[good]
 	var parts: PackedStringArray = []
-	for good in WGTowns.ALL:
+	for good: String in Array(WGTowns.ALL) + [WGTowns.LIQUID]:
 		if roundi(sums.get(good, 0.0)) > 0:
 			parts.append("%d %s" % [roundi(sums[good]), good])
 	return "" if parts.is_empty() else ". %s a minute" % " and ".join(parts)
@@ -2335,6 +2380,8 @@ func describe_building(who: int, id: int) -> String:
 			text = "Ruins of a " + text
 	elif b.done < 1.0:
 		text += ", %d%% built" % int(b.done * 100.0)
+	elif towns.carries_liquid(b):
+		text += _tower_text(who, b)
 	elif k.get("line", false):
 		var parts: PackedStringArray = []
 		for good in WGTowns.ALL:
@@ -2344,7 +2391,7 @@ func describe_building(who: int, id: int) -> String:
 		var hands := towns.workers(who, id)
 		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". No haulers"
 		if who == player:
-			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id))
+			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id)) + _road_text(b)
 	elif armies and armies.is_base(b) and who == player:
 		var some: Array = armies.armies(player).filter(func(a): return armies.base_of(player, a) == b).map(func(a): return _army_name(a.id).to_lower())
 		text += ". Home of the " + " and the ".join(PackedStringArray(some)) if some else ". Drop an army here to make this its home"
@@ -2372,6 +2419,30 @@ func describe_building(who: int, id: int) -> String:
 	return text if who == player else "Nation %d. %s" % [who + 1, text]
 
 
+## How an Extraction Tower and its supply line are doing.
+func _tower_text(who: int, b: Dictionary) -> String:
+	if armies == null or not armies.works.exists() or not armies.bogarite.towers.has(b.get("crystal", -1)):
+		return ""
+	var works := armies.works
+	var hands := towns.workers(who, b.id)
+	var text := ". Vat %d of %d" % [int(b.store.get(WGTowns.LIQUID, 0.0)), int(works.vat())]
+	if who == player:
+		text = ". Draws %d a minute, vat %d of %d" % [roundi(works.yield_of(b)), int(b.store.get(WGTowns.LIQUID, 0.0)), int(works.vat())]
+		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". No haulers"
+		text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == b.id))
+		text += _road_text(b)
+	return text
+
+
+## What there is to know about the road of a camp or a tower of the player.
+func _road_text(b: Dictionary) -> String:
+	if towns.is_cut(b):
+		return ". Blocked by raiders for %d seconds" % ceili(b.cut - towns.clock)
+	var step := int(b.get("road", 0))
+	var text: String = ". %s" % towns.roads()[step - 1].name if step > 0 else ""
+	return text + (". Click it for a better road" if step < towns.roads().size() else "")
+
+
 ## What a building of the works or of research is busy with.
 func _works_text(who: int, b: Dictionary) -> String:
 	var k: Dictionary = towns.kinds[b.kind]
@@ -2382,10 +2453,6 @@ func _works_text(who: int, b: Dictionary) -> String:
 		return ". %s. Click it to open the research tree" % ("Studies " + ", ".join(at.map(func(id): return armies.idea(id).name)) if at else "Nothing is studied here")
 	var n := armies.bogarite.nations[player]
 	match k.get("liquid", ""):
-		"tower":
-			for c in towns._world.crystals:
-				if Vector2(c.pos).distance_to(b.at) < 2.0 and armies.bogarite.towers.has(c.id):
-					return ", %s. %d bogarite a minute, %d left in the crystal" % [armies.bogarite.tower_rules(c.id).name.to_lower(), roundi(armies.bogarite.flow_of(c.id, armies.bogarite.tower_rules(c.id).gather * armies.bogarite.times("gather"))), int(armies.bogarite.power_of(c.id))]
 		"assembly":
 			if n.distilling > 0.0:
 				return ". A sphere is ready in %d seconds" % ceili(n.distilling)
@@ -2398,7 +2465,7 @@ func _works_text(who: int, b: Dictionary) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed or (_settling and not _place.is_empty())
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _is_yard(_over) or _is_docks(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("ladder") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _is_yard(_over) or _is_docks(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _is_line(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("ladder") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var one := {} if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card)
 		if _held.has("unit") or one:

@@ -487,7 +487,9 @@ func _put_places(eye: Vector3) -> void:
 			_put(rows.rag, at, Vector3.ZERO, s, turn, color)
 		if eye.distance_to(home) < GONE:
 			for line in _lines[t.player]:
-				_put_path(rows.pebble, line.path, eye, t.home)
+				var from := towns.building(t.player, line.id)
+				if from:
+					_put_path(rows.pebble, line.path, eye, t.home, {"liquid": line.liquid, "road": from.get("road", 0), "cut": towns.is_cut(from)})
 	if guide:
 		_put_guide(rows, eye)
 	if ghost.has("line"):
@@ -834,6 +836,11 @@ func _drawn_ground(cell: Vector2) -> Vector3:
 	return at
 
 
+## The supply lines of a nation as they were drawn last, see WGTowns.supply_lines().
+func lines_of(player: int) -> Array:
+	return _lines.get(player, [])
+
+
 ## Borders and supply lines only change when a building is finished, falls or changes hands.
 func _draw_up_borders() -> void:
 	for t in towns.towns:
@@ -871,7 +878,13 @@ func _put_heaps(rows: Dictionary, at: Vector3, s: float, b: Dictionary, t: Dicti
 
 
 ## Flat stones along both sides of a trodden path.
-func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3, home: String) -> void:
+## Better roads have more and larger ones, and those of bogarite have taken on some of its color.
+func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3, home: String, line := {}) -> void:
+	var road := int(line.get("road", 0))
+	var apart := 13.0 - 3.5 * mini(road, 2)
+	var tint := Color(1.25, 0.72, 1.7) if line.get("liquid", false) else Color.WHITE
+	if line.get("cut", false):
+		tint = Color(1.7, 0.45, 0.4)
 	var m := world.cell_meters()
 	var gone := 26.0
 	for i in path.size() - 1:
@@ -882,17 +895,17 @@ func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3,
 			continue
 		var side := Vector2(-way.y, way.x).normalized() * 5.0 / m
 		while gone < long:
-			var k := int(gone / 13.0)
+			var k := int(gone / apart)
 			var spot := from + way * (gone / long)
 			if not towns._stands(home, spot):
 				# Nobody lays stones in the water.
-				gone += 13.0
+				gone += apart
 				continue
 			for out: float in [-1.0, 1.0]:
 				var wobble := WGHash.unit(95, k, i, int(out) + 1)
 				var at := _ground(spot + side * out * (0.8 + 0.5 * wobble))
-				_put(rows, at, Vector3(0, 0.3, 0), (1.5 + 1.0 * wobble) * clampf(eye.distance_to(at) / 700.0, 1.0, 2.0), wobble * TAU)
-			gone += 13.0
+				_put(rows, at, Vector3(0, 0.3, 0), (1.5 + 1.0 * wobble + 0.5 * road) * clampf(eye.distance_to(at) / 700.0, 1.0, 2.0), wobble * TAU, tint)
+			gone += apart
 		gone -= long
 
 

@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, research_screen, warships, crossings, card_photos, land, defenses. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -5857,13 +5857,17 @@ func research() -> void:
 		ok(t.places(0, "tower").all(func(p): return p.at != spots[0].at), "and nobody can build a second one there")
 		for i in 120:
 			a.pass_time(1.0)
-		ok(crystals.towers.size() == 1 and crystals.nations[0].power > 3.0 and a.works.income(0) > 5.0, "it gathers bogarite by itself (%.1f, %.1f a minute)" % [crystals.nations[0].power, a.works.income(0)])
+		ok(crystals.towers.size() == 1 and crystals.nations[0].power > 3.0 and a.works.income(0) > 2.0, "its builder stays and hauls bogarite home (%.1f, %.1f a minute)" % [crystals.nations[0].power, a.works.income(0)])
 	# More buildings, more at once.
 	rich.call()
 	t._add_building(me, "refinery", t._choose_spot(me, "refinery"), 1.0)
-	ok(a.study(0, "second_circle") == "" and a.study(0, "crystal_lore") == "" and crystals.nations[0].power == 135.0, "ideas cost bogarite")
+	ok(a.study(0, "second_circle") == "" and a.study(0, "crystal_lore") == "" and crystals.nations[0].power == 150.0, "no bogarite is paid when a study begins")
+	for v: Dictionary in me.folk:
+		v.job = {}
+		v.load = {}
 	for i in 105:
 		a.pass_time(1.0)
+	ok(is_equal_approx(crystals.nations[0].power, 150.0 - r.idea("second_circle").charge - r.idea("crystal_lore").charge), "but the studies use it up (%.2f left)" % crystals.nations[0].power)
 	ok(r.most_halls(0) == 2 and t.lacks(0, "rock") == "", "The Second Circle allows a second building")
 	ok(crystals.towers.values().all(func(o): return o.tier == 1), "Crystal Lore makes the towers better")
 	t._add_building(me, "rock", t._choose_spot(me, "rock"), 1.0)
@@ -5904,6 +5908,154 @@ func research() -> void:
 		a.pass_time(1.0)
 	ok(due == [0], "three spheres make the world listen, once")
 	ok(not a.works.switch_assembly(0) and me.buildings.any(func(b): return b.get("off", false)), "the assembly can be paused")
+
+
+## Bogarite has to be hauled home before it is worth anything: vats, sledges, roads, raids and sacks.
+func supply() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables are fine: %s" % tables.errors)
+	var wrong := WGTables.load_default()
+	wrong.add_data({"ideas": [{"id": "wheel", "charge": "much"}], "town": {"roads": [{"name": "Mud", "pace": 1.1, "cost": {"gold": 2}}]}})
+	wrong.validate()
+	ok(wrong.errors.size() >= 2, "wrong numbers are refused")
+	var w := build({"world_seed": 5})
+	var crystals := WGBogarite.new(w, tables)
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, crystals)
+	for n in t.towns:
+		n.auto = false
+		n.war.rest = 100000.0
+	var run := func(seconds: int): for i in seconds: a.pass_time(1.0)
+	# Any nation will do, so this is not about the first one.
+	var who := -1
+	for n in t.towns:
+		n.war.ideas.tapping = 1.0
+		if who < 0 and n.player > 0 and n.home == "land" and not t.places(n.player, "tower").is_empty():
+			who = n.player
+	ok(who > 0, "somebody has a crystal inside the border")
+	var me: Dictionary = t.towns[who]
+	me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	var stock := func() -> float: return crystals.nations[who].power
+	var spot: Dictionary = t.places(who, "tower")[0]
+	ok(t.build(who, "tower", spot.at, spot) == "", "a tower goes up")
+	var b: Dictionary = me.buildings[-1]
+	t.finish(me, b)
+	for v: Dictionary in me.folk:
+		v.job = {}
+		v.phase = ""
+		v.path = PackedVector2Array()
+	run.call(120)
+	ok(b.store.bogarite > 15.0 and stock.call() == 0.0, "without haulers the bogarite stays in the vat (%.1f)" % b.store.bogarite)
+	run.call(300)
+	ok(is_equal_approx(b.store.bogarite, a.works.vat()), "until the vat is full")
+	var before: float = crystals.power_of(b.crystal)
+	run.call(5)
+	ok(crystals.power_of(b.crystal) >= before, "then the crystal is left alone")
+	ok(t.assign(who, me.folk[0].id, {"id": b.id}) == "" and me.folk[0].job.do == "haul", "a goblin hauls it")
+	var guard := 0
+	while me.folk[0].load.is_empty() and guard < 300:
+		run.call(1)
+		guard += 1
+	ok(me.folk[0].load.get("bogarite", 0.0) > 5.0 and stock.call() == 0.0, "a load on the sledge doesn't count yet")
+	while stock.call() == 0.0 and guard < 600:
+		run.call(1)
+		guard += 1
+	ok(stock.call() > 5.0, "at the hearth it does")
+	ok(not me.goods.has("bogarite") and t.flow(who).food.has("net"), "and it is no good like the others")
+	# With more in the vat than one goblin can haul.
+	var busy := func(seconds: int):
+		for i in seconds:
+			b.store.bogarite = 40.0
+			crystals.nations[who].power = minf(stock.call(), 60.0)
+			a.pass_time(1.0)
+	busy.call(180)
+	var slow: float = a.works.income(who)
+	ok(slow > 0.0, "the line brings %.1f a minute" % slow)
+	var line: Dictionary = t.supply_lines(who).filter(func(l): return l.id == b.id)[0]
+	ok(line.liquid and line.haulers == 1 and line.road == 0 and not line.cut, "the line knows about itself")
+	# Roads.
+	me.goods.stone = 0.0
+	ok("stone" in t.pave(who, b.id), "a road costs stone")
+	me.goods.stone = 5000.0
+	ok(t.pave(who, b.id) == "" and t.pave(who, b.id) == "" and me.goods.stone < 5000.0, "it gets better twice")
+	ok(t.pave(who, b.id) != "" and t.road_pace(b) > 1.5, "and no more")
+	ok(t.pave(who, t.hearth(who).id) != "", "the hearth has no road of its own")
+	busy.call(180)
+	ok(a.works.income(who) > slow * 1.2, "sledges on it bring more (%.1f instead of %.1f)" % [a.works.income(who), slow])
+	# A full hearth.
+	crystals.nations[who].power = a.works.room(who)
+	run.call(120)
+	ok(crystals.nations[who].power <= a.works.room(who) and b.store.bogarite > 10.0, "nobody hauls to a full hearth")
+	# Studies.
+	crystals.nations[who].power = 0.0
+	t.leave(me, b.id)
+	t._add_building(me, "refinery", t._choose_spot(me, "refinery"), 1.0)
+	ok(a.study(who, "crystal_lore") == "", "a study begins without any bogarite")
+	run.call(20)
+	var crept: float = me.war.ideas.crystal_lore
+	ok(crept > 0.0 and a.research.starves(who, "crystal_lore"), "but it creeps along")
+	crystals.nations[who].power = 100.0
+	run.call(20)
+	ok(me.war.ideas.crystal_lore - crept > crept * 4.0 and stock.call() < 100.0 and not a.research.starves(who, "crystal_lore"), "charged, it is five times as fast")
+	crystals.nations[who].power = 0.0
+	run.call(500)
+	ok(a.knows(who, "crystal_lore"), "it gets done either way")
+	# Raiders take what is on the way and in the vat, and close the line for a while.
+	ok(t.assign(who, me.folk[0].id, {"id": b.id}) == "", "the hauler is back")
+	guard = 0
+	while me.folk[0].phase != "back" and guard < 300:
+		run.call(1)
+		guard += 1
+	b.store.bogarite = 30.0
+	var foe: int = t.towns.filter(func(n): return n.player != who)[0].player
+	var force: Dictionary = a._add_army(t.towns[foe]) if a.armies(foe).is_empty() else a.armies(foe)[0]
+	force.cards.append({"id": 9001, "kind": "clubs", "done": 1.0, "left": 1.0, "kills": 0, "won": 0, "who": t.person(me, 77), "to": -1, "bond": 0.0})
+	force.chief = t.person(me, 78)
+	var war := {"id": 1, "type": "ambush", "seed": 1, "at": b.at, "come": Vector2.ONE, "prize": {"building": b.id}, "home": me.home, "sides": [{"player": foe, "army": force.id}, {"player": who, "army": -1}]}
+	var report := {"loot": {}}
+	stock = func() -> float: return crystals.nations[foe].power
+	a._share_out(war, 0, report)
+	ok(report.loot.power >= 35.0 and is_equal_approx(force.sack, minf(force.sack, a.works.sacks())) and me.folk[0].load.is_empty() and b.store.bogarite < 0.1, "raiders empty the vat and the sledge (%d)" % report.loot.power)
+	ok(t.is_cut(b) and t.pave_refusal(who, b.id) != "", "the line is closed")
+	b.store.bogarite = 40.0
+	run.call(30)
+	ok(me.folk[0].load.is_empty(), "nobody sets out on it")
+	run.call(60)
+	ok(not t.is_cut(b), "it opens again")
+	# What the raiders carry counts once they are home.
+	var had: float = stock.call()
+	if not a.is_home(foe, force):
+		force.job = {"do": "home"}
+		force.path = PackedVector2Array()
+		force.sack = 35.0
+		run.call(2)
+	ok(crystals.nations[foe].power >= maxf(had, 30.0) and not force.has("sack"), "the raiders unload at home")
+	# An army on a crystal fills its sacks.
+	var wild: int = w.crystals.filter(func(c): return c.kind == "wild" and c.layer < 0)[0].id
+	force.job = {"do": "hold", "crystal": wild}
+	force.path = PackedVector2Array()
+	run.call(60)
+	ok(force.get("sack", 0.0) > 6.0, "an army draws from the crystal it holds (%.1f)" % force.get("sack", 0.0))
+	run.call(600)
+	ok(force.sack <= a.works.sacks(), "until its sacks are full")
+	# Nations that run themselves.
+	ok(a.may_rob(who), "a line can be raided")
+	me.war.robbed = t.clock
+	ok(not a.may_rob(who), "but not one time after the other")
+	ok(a._best_line(who, me.buildings.filter(func(o): return tables.town_buildings.any(func(k): return k.id == o.kind and k.get("line", false)))) == b, "raiders go for bogarite first")
+	me.auto = true
+	t.leave(me, b.id)
+	for i in 14:
+		t._add_villager(me, i)
+	run.call(240)
+	ok(t.workers(who, b.id) >= 1, "a nation that runs itself mans its line (%d haulers)" % t.workers(who, b.id))
+	# Saved and played again.
+	var saved := WGTowns.from_dict(bytes_to_var(var_to_bytes(t.to_dict())), w, tables)
+	var other := WGArmies.new(saved, tables, WGBogarite.from_dict(crystals.to_dict(), w, tables))
+	run.call(60)
+	for i in 60:
+		other.pass_time(1.0)
+	ok(saved.building(who, b.id).road == 2 and is_equal_approx(other.bogarite.nations[who].power, crystals.nations[who].power), "the same goes on after loading, on any computer")
 
 
 ## The tree on the screen: every idea has its own place, and scholars can be sent to one.
