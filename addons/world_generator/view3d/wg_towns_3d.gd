@@ -811,6 +811,12 @@ func _draw_up_borders() -> void:
 		var stood := _around(t, true)
 		if _stood.get(t.player, 0) == stood and _edges.has(t.player) and _lines.has(t.player):
 			continue
+		if _edges.has(t.player) and running:
+			# One nation in each frame, and not in one in which a city was planned.
+			if _planned:
+				_waits = true
+				continue
+			_planned = true
 		_stood[t.player] = stood
 		_edges[t.player] = towns.border(t.player)
 		_lines[t.player] = towns.supply_lines(t.player)

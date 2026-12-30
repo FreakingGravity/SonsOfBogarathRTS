@@ -36,7 +36,8 @@
   after edits with the brush. The flight to a card does less work in each frame.
 - **Towns no longer make the game stutter.** A finished building made every city on the island plan its streets and houses
   again in the same moment. Now only the cities near it do, one in each frame. Maps for marching and building are worked
-  out while the match loads. The rules are unchanged: the same match goes the same way.
+  out while the match loads. Large towns late in a match and at high speed stop the game far less too. The rules are
+  unchanged: the same match goes the same way.
 - **Mounts, vehicles and siege engines.** Two new unit cards, Riders and Siege Crew, use a body that you choose under
   Crafting, War machines, and improve with pieces. A mount is an animal from the region around your hearth, and its riders
   gain its speed and toughness. The Wheel opens the buggy and the bike, with a magic bogarite drive or a loud gas drive.

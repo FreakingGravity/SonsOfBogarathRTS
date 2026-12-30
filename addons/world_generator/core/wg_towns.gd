@@ -103,6 +103,8 @@ var _opens := {}
 var _blocked: Array[Vector3] = []
 ## The template of every nation: { habit, plots }.
 var _templates := {}
+## The widest border of all kinds of buildings, in metres.
+var _widest := 0.0
 ## How the land around every hearth bends the plan of its town. See WGCity.lay().
 var _lays := {}
 
@@ -707,11 +709,17 @@ func owner_at(cell: Vector2, home := "") -> int:
 	var best := -1
 	var least := 1.0
 	var m := _world.cell_meters()
+	if _widest == 0.0:
+		for kind: Dictionary in kinds.values():
+			_widest = maxf(_widest, float(kind.get("border", 1.0)))
+	var reach := (_widest + 1.0) / m
+	reach *= reach
 	for t in towns:
 		if home != "" and WGWorld.layer_of(home) != WGWorld.layer_of(t.home):
 			continue
 		for b: Dictionary in t.buildings:
-			if b.done < 1.0:
+			# Most are far away, and this is asked very often.
+			if cell.distance_squared_to(b.at) > reach or b.done < 1.0:
 				continue
 			var share: float = cell.distance_to(b.at) * m / float(kinds[b.kind].get("border", 1.0))
 			if share >= 1.0:
@@ -734,21 +742,21 @@ func border(player: int, apart := 48.0) -> PackedVector2Array:
 			continue
 		var r := float(kinds[b.kind].get("border", 0.0)) * 0.985
 		var n := maxi(int(TAU * r / apart), 6)
+		# Only these can cover a part of the circle.
+		var close: Array = towns[player].buildings.filter(func(o): return o != b and o.done >= 1.0 and o.at.distance_to(b.at) * m < r + float(kinds[o.kind].get("border", 0.0)) + 1.0)
 		for i in n:
 			var spot: Vector2 = b.at + Vector2.from_angle(TAU * i / n) * r / m
-			if _stands(towns[player].home, spot) and _on_edge(player, b, spot):
+			if _stands(towns[player].home, spot) and _on_edge(player, close, spot):
 				out.append(spot)
 	return out
 
 
-func _on_edge(player: int, from: Dictionary, spot: Vector2) -> bool:
-	if owner_at(spot, towns[player].home) != player:
-		return false
+func _on_edge(player: int, close: Array, spot: Vector2) -> bool:
 	var m := _world.cell_meters()
-	for b: Dictionary in towns[player].buildings:
-		if b != from and b.done >= 1.0 and spot.distance_to(b.at) * m < float(kinds[b.kind].get("border", 0.0)) * 0.98:
+	for b: Dictionary in close:
+		if spot.distance_to(b.at) * m < float(kinds[b.kind].get("border", 0.0)) * 0.98:
 			return false
-	return true
+	return owner_at(spot, towns[player].home) == player
 
 
 ## The supply lines of a nation: { id (of the camp), path (cells from the camp to the nearest hearth), haulers }.
@@ -1984,6 +1992,21 @@ func on_ground(home: String, way: PackedVector2Array) -> bool:
 
 func _straight(home: String, from: Vector2, to: Vector2) -> bool:
 	var n := ceili(from.distance_to(to) * 2.0)
+	if n > 1 and home in ["land", "deep", "sea"]:
+		# The same as below, without asking _stands() for every step.
+		var sea := home == "sea"
+		var land: WGWorld = _world if sea else _lands[home]
+		var walk := land.sea_passable if sea else land.passable
+		var water := land.water
+		var size := _world.size
+		for i in range(1, n):
+			var c := Vector2i(from.lerp(to, float(i) / n).floor())
+			if c.x < 1 or c.y < 1 or c.x >= size - 1 or c.y >= size - 1:
+				return false
+			var k := c.y * size + c.x
+			if walk[k] != 1 or not sea and water[k] != WGWorld.Water.NONE and water[k] != WGWorld.Water.FORD:
+				return false
+		return true
 	for i in range(1, n):
 		if not _stands(home, from.lerp(to, float(i) / n)):
 			return false
