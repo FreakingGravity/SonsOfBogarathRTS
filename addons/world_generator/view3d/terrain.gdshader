@@ -41,12 +41,13 @@ uniform int cover_count = 0;
 uniform vec3 cover_colors[3] : source_color;
 uniform vec3 ink : source_color = vec3(0.14, 0.11, 0.09);
 
-// Ground that towns have worn bare, one picture for each, and its middle and reach in metres.
+// Ground that towns have worn bare (red) and paved (green), one picture for each, and its middle and reach in metres.
 const int TOWNS = 12;
 uniform sampler2DArray bare : filter_linear, repeat_disable;
 uniform vec4 bare_spots[TOWNS];
 uniform int bare_count = 0;
 uniform vec3 trail : source_color = vec3(0.769, 0.604, 0.384);
+uniform vec3 paving : source_color = vec3(0.50, 0.53, 0.56);
 uniform vec3 mud : source_color = vec3(0.518, 0.337, 0.204);
 
 const float PATCH = 64.0;
@@ -139,22 +140,36 @@ void fragment() {
 
 	// Trodden ground has a ragged edge, with tufts left between the trails.
 	float worn = 0.0;
+	float laid = 0.0;
 	if (bare_count > 0 && !use_overlay) {
 		vec2 stray = at.xz + (vec2(mid.r, mid.g) - 0.5) * 11.0;
 		for (int i = 0; i < bare_count; i++) {
 			vec2 q = (stray - bare_spots[i].xy) / (2.0 * bare_spots[i].z) + 0.5;
 			if (bare_spots[i].w > 0.0 && q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0) {
 				worn = max(worn, textureLod(bare, vec3(q, float(i)), 0.0).r);
+				// Stones have a straighter edge than mud.
+				laid = max(laid, textureLod(bare, vec3(mix(q, (at.xz - bare_spots[i].xy) / (2.0 * bare_spots[i].z) + 0.5, 0.8), float(i)), 0.0).g);
 			}
 		}
 		if (worn > 0.02) {
 			float edge = worn + (mid.r - 0.5) * 0.3 * closer + (near.r - 0.5) * 0.45 * close;
 			vec3 dirt = mix(colour_in(mud, OUTPUT_IS_SRGB), colour_in(trail, OUTPUT_IS_SRGB), smoothstep(0.35, 0.85, edge + (near.g - 0.5) * 0.5 * close));
-			// The dust has something of the land it comes from.
-			dirt = mix(dirt, paint * (dot(dirt, vec3(0.34)) / max(dot(paint, vec3(0.34)), 0.02)), 0.22);
+			// The dust is mostly the land it comes from, only paler and drier.
+			dirt = mix(dirt, paint * (dot(dirt, vec3(0.34)) / max(dot(paint, vec3(0.34)), 0.02)), 0.5) * 0.88;
 			dirt *= 1.0 + (mid.g - 0.5) * 0.3 * closer + (near.r - 0.5) * 0.35 * close;
-			worn = smoothstep(0.26, 0.52, edge);
-			paint = mix(paint, dirt, worn * 0.92);
+			worn = smoothstep(0.24, 0.66, edge);
+			paint = mix(paint, dirt, worn * 0.78);
+			laid = smoothstep(0.35, 0.6, laid + (near.r - 0.5) * 0.3 * close);
+			if (laid > 0.0) {
+				// Rows of flat stones, each a little different. From far away only their color is left.
+				vec2 row = at.xz / vec2(3.4, 2.4);
+				row.x += 0.5 * mod(floor(row.y), 2.0) + (mid.r - 0.5) * 0.5;
+				vec2 rest = abs(fract(row) - 0.5);
+				float gap = smoothstep(0.36, 0.47, max(rest.x, rest.y)) * (1.0 - smoothstep(0.7, 1.8, pixel));
+				float each = fract(sin(dot(floor(row), vec2(12.9, 78.2))) * 43758.5) - 0.5;
+				vec3 stones = colour_in(paving, OUTPUT_IS_SRGB) * (1.0 + each * 0.3 * closer + (near.g - 0.5) * 0.2 * close);
+				paint = mix(paint, mix(stones, dirt * 0.6, gap), laid * 0.92);
+			}
 		} else {
 			worn = 0.0;
 		}

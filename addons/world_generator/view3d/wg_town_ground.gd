@@ -4,6 +4,9 @@ extends RefCounted
 ## What towns do to the ground they stand on: it is dug level under their buildings, and trodden bare where
 ## goblins walk. Both are only drawn. The world itself stays as it is.
 ##
+## Once a nation can pave (WGTowns.paves), its streets and Stone Roads are laid with stone. All of it is painted into one
+## picture for each town, so roads that meet flow into each other: red is how bare the ground is, green how paved.
+##
 ## Paths grow like real ones: every new one runs to the nearest path that is there already.
 
 ## Bare ground was painted for the part of the map in cells.
@@ -45,6 +48,11 @@ func clear() -> void:
 	_keys.clear()
 	_slots.clear()
 	spots.clear()
+
+
+## The land has changed, so ways can run elsewhere now. Everything is painted again.
+func renew() -> void:
+	_keys.clear()
 
 
 ## How bare the ground is at a place on the map in metres, from 0 to 1.
@@ -106,7 +114,7 @@ func _done(jobs: Array[Dictionary], old: WGRelief, new: WGRelief, terrain: WGTer
 		leveled.emit()
 	for job in jobs:
 		while _pictures.size() <= job.slot:
-			_pictures.append(Image.create_empty(PIXELS, PIXELS, false, Image.FORMAT_R8))
+			_pictures.append(Image.create_empty(PIXELS, PIXELS, false, Image.FORMAT_RG8))
 			spots.append(Vector4.ZERO)
 		if spots.size() <= job.slot:
 			spots.resize(job.slot + 1)
@@ -115,7 +123,7 @@ func _done(jobs: Array[Dictionary], old: WGRelief, new: WGRelief, terrain: WGTer
 	if bare == null and not jobs.is_empty():
 		var empty: Array[Image] = []
 		for i in MOST:
-			empty.append(Image.create_empty(PIXELS, PIXELS, false, Image.FORMAT_R8))
+			empty.append(Image.create_empty(PIXELS, PIXELS, false, Image.FORMAT_RG8))
 		bare = Texture2DArray.new()
 		bare.create_from_images(empty)
 	for job in jobs:
@@ -133,9 +141,9 @@ func _done(jobs: Array[Dictionary], old: WGRelief, new: WGRelief, terrain: WGTer
 
 ## Changes when something about the ground of a town should.
 func _key(towns: WGTowns, t: Dictionary, city: Dictionary) -> int:
-	var key := hash([city.get("key", 0), int(city.get("far", 0.0)) / 20, int(city.get("shown", 0.0)) / 3])
+	var key := hash([city.get("key", 0), int(city.get("far", 0.0)) / 20, int(city.get("shown", 0.0)) / 3, towns.paves(t.player)])
 	for b: Dictionary in t.buildings:
-		key = hash([key, b.at, int(b.done * 2.0)])
+		key = hash([key, b.at, int(b.done * 2.0), b.get("road", 0)])
 	var home: Vector2 = t.buildings[0].at
 	var walk := WALK / towns._world.cell_meters()
 	for cell: Vector2i in towns._taken:
@@ -150,7 +158,7 @@ static func _worn(taken: float) -> int:
 
 
 ## Everything that wears the ground of a town down, in metres on the map: { slot, at, lines: [{ line, wide,
-## much }], blobs: [Vector4(x, y, radius, how much)] }.
+## much, paved }], blobs: [Vector4(x, y, radius, how much)] }.
 func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dictionary:
 	var world := towns._world
 	var m := world.cell_meters()
@@ -161,8 +169,9 @@ func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dict
 	# Places on a path, with how far it is from there to the hearth.
 	var web := PackedVector3Array([Vector3(home.x, home.y, 0.0)])
 	var plan: Dictionary = city.get("plan", {})
-	var lay := func(line: PackedVector2Array, wide: float, much: float, from: float) -> void:
-		lines.append({"line": line, "wide": wide, "much": much})
+	var paves := towns.paves(t.player)
+	var lay := func(line: PackedVector2Array, wide: float, much: float, from: float, paved := false) -> void:
+		lines.append({"line": line, "wide": wide, "much": much, "paved": paved})
 		var gone := from
 		for i in line.size() - 1:
 			var long := line[i].distance_to(line[i + 1])
@@ -178,7 +187,8 @@ func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dict
 		for i in range(way.path.size() - 1, -1, -1):
 			line.append((way.path[i] - middle) * m)
 		if line.size() > 1:
-			lay.call(line, 10.0, 0.85, 0.0)
+			# Only the best road is one of stone.
+			lay.call(line, 10.0, 0.85, 0.0, paves and way.road > 0 and way.road >= towns.roads().size())
 	var goals: Array[Dictionary] = []
 	for b: Dictionary in t.buildings:
 		if towns.kinds[b.kind].get("works", "") in ["mine", "trench"]:
@@ -199,12 +209,12 @@ func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dict
 			for p: Vector2 in s.line:
 				if p.distance_to(t.buildings[0].at) * m > far + 6.0:
 					if line.size() > 1:
-						lay.call(line, s.wide * 1.1, 0.85, line[0].distance_to(home))
+						lay.call(line, s.wide * 1.1, 0.85, line[0].distance_to(home), paves)
 					line = PackedVector2Array()
 					continue
 				line.append((p - middle) * m)
 			if line.size() > 1:
-				lay.call(line, s.wide * 1.1, 0.85, line[0].distance_to(home))
+				lay.call(line, s.wide * 1.1, 0.85, line[0].distance_to(home), paves)
 		for i in mini(ceili(city.shown), plan.houses.size()):
 			var h: Dictionary = plan.houses[i]
 			var spot: Vector2 = (h.at - middle) * m
@@ -244,7 +254,7 @@ func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dict
 	return {"slot": slot, "at": home, "lines": lines, "blobs": blobs}
 
 
-## Paints the bare ground of a town: white where nothing grows any more.
+## Paints the ground of a town: red where nothing grows any more, and green where stones are laid as well.
 static func paint(job: Dictionary) -> Image:
 	var grid := PackedFloat32Array()
 	grid.resize(PIXELS * PIXELS)
@@ -261,6 +271,8 @@ static func paint(job: Dictionary) -> Image:
 				grid[i] = maxf(grid[i], much) + minf(grid[i], much) * 0.35
 	var lines := PackedFloat32Array()
 	lines.resize(grid.size())
+	var stones := PackedFloat32Array()
+	stones.resize(grid.size())
 	for l: Dictionary in job.lines:
 		var r: float = l.wide * 0.85 / each
 		for i in l.line.size() - 1:
@@ -276,12 +288,15 @@ static func paint(job: Dictionary) -> Image:
 						var off := p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
 						var j := y * PIXELS + x
 						lines[j] = maxf(lines[j], l.much * (1.0 - smoothstep(r * 0.35, r, off)))
+						if l.paved:
+							stones[j] = maxf(stones[j], 1.0 - smoothstep(r * 0.4, r * 0.95, off))
 	var bytes := PackedByteArray()
-	bytes.resize(grid.size())
+	bytes.resize(grid.size() * 2)
 	for i in grid.size():
 		if grid[i] > 0.0 or lines[i] > 0.0:
-			bytes[i] = int(minf(maxf(grid[i], lines[i]) + minf(grid[i], lines[i]) * 0.35, 1.0) * 255.0)
-	return Image.create_from_data(PIXELS, PIXELS, false, Image.FORMAT_R8, bytes)
+			bytes[i * 2] = int(minf(maxf(grid[i], lines[i]) + minf(grid[i], lines[i]) * 0.35, 1.0) * 255.0)
+			bytes[i * 2 + 1] = int(stones[i] * 255.0)
+	return Image.create_from_data(PIXELS, PIXELS, false, Image.FORMAT_RG8, bytes)
 
 
 ## The places to level: x, y and radius in cells, and how thoroughly.

@@ -13,7 +13,7 @@ extends RefCounted
 ## has to be hauled there first, see WGWorks. Without any, a study only creeps along at "uncharged" of its usual pace.
 ##
 ## What an idea "gives":
-## - "slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil": numbers that add up, see WGArmies.gained()
+## - "slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil", "paving": numbers that add up, see WGArmies.gained()
 ## - "town" and "gang": factors for the town and its gangs, with the names of WGCampaign.TOWN and GANG
 ## - "age": the nation goes on to the next age, right in the match. With "age_in_match" false it does so on the next island.
 ##
@@ -25,7 +25,7 @@ signal stirred(number: int)
 ## A nation went on to the next age.
 signal aged(player: int, era: int)
 
-const NUMBERS: PackedStringArray = ["slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil", "crossing", "age"]
+const NUMBERS: PackedStringArray = ["slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil", "crossing", "paving", "age"]
 
 var rules := {}
 var ideas: Array[Dictionary] = []

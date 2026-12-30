@@ -17,6 +17,8 @@ const HOUSE := 8.5
 const APART := 15.0
 const SPIRAL := 54.0
 const SPOKES := 8
+## How wide a street is where a town on land would have a canal.
+const SEABED_STREET := 8.0
 ## Templates place buildings up to this far from the hearth.
 const PLOTS_REACH := 300.0
 ## Directions and metres between the samples of the land, and how far they go. See lay().
@@ -606,6 +608,12 @@ static func _on_ground(towns: WGTowns, player: int, some: Array[Dictionary], nea
 	var home: Vector2 = t.buildings[0].at
 	var m := towns._world.cell_meters()
 	for s in some:
+		var kind: String = s.kind
+		var wide: float = s.wide
+		if kind == "canal" and t.home == "sea":
+			# Nobody digs a canal at the bottom of the sea.
+			kind = "street"
+			wide = SEABED_STREET
 		var line := PackedVector2Array()
 		for p: Vector2 in s.line:
 			var cell := home + p / m
@@ -613,10 +621,10 @@ static func _on_ground(towns: WGTowns, player: int, some: Array[Dictionary], nea
 				line.append(cell)
 				continue
 			if line.size() > 1:
-				out.append({"line": line, "wide": s.wide, "kind": s.kind})
+				out.append({"line": line, "wide": wide, "kind": kind})
 			line = PackedVector2Array()
 		if line.size() > 1:
-			out.append({"line": line, "wide": s.wide, "kind": s.kind})
+			out.append({"line": line, "wide": wide, "kind": kind})
 	return out
 
 

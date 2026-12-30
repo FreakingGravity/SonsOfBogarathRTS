@@ -930,6 +930,11 @@ func roads() -> Array:
 	return rules.get("roads", [])
 
 
+## Whether a nation knows how to pave its streets and Stone Roads. Until then all of them are worn paths. Only looks.
+func paves(player: int) -> bool:
+	return gained(player, "paving") > 0
+
+
 ## How much faster sledges are on the road of a building.
 func road_pace(b: Dictionary) -> float:
 	var step := mini(int(b.get("road", 0)), roads().size())

@@ -198,7 +198,7 @@
 		{"id": "city", "group": "Playing", "title": "From camp to city", "text": [
 			"The rank of your town depends on its number of goblins, armies included.",
 			{"list": "ranks"},
-			"Once more than {city.from} goblins live there, houses go up around your buildings by themselves, with streets, fields and later a wall. They cost nothing, have no effect on play, and make room for anything you build. A city never shrinks, even when goblins are lost.",
+			"Once more than {city.from} goblins live there, houses go up around your buildings by themselves, with streets, fields and later a wall. Streets are worn paths until your nation learns to pave them in the Medieval Age. They cost nothing, have no effect on play, and make room for anything you build. A city never shrinks, even when goblins are lost.",
 			"## Seven kinds of city",
 			"The habits of a nation's creature decide how its city is laid out, and some of them also help to discover spies. You build that creature before the match, see the chapter Your creature.",
 			{"list": "habits"}
