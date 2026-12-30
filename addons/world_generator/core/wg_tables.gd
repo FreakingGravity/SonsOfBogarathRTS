@@ -562,6 +562,9 @@ func _check_armies() -> void:
 		_check_number(army, key, "Army", 0.0)
 	if battle_plans.is_empty():
 		errors.append("Battle: there must be at least one plan")
+	if army.has("shell"):
+		for key in ["reach", "every", "shells", "flight"]:
+			_check_number(army.shell, key, "Army, shell", 1.0)
 	var before := {}
 	for i in ideas:
 		var title := "Idea \"%s\"" % i.id
@@ -650,8 +653,8 @@ func _check_makes() -> void:
 				errors.append("%s names an unknown biome \"%s\"" % [title, id])
 	for b in make_bases:
 		var title := "Base \"%s\"" % b.id
-		if not str(b.get("for", "")) in WGMakes.KINDS:
-			errors.append("%s: for must be one of %s" % [title, ", ".join(WGMakes.KINDS)])
+		if not str(b.get("for", "")) in WGMakes.ALL:
+			errors.append("%s: for must be one of %s" % [title, ", ".join(WGMakes.ALL)])
 			continue
 		if not ages.is_empty() and not ages.any(func(a): return a.id == b.get("age", "")):
 			errors.append(title + ": age must be a known age")
@@ -659,6 +662,10 @@ func _check_makes() -> void:
 			errors.append("%s: slots must be some of %s" % [title, ", ".join(WGMakes.SLOTS[b.for])])
 		_check_goods(b.get("cost"), title)
 		_check_factors(b.get("gives", {}), WGMakes.GIVES[b.for], title)
+		if b.for in WGMakes.MACHINES:
+			_check_rig(b.get("rig"), title)
+			if b.get("needs", "") != "" and not ideas.any(func(i): return i.id == b.needs):
+				errors.append(title + ": needs a known idea")
 		if b.for == "home":
 			_check_number(b, "beds", title, 1.0)
 			_check_goods(b.get("price"), title)
@@ -667,12 +674,12 @@ func _check_makes() -> void:
 			errors.append("Makes: start needs a known base for \"%s\"" % kind)
 	for p in make_parts:
 		var title := "Piece \"%s\"" % p.id
-		if not str(p.get("for", "")) in WGMakes.KINDS:
-			errors.append("%s: for must be one of %s" % [title, ", ".join(WGMakes.KINDS)])
+		if not str(p.get("for", "")) in WGMakes.ALL:
+			errors.append("%s: for must be one of %s" % [title, ", ".join(WGMakes.ALL)])
 			continue
 		if not p.get("slot", "") in WGMakes.SLOTS[p.for]:
 			errors.append("%s: slot must be one of %s" % [title, ", ".join(WGMakes.SLOTS[p.for])])
-		if not p.get("from") is Array or p.from.is_empty() or not p.from.all(func(id): return known.has(id)):
+		if not p.get("from") is Array or p.from.is_empty() and not p.for in WGMakes.MACHINES or not p.from.all(func(id): return known.has(id)):
 			errors.append(title + ": from must list known world cards")
 		if not p.get("proof", []).all(func(w): return woes.has(w)):
 			errors.append(title + ": proof must list known woes")
@@ -684,6 +691,18 @@ func _check_makes() -> void:
 			if g != "wet" and not woes.has(g):
 				errors.append("%s: on must hold known woes or \"wet\"" % title)
 			_check_factors(p.on[g], WGMakes.GIVES[p.for], title)
+
+
+## What a gang on a machine is like: all numbers of a unit that its way of fighting asks for.
+func _check_rig(rig: Variant, title: String) -> void:
+	if not rig is Dictionary or not str(rig.get("act", "")) in WGBattle.ACTS:
+		errors.append("%s: rig needs an act, one of %s" % [title, ", ".join(WGBattle.ACTS)])
+		return
+	for key in ["folk", "slots", "seconds", "health", "pace"]:
+		_check_number(rig, key, title, 1.0)
+	for key in ["hit", "hurt", "every", "steady", "march"] + (["far", "near", "splash", "load", "flight", "breaks"] if rig.act == "siege" else []):
+		_check_number(rig, key, title, 0.0)
+	_check_goods(rig.get("cost"), title)
 
 
 func _check_goals() -> void:
