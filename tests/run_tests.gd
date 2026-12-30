@@ -2409,18 +2409,19 @@ func town_screen() -> void:
 	t.towns[0].goods.wood = 900.0
 	hud.tab = "defense"
 	hud.queue_redraw()
-	await process_frame
-	await process_frame
+	view.look_at_cell(home, 700.0, true)
+	for i in 20:
+		await process_frame
 	var tool: Rect2 = hud._shelf.filter(func(x): return x.kind == "trench")[0].box
 	press.call(tool.get_center(), true)
 	press.call(tool.get_center(), false)
 	ok(hud._draws and hud._held_kind == "trench", "a click takes the trench into the hand")
 	var pull := func(kind: String) -> Array[Vector2]:
-		for i in 60:
-			var way := Vector2.from_angle(i * TAU / 60.0)
+		for i in 240:
+			var way := Vector2.from_angle(i * TAU / 60.0) * (1.0 + 0.25 * (i / 60))
 			var spots: Array[Vector2] = []
 			for k in 9:
-				spots.append(hud._on_screen(view.terrain.to_world(home + (way * 130.0 + way.orthogonal() * (k - 4) * 26.0) / ui.world.cell_meters(), true)))
+				spots.append(hud._on_screen(view.terrain.to_world(home + (way * 130.0 + way.normalized().orthogonal() * (k - 4) * 24.0) / ui.world.cell_meters(), true)))
 			if spots.all(func(x): return Rect2(Vector2(340, 140), hud.size - Vector2(660, 330)).has_point(x)):
 				if ui._armies.defense.plan(0, kind, PackedVector2Array(spots.map(func(x): return view.cell_under(x)))).fits >= 3:
 					return spots
