@@ -28,6 +28,10 @@
 	"gangs": [
 		{"id": "tuskers", "breaks": 2.5, "rule": "Two beasts that charge straight through gangs and batter down walls. Badly hurt, they run wild and trample friend and foe."}
 	],
+	"goals": [
+		{"id": "mason", "order": 155, "name": "Raise a wall", "text": "Build a {name:mason}. It puts a palisade around your town, and a click on it builds the wall higher.", "when": {"folk": 13, "built:yard": 1, "rivals": 1}, "done": {"built:mason": 1}, "show": "shelf:mason"},
+		{"id": "turret", "order": 165, "name": "Guard the road", "text": "Place a {name:turret} beside the road your enemies take, and leave a crew on it.", "when": {"built:mason": 1}, "done": {"built:turret": 1}, "show": "shelf:turret"}
+	],
 	"battle_lines": {
 		"breach": ["The wall is down!", "We're through!"],
 		"broken": ["They're through the wall!", "The wall has fallen!"]

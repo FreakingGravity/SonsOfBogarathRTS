@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, defenses. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "defenses"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -4581,7 +4581,7 @@ func handbook() -> void:
 	for g in t.gangs:
 		ok(g.has("animal") or g.id in WGHandbook.SHEETS.units[1], "%s has its picture" % g.name)
 	for b in t.town_buildings:
-		ok(b.id in WGHandbook.SHEETS.models[1], "%s has its picture" % b.name)
+		ok(b.id in WGHandbook.SHEETS.models[1] or b.id in WGHandbook.SHEETS.defenses[1], "%s has its picture" % b.name)
 	# The numbers follow the tables.
 	t.campaign.city_folk = 77
 	t.campaign.doom_seconds = 1200.0
@@ -5409,3 +5409,119 @@ func goals() -> void:
 	ui.queue_free()
 	root.size = small
 	await process_frame
+
+
+## Walls, towers, nets, trenches and mines, on the map and in battles.
+func defenses() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and not tables.defense.is_empty(), "the defenses are valid: %s" % [tables.errors])
+	var w := WGGenerator.new(tables).generate(WGConfig.from_dict({"size": 512, "world_seed": 42}))
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables)
+	var d := a.defense
+	for n in t.towns:
+		n.auto = false
+	var land: Array = t.towns.filter(func(n): return n.home == "land")
+	var mine: Dictionary = land[0]
+	var foe: Dictionary = land[1]
+	_rich(t, a, mine.player)
+	_rich(t, a, foe.player)
+	for n: Dictionary in [mine, foe]:
+		n.auto = false
+	var put := func(kind: String) -> Dictionary:
+		var p: Array = t.places(mine.player, kind, 1)
+		ok(not p.is_empty(), "there is a place for a %s" % kind)
+		var b: Dictionary = t._add_building(mine, kind, p[0].at, 1.0)
+		b.turn = p[0].turn
+		return b
+	# The wall.
+	ok(d.standing(mine.player).is_empty() and d.raise(mine.player) != "", "no wall without a yard")
+	put.call("mason")
+	for i in 400:
+		d.step()
+	ok(WGDefense.level_of(t, mine.player) == 1 and d.standing(mine.player).kind == "palisade", "the yard puts up a palisade")
+	for good in ["wood", "stone"]:
+		mine.goods[good] = 900.0
+	var had: float = mine.goods.stone
+	ok(d.raise(mine.player) == "" and mine.goods.stone < had and d.raise(mine.player) != "", "the next step is paid once")
+	for i in 900:
+		d.step()
+	ok(WGDefense.level_of(t, mine.player) == 2, "and gets finished")
+	# A tower and its crew.
+	var tower: Dictionary = put.call("turret")
+	var one: Dictionary = _first(a, foe.player)
+	_led(t, foe.player, one)
+	one.cards.clear()
+	for kind in ["clubs", "clubs"]:
+		a.recruit(foe.player, one.id, kind)
+	for c in one.cards:
+		c.done = 1.0
+		c.left = 1.0
+	one.at = tower.at + Vector2(100, 0) / w.cell_meters()
+	one.was = one.at
+	one.job = {"do": "storm", "player": mine.player, "id": t.hearth(mine.player).id}
+	d.step()
+	ok(one.cards.all(func(c): return c.left == 1.0), "an empty tower does not shoot")
+	var v: Dictionary = mine.folk[0]
+	ok(t.assign(mine.player, v.id, {"id": tower.id}) == "" and v.job.do == "man", "a goblin mans it")
+	v.phase = "work"
+	for i in 3000:
+		d.step()
+	ok(one.cards.any(func(c): return c.left < 1.0) and one.cards.all(func(c): return c.left > 0.1), "then it wears an army down, but never to nothing")
+	# A mine, a trench and a net.
+	for c in one.cards:
+		c.left = 1.0
+	var trap: Dictionary = put.call("mine")
+	one.at = trap.at
+	d.step()
+	ok(one.cards.all(func(c): return c.left < 1.0) and t.building(mine.player, trap.id).is_empty() and one.has("held"), "a mine goes off once")
+	var ditch: Dictionary = put.call("trench")
+	one.erase("held")
+	one.at = ditch.at
+	one.path = PackedVector2Array([one.at + Vector2(5, 0)])
+	ok(d.drag(foe, one) < 1.0 and d.drag(mine, one) == 1.0, "a trench slows enemies only")
+	var cage: Dictionary = put.call("net_cage")
+	one.at = cage.at
+	one.goes = "fly"
+	d.step()
+	ok(one.goes == "" and d.drag(foe, one) == 0.0, "a net pulls flyers down and holds them")
+	one.erase("held")
+	# Battles at the wall.
+	var fight := func(ways: Array, level: int) -> Dictionary:
+		mine.wall = {"level": level, "left": 1.0, "next": -1.0}
+		var war := {"type": "town", "seed": 1, "at": t.hearth(mine.player).at, "come": Vector2(1, 0.2), "sides": [{"player": foe.player}, {"player": mine.player}]}
+		var setup := {"type": "town", "seed": 1, "sides": [{"player": foe.player, "gangs": _gangs(["clubs", "ragers", "clubs", "clubs"]), "ways": ways}, {"player": mine.player, "gangs": []}]}
+		var b := WGArmies._make(setup, a._land_of(war), w, tables)
+		var heard := {}
+		b.happened.connect(func(_s, what, _i): heard[what] = heard.get(what, 0) + 1)
+		if level:
+			ok(b.field.parted(b.field.starts[0], b.heart) or not b.field.walls.is_empty(), "the wall stands on the field")
+		b.play_out()
+		return {"result": b.result(), "heard": heard, "seconds": b.clock, "walls": b.field.walls.size()}
+	var open: Dictionary = fight.call([], 0)
+	var shut: Dictionary = fight.call([], 1)
+	var high: Dictionary = fight.call(["air"], 3)
+	ok(open.walls == 0 and not open.heard.has("breach"), "without a wall there is nothing to break")
+	ok(shut.walls > 3 and shut.heard.has("breach"), "gangs on foot break through a palisade")
+	ok(high.heard.has("netted") and not high.heard.has("breach"), "flyers skip the wall, and a cage nets them")
+	var again: Dictionary = fight.call([], 1)
+	ok(str(again.result) == str(shut.result), "the same battle ends the same")
+	d.after(shut.result)
+	ok(mine.wall.left < 1.0, "the wall keeps its damage")
+	for i in 2000:
+		d.step()
+	ok(mine.wall.left == 1.0, "until it is mended")
+	# Saving.
+	var kept := WGTowns.new(w, tables)
+	kept.from_dict(JSON.parse_string(JSON.stringify(t.to_dict())))
+	ok(WGDefense.level_of(kept, mine.player) == 1, "the wall is saved")
+	# Nations that run themselves.
+	ok(d.wants(foe.player) == "mason", "other nations want a wall first")
+	foe.auto = true
+	for i in 30:
+		foe.goods = foe.goods.merged({"food": 900.0, "wood": 900.0, "stone": 900.0}, true)
+		for j in 21:
+			d.step()
+		for b: Dictionary in foe.buildings:
+			b.done = 1.0
+	ok(foe.buildings.any(func(b): return b.kind == "mason") and foe.buildings.any(func(b): return b.kind == "turret"), "and build it, with a tower")

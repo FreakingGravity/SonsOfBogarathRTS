@@ -297,6 +297,10 @@ one for each age. `habits` says which bodies and creature cards lead to which la
 nation notices spies with: `eyes`, `nose`, `web` or `steps`. `grows` is what the player reads about the template while
 building. The templates themselves are in `plots()` in `core/wg_city.gd`.
 
+`tables/78_defenses.json` has walls, towers and traps. `defense.walls` are the steps of the wall with their price and `health`,
+and `turret`, `net_cage`, `trench` and `mine` hold the numbers on the map and in battles (metres and seconds). `breaks` is how well
+gangs break walls, and a gang can have a `breaks` of its own. A town building with `works` is one of the four. See `core/wg_defense.gd`.
+
 ## Change battles and armies
 
 `tables/80_battles.json` has all of it. `gangs` are the unit cards: `slots`, price, people, health, pace in metres
