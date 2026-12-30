@@ -157,7 +157,7 @@ static func _back(m: WGCreatureMesh) -> void:
 		hull(m, [at + Vector3(0, -0.01, 0.05), at + Vector3(0, 0.02, -girth * 0.16), at + Vector3(0, 0.05, -girth * 0.36)],
 				[Vector2(0.11, 0.07) * girth, Vector2(0.075, 0.05) * girth, Vector2.ONE * 0.003], Vector3.UP, m._main.lerp(m._horn, 0.45), 4)
 	# Barnacles, all on one shoulder.
-	for spot: Array in [[0.02, 0.62, 0.21], [0.18, 0.92, 0.15], [0.24, 0.52, 0.12], [0.44, -0.75, 0.14]] if not m.coarse else []:
+	for spot: Array in [[0.02, 0.62, 0.21], [0.18, 0.92, 0.15], [0.24, 0.52, 0.12]] if not m.coarse else []:
 		var bone := _line(m, spot[0])
 		var way := Vector3(sin(spot[1]) * 1.2, cos(spot[1]), 0).normalized()
 		var foot := m._touch(bone + way * girth * 3.6, bone)
