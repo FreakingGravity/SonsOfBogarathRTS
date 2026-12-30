@@ -72,7 +72,10 @@ static func _building(kind: String) -> ArrayMesh:
 		"shrine": return WGBuildingMeshes.shrine()
 		"shipyard": return WGBuildingMeshes.shipyard()
 	var out := WGLandMeshes.building(kind)
-	return out if out else _hut()
+	if out:
+		return out
+	var guard := WGDefenseMeshes.building(kind)
+	return guard.mesh() if guard else _hut()
 
 
 ## A wide ring of stones around a fire, seats made of logs, and an arch of tusks.

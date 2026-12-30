@@ -9,7 +9,7 @@ extends RefCounted
 ## "habits" in the roll tables. Measures are in metres from the hearth, places on the map in cells.
 
 const HABITS: PackedStringArray = ["crowd", "herd", "roost", "coil", "canal", "web", "burrow"]
-const WALLS: PackedStringArray = ["none", "fence", "palisade", "stone", "star"]
+const WALLS: PackedStringArray = ["none", "fence", "palisade", "stone", "star", "great"]
 ## The wall is moved outwards every time so many houses were added.
 const STEP := 24
 ## Houses are about this wide, and stand at least this far apart.
@@ -53,6 +53,16 @@ static func wall_of(rules: Dictionary, folk: int, age: int) -> String:
 		return "none"
 	var i := clampi(age, 0, rules.walls.size() - 1)
 	return rules.walls[i] if folk >= int(rules.wall_folk[clampi(age, 0, rules.wall_folk.size() - 1)]) else "none"
+
+
+## How large the city of a nation is now: { count (houses), most (houses that room is laid out for, so the wall doesn't
+## move all the time), wall (what stands around it), fields }.
+static func size_of(towns: WGTowns, player: int) -> Dictionary:
+	var folk := towns.most_people(player)
+	var count := houses(towns.city, folk, towns.age_of(player))
+	var fields := 0 if towns.city.is_empty() else ceili(float(folk) / float(towns.city.field_folk)) + towns.age_of(player) * 2
+	return {"count": count, "most": 0 if towns.city.is_empty() else mini(ceili(float(count) / STEP) * STEP, int(towns.city.most)),
+		"wall": WGDefense.kind_around(towns, player), "fields": fields / 3 * 3}
 
 
 # --- Layouts -------------------------------------------------------------------------------
@@ -649,9 +659,10 @@ static func likes(habit: String, world: WGWorld, home: Vector2, cell: Vector2) -
 # --- On the map ----------------------------------------------------------------------------
 
 ## The city of a nation as it can stand on the ground, for so many houses at most: { houses, streets, wall,
-## gates, fields }. Houses are { at (cell), turn, size, kind }, in the order in which they are put up.
+## gates, fields, ring }. Houses are { at (cell), turn, size, kind }, in the order in which they are put up.
 ## A street is { line (cells), wide, kind }, wall is a list of [from, to, corner], a gate is { at, turn, wide }, and a
-## field is { at, turn, kind, wide, deep }.
+## field is { at, turn, kind, wide, deep }. line is the ring of the wall in metres from the hearth, and ring its
+## pieces without gaps as [from, to, gate], for battles.
 static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: int) -> Dictionary:
 	var t := towns.towns[player]
 	var habit := towns.habit(player)
@@ -662,7 +673,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 	var ways: Array[PackedVector2Array] = []
 	for line in towns.supply_lines(player):
 		ways.append(line.path)
-	var out := {"habit": habit, "houses": [], "streets": [], "wall": [], "gates": [], "fields": [], "yards": [], "reach": 0.0}
+	var out := {"habit": habit, "houses": [], "streets": [], "wall": [], "gates": [], "fields": [], "yards": [], "reach": 0.0, "ring": [], "line": PackedVector2Array()}
 	# Buildings that follow the template belong to the city: streets lead to them, and the wall goes around them.
 	var at_all := PackedVector2Array()
 	for b: Dictionary in t.buildings:
@@ -670,8 +681,14 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 			at_all.append((b.at - home) * m)
 			out.reach = maxf(out.reach, at_all[-1].length())
 	var own := at_all.duplicate()
-	if count <= 0 and own.is_empty():
+	if count <= 0 and own.is_empty() and wall == "none":
 		return out
+	# A wall that somebody paid for goes all the way around.
+	var whole: bool = wall != "none" and WGDefense.level_of(towns, player) > 0
+	if whole:
+		for b: Dictionary in t.buildings:
+			if (b.at - home).length() * m < 150.0 and towns.kinds[b.kind].get("plot", "") in ["home", "work"]:
+				at_all.append((b.at - home) * m)
 	# Houses.
 	var taken := {}
 	var land := towns.lay(player)
@@ -711,7 +728,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 				out.yards.append({"at": home + at / m, "turn": atan2(at.x, -at.y)})
 			yards += 1
 	var plans := _bent(land, streets(habit, salt, reach, yards))
-	if count <= 0:
+	if count <= 0 and not whole:
 		# No city yet. Only the bits of street that somebody needs.
 		var some: Array[Dictionary] = []
 		for s in plans:
@@ -730,7 +747,8 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 				some.append({"line": line, "wide": s.wide, "kind": s.kind})
 		out.streets.assign(_on_ground(towns, player, some))
 		return out
-	out.streets.assign(_on_ground(towns, player, plans))
+	if count > 0:
+		out.streets.assign(_on_ground(towns, player, plans))
 	# The wall, with gates where streets and supply lines pass.
 	if wall != "none":
 		var corners := outline(habit, salt, at_all, wall == "star")
@@ -740,6 +758,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 			for p in w:
 				line.append((p - home) * m)
 			roads.append([line, 7.0])
+		out.line = corners
 		for i in corners.size():
 			var a := corners[i]
 			var b := corners[(i + 1) % corners.size()]
@@ -754,6 +773,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 					cuts.append([a.distance_to(hit) / a.distance_to(b), half / a.distance_to(b)])
 					if out.gates.all(func(g): return g.off.distance_to(hit) > 24.0) and towns._stands(t.home, home + hit / m):
 						out.gates.append({"at": home + hit / m, "off": hit, "turn": atan2(along.y, along.x), "wide": half * 2.0})
+						out.ring.append([hit - along * half, hit + along * half, true])
 			cuts.sort_custom(func(x, y): return x[0] < y[0])
 			for k in cuts.size() - 1:
 				var from: float = cuts[k][0] + cuts[k][1]
@@ -763,7 +783,11 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 				var line := _split(a.lerp(b, from), a.lerp(b, to), 11.0)
 				for j in line.size() - 1:
 					var middle := home + (line[j] + line[j + 1]) * 0.5 / m
-					if grade(world, t.home, middle) < TOO_STEEP and towns._stands(t.home, home + line[j] / m) and towns._stands(t.home, home + line[j + 1] / m) and not _in_building(towns, middle, 4.0) and not _on_node(towns, middle, 9.0):
+					out.ring.append([line[j], line[j + 1], false])
+					if whole and towns._stands(t.home, middle) and not _in_building(towns, middle, 0.0):
+						out.wall.append([home + line[j] / m, home + line[j + 1] / m, j == 0 and k == 0])
+						out.reach = maxf(out.reach, line[j].length())
+					elif not whole and grade(world, t.home, middle) < TOO_STEEP and towns._stands(t.home, home + line[j] / m) and towns._stands(t.home, home + line[j + 1] / m) and not _in_building(towns, middle, 4.0) and not _on_node(towns, middle, 9.0):
 						out.wall.append([home + line[j] / m, home + line[j + 1] / m, j == 0 and k == 0])
 						out.reach = maxf(out.reach, line[j].length())
 	# Fields outside, along the roads that lead away.

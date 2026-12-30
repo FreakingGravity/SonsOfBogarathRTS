@@ -103,6 +103,13 @@ var _nudge := {}
 var _checked := Vector2.INF
 
 
+## What _click holds as id when it is the Mason's Yard.
+const YARD := -2
+## When the towers of either side were heard of last, so the news doesn't repeat itself.
+var _shot_at := -INF
+var _hit_at := -INF
+
+
 func _init() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -138,7 +145,10 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 		armies.battle_over.connect(_on_far_battle)
 		armies.spies.told.connect(_on_spy)
 		armies.guild.told.connect(_on_guild)
+		armies.defense.told.connect(_on_defense)
 	_says.clear()
+	_shot_at = -INF
+	_hit_at = -INF
 	_over = {}
 	_alarms.clear()
 	_news.clear()
@@ -393,6 +403,41 @@ func _on_guild(who: int, what: String, them: int, gangs: int, at: Vector2) -> vo
 		"left": announce("%d gang%s deserted." % [gangs, "" if gangs == 1 else "s"])
 
 
+## What the wall, the towers and the traps have done, to others or to the player.
+func _on_defense(who: int, what: String, them: int, at: Vector2, _from: Vector2) -> void:
+	if who != player:
+		return
+	match what:
+		"wall":
+			view.towns.dirty = true
+			tell("Your %s is finished." % str(armies.defense.standing(player).get("name", "wall")).to_lower())
+		"shot":
+			# Once for every army that comes, not for every bolt.
+			if towns.clock - _shot_at > 40.0:
+				tell("Your ballistas are shooting at an army of nation %d." % (them + 1))
+				_alarm(at, false)
+			_shot_at = towns.clock
+		"hit":
+			if towns.clock - _hit_at > 40.0:
+				tell("The defenses of nation %d are wearing down your army." % (them + 1))
+				_alarm(at, true)
+			_hit_at = towns.clock
+		"netted":
+			tell("Your net has pulled down somebody of nation %d." % (them + 1))
+			_alarm(at, false)
+		"caught":
+			tell("A net of nation %d has pulled your flyers to the ground." % (them + 1))
+			_alarm(at, true)
+		"blast":
+			view.towns.dirty = true
+			tell("An army of nation %d has walked into a mine." % (them + 1))
+			_alarm(at, false)
+		"down":
+			view.towns.dirty = true
+			tell("A defense was destroyed in the battle. Drop a goblin on it to rebuild it.")
+			_alarm(at, true)
+
+
 func _on_news(who: int, them: int, what: String) -> void:
 	var nation := "Nation %d" % (who + 1)
 	match what:
@@ -572,6 +617,9 @@ func _on_input(event: InputEvent) -> void:
 			var id: int = _click.id
 			_click = {}
 			_let_go()
+			if id == YARD:
+				_raise_wall()
+				return
 			guild_wanted.emit(id)
 		elif _pressed:
 			_drop()
@@ -658,6 +706,9 @@ func _place_at(at: Vector2) -> Dictionary:
 	var reach := 1.0
 	for t in towns.towns:
 		for b: Dictionary in t.buildings:
+			if t.player != player and towns.kinds[b.kind].get("works", "") == "mine":
+				# Nobody can see the mines of others.
+				continue
 			var r := float(towns.kinds[b.kind].radius)
 			var off: float = minf(cell.distance_to(b.at) * m / (r + 5.0), _screen_far(b.at, r * 0.5, at) / 34.0)
 			if off < reach:
@@ -721,6 +772,8 @@ func _grab(at: Vector2) -> void:
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief") or on.get("book", {}).has("raise"):
 		if armies and armies.guild.exists():
 			_click = {"at": at, "id": -1}
+	elif _is_yard(on):
+		_click = {"at": at, "id": YARD}
 	elif on.has("book"):
 		if on.book.has("page"):
 			book.page = on.book.page
@@ -849,12 +902,42 @@ func _is_works(on: Dictionary, what: String) -> bool:
 	if armies == null or not on.has("id") or on.get("player", -1) != player:
 		return false
 	var b := towns.building(player, on.id)
-	return b.get("done", 0.0) >= 1.0 and towns.kinds[b.kind].get("works", "") == what
+	return b.get("done", 0.0) >= 1.0 and towns.kinds[b.kind].get("liquid", "") == what
 
 
 ## Whether this is the finished market of the player.
 func _is_market(on: Dictionary) -> bool:
 	return on.has("id") and on.get("player", -1) == player and towns.trade != null and towns.trade.market(player).get("id", -1) == on.id
+
+
+## Whether this is the finished Mason's Yard of the player.
+func _is_yard(on: Dictionary) -> bool:
+	if armies == null or not armies.defense.exists() or not on.has("id") or on.get("player", -1) != player:
+		return false
+	var b := towns.building(player, on.id)
+	return b.get("done", 0.0) >= 1.0 and not b.get("ruin", false) and towns.kinds[b.kind].get("walls", false)
+
+
+func _raise_wall() -> void:
+	var next: Dictionary = armies.defense.next_step(player)
+	var why: String = armies.defense.raise(player)
+	tell(why if why != "" else "The masons are building your %s." % str(next.name).to_lower())
+
+
+## How the wall stands, and what the next step of it costs.
+func _wall_text() -> String:
+	var d := armies.defense
+	var now := d.standing(player)
+	var next := d.next_step(player)
+	var w: Dictionary = d.wall(player)
+	var text := "No wall yet" if now.is_empty() else str(now.name)
+	if not now.is_empty() and w.left < 1.0:
+		text += ", %d%% whole, under repair" % int(w.left * 100.0)
+	if w.next >= 0.0 and not next.is_empty():
+		return text + ". %s: %d%% built" % [next.name, int(w.next * 100.0)]
+	if next.is_empty():
+		return text + ". It can't be built any higher"
+	return text + ". Click to build a %s for %s" % [str(next.name).to_lower(), " and ".join(next.cost.keys().map(func(g): return "%d %s" % [next.cost[g], g]))]
 
 
 func _grab_spy() -> void:
@@ -1087,7 +1170,7 @@ func _carry() -> void:
 				cell = plot.at
 			_why = towns.refusal(player, _held_kind, cell)
 			_target = {"cell": cell, "plot": plot}
-			view.towns.ghost = {"player": player, "kind": _held_kind, "cell": cell, "fits": _why == "", "turn": plot.get("turn", 0.0)}
+			view.towns.ghost = {"player": player, "kind": _held_kind, "cell": cell, "fits": _why == "", "turn": towns.turn_at(player, _held_kind, cell) if towns.kinds[_held_kind].has("works") else plot.get("turn", 0.0)}
 		view.towns.dirty = true
 	elif armies and not book.find(_mouse).is_empty():
 		# In the book, a goblin can only become a commander.
@@ -1209,7 +1292,7 @@ func _draw_models() -> void:
 	for kind: String in towns.kinds:
 		if not towns.kinds[kind].get("start", false):
 			_order.append(kind)
-			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036)])
+			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, 0.085 if towns.kinds[kind].get("works", "") == "mine" else 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036)])
 	for good in WGTowns.ALL:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])
@@ -1813,6 +1896,8 @@ func advice() -> String:
 			return "Your Storage Camp needs a hauler. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("trade", false) and towns.workers(player, b.id) == 0 and towns.trade.find(player):
 			return "Another nation wants to trade. Drop a goblin on your Market."
+		if b.done >= 1.0 and towns.kinds[b.kind].has("crew") and towns.workers(player, b.id) == 0:
+			return "Your Ballista Tower has no crew. Drop a goblin on it."
 	return board.advice()
 
 
@@ -1872,6 +1957,7 @@ func _place_text() -> String:
 	match _target.plot.role:
 		"home": return "Good plot for a home"
 		"work": return "Good plot for a workshop"
+		"guard": return "Good place for a defense"
 		"store": return "Good plot for storage, close to resources"
 		"ground": return "Build it here"
 	return "Good plot beside the road"
@@ -1969,6 +2055,8 @@ func _order_text(target: Dictionary) -> String:
 			return "Work here" if k.has("on") else "Tend the mushrooms"
 		if k.get("trade", false):
 			return "Trade with other nations"
+		if k.has("crew"):
+			return "Man the ballista"
 		return "Haul to the hearth" if k.get("line", false) else "Rest here"
 	return "Stand here" if target else ""
 
@@ -1978,7 +2066,7 @@ func describe(who: int, id: int) -> String:
 	var v := towns.villager(who, id)
 	if v.is_empty():
 		return ""
-	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
+	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth", "man": "Mans the ballista", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
 	if v.job.get("do", "") == "farm" and towns.kinds[towns.building(who, v.job.id).kind].has("on"):
 		text = "Works at the %s" % towns.kinds[towns.building(who, v.job.id).kind].name
 	if v.has("deal"):
@@ -2045,8 +2133,14 @@ func describe_building(who: int, id: int) -> String:
 		text += ", %s, %d of %d traders" % ["open" if towns.trade.of(who).open else "closed", hands, k.get("workers", 1)]
 		if who == player:
 			text += ". Click it to trade"
-	elif k.has("works") or k.has("branch"):
+	elif k.has("liquid") or k.has("branch"):
 		text += _works_text(who, b)
+	elif k.get("walls", false) and who == player and armies and armies.defense.exists():
+		text += ". " + _wall_text()
+	elif k.has("crew"):
+		text += ", crew of %d" % towns.workers(who, id) if towns.workers(who, id) else ". Without a crew it can't shoot"
+		if who == player and towns.workers(who, id) < int(k.crew):
+			text += ". Drop a goblin on it"
 	elif k.get("muster", false) and who == player:
 		text += ". Click it to see your commanders"
 	elif k.has("farm"):
@@ -2065,7 +2159,7 @@ func _works_text(who: int, b: Dictionary) -> String:
 		var at := armies.research.studies(player, k.branch)
 		return ". %s. Click it to open the research tree" % ("Studies " + ", ".join(at.map(func(id): return armies.idea(id).name)) if at else "Nothing is studied here")
 	var n := armies.bogarite.nations[player]
-	match k.works:
+	match k.get("liquid", ""):
 		"tower":
 			for c in towns._world.crystals:
 				if Vector2(c.pos).distance_to(b.at) < 2.0 and armies.bogarite.towers.has(c.id):
@@ -2082,7 +2176,7 @@ func _works_text(who: int, b: Dictionary) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed or (_settling and not _place.is_empty())
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _is_yard(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var one := {} if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card)
 		if _held.has("unit") or one:

@@ -27,6 +27,8 @@ var bogarite := {}
 ## The towns and what can be built in them. See WGTowns and 70_towns.json.
 var town := {}
 var town_buildings: Array[Dictionary] = []
+## Walls, towers and traps. See WGDefense.
+var defense := {}
 var town_lines := {}
 ## Markets, and what goods are worth. See WGTrade and 72_trade.json.
 var trade := {}
@@ -105,7 +107,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["trade", trade], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes], ["research", research]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["trade", trade], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes], ["research", research], ["defense", defense]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -393,6 +395,8 @@ func _check_towns(resource_ids: Dictionary) -> void:
 			errors.append("%s: farm must be one of %s" % [title, ", ".join(WGTowns.ALL)])
 		if b.has("on") and not b.on in WGTowns.RARE:
 			errors.append("%s: on must be one of %s" % [title, ", ".join(WGTowns.RARE)])
+		if b.has("works") and (not b.works in WGDefense.WORKS or defense.is_empty()):
+			errors.append("%s: works must be one of %s, with their numbers in \"defense\"" % [title, ", ".join(WGDefense.WORKS)])
 		for key in ["topple", "sight", "slow_reach", "guard_reach", "firm", "slow", "guard", "settlers", "much"]:
 			if b.has(key):
 				_check_number(b, key, title, 0.0)
@@ -412,6 +416,32 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		_check_trade()
 	if not city.is_empty():
 		_check_city()
+	if not defense.is_empty():
+		_check_defense(known)
+
+
+func _check_defense(known: Dictionary) -> void:
+	for key in ["stretch", "mend_seconds"]:
+		_check_number(defense, key, "Defense", 1.0)
+	for key in ["breaks", "cover", "gate_share", "least", "from_folk"]:
+		_check_number(defense, key, "Defense", 0.0)
+	for pair: Array in [["turret", ["health", "reach", "every", "hurt", "range", "fire_every", "luck", "damage", "through"]],
+			["net_cage", ["health", "reach", "hold", "every", "range", "down", "stays_down", "fire_every"]],
+			["trench", ["reach", "slow", "long", "wide"]], ["mine", ["reach", "hurt", "stun", "range", "blast", "damage"]]]:
+		for key: String in pair[1]:
+			_check_number(defense.get(pair[0], {}), key, "Defense, " + pair[0], 0.0)
+	if not defense.get("walls") is Array:
+		errors.append("Defense: walls must be a list, from the lowest to the highest")
+	else:
+		for w in defense.walls:
+			var title := "Wall \"%s\"" % w.get("name", "")
+			if not w.get("kind", "") in WGCity.WALLS:
+				errors.append("%s: kind must be one of %s" % [title, ", ".join(WGCity.WALLS)])
+			_check_goods(w.get("cost"), title)
+			_check_number(w, "seconds", title, 1.0)
+			_check_number(w, "health", title, 1.0)
+	if not defense.get("plan") is Array or not defense.plan.all(func(id): return known.has(id)):
+		errors.append("Defense: plan must list known buildings")
 
 
 func _check_trade() -> void:

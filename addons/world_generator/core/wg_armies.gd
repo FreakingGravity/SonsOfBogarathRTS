@@ -58,6 +58,8 @@ var works: WGWorks
 var ships: WGShips
 ## What every age does for the gangs of whoever lives in it, by its number. Without it "age" counts for all.
 var ages: Array = []
+## Walls, towers and traps.
+var defense: WGDefense
 ## Battles that nobody has settled yet.
 var wars: Array[Dictionary] = []
 ## Stars on their way from a Star Mortar to a town: { player, from, to (cells), them, id (of the building), born, due }.
@@ -96,6 +98,7 @@ func _init(with: WGTowns = null, tables: WGTables = null, crystals: WGBogarite =
 	ships = WGShips.new(self)
 	research = WGResearch.new(self, tables)
 	works = WGWorks.new(self)
+	defense = WGDefense.new(self, tables)
 
 
 func _equip(t: Dictionary, many: int) -> void:
@@ -706,6 +709,7 @@ func _step() -> void:
 	works.step()
 	_fall()
 	spies.step()
+	defense.step()
 	_meet()
 	_topple()
 	for w in wars.duplicate():
@@ -741,8 +745,16 @@ func _train(t: Dictionary) -> void:
 
 func _march(t: Dictionary, a: Dictionary) -> void:
 	a.was = a.at
+	if a.has("held"):
+		a.goes = ""
 	towns._rise(a)
 	if a.busy >= 0:
+		return
+	var drag := defense.drag(t, a)
+	if drag <= 0.0:
+		if not a.has("held") and not a.path.is_empty():
+			# Back on its feet, or into the air again.
+			_set_out(t, a)
 		return
 	if a.job.do in ["hunt", "storm", "rob", "catch"]:
 		a.wait -= WGTowns.STEP
@@ -752,7 +764,7 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 		return
 	var m := _world.cell_meters()
 	var ship := ships.of(a) if a.has("legs") else {}
-	var reach := float(towns.rules.walk) * float(rules.pace) * (ships.pace(a, ship) if ship else (towns.speed(t, a) if not a.has("on") else 1.0)) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * (1.0 if ship else march_pace(a)) * WGTowns.STEP / m
+	var reach := drag * float(towns.rules.walk) * float(rules.pace) * (ships.pace(a, ship) if ship else (towns.speed(t, a) if not a.has("on") else 1.0)) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * (1.0 if ship else march_pace(a)) * WGTowns.STEP / m
 	if not a.runs:
 		for p in _posts:
 			if p.slow > 0.0 and p.player != t.player and p.home == ships.ground(t, a) and not a.get("goes", "") in ["fly", "dig"] and p.at.distance_to(a.at) * m < p.slow_reach:
@@ -832,7 +844,7 @@ func _bombard(t: Dictionary, a: Dictionary) -> void:
 	a.job.wait -= WGTowns.STEP
 	if a.job.wait > 0.0:
 		return
-	var targets: Array = them.buildings.slice(1).filter(func(b): return not b.get("ruin", false) and not shells.any(func(s): return s.them == them.player and s.id == b.id))
+	var targets: Array = them.buildings.slice(1).filter(func(b): return not b.get("ruin", false) and not towns.kinds[b.kind].get("works", "") in ["trench", "mine"] and not shells.any(func(s): return s.them == them.player and s.id == b.id))
 	if a.job.left <= 0 or targets.is_empty():
 		t.war.rest = maxf(t.war.rest, float(rules.rest_seconds))
 		order(t.player, a.id, {"home": true})
@@ -1008,7 +1020,7 @@ func setup_of(war: Dictionary) -> Dictionary:
 		var lead := guild.lead(a)
 		if lead and own:
 			lead.boon = _gifts(lead.boon, own)
-		sides.append({"player": s.player, "age": ages[mini(towns.age_of(s.player), ages.size() - 1)] if ages else age, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": lead,
+		sides.append({"player": s.player, "age": ages[mini(towns.age_of(s.player), ages.size() - 1)] if ages else age, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": lead, "ways": towns.nature(s.player).get("ways", []),
 			"arms": towns.makes.of(s.player).weapon.duplicate(true) if towns.makes.exists() else {},
 			"gangs": fit(a).map(func(c): return _gang(s.player, c, arms, war.get("at", Vector2(-1, -1)))) if a else []})
 	return {"type": war.type, "seed": war.seed, "sides": sides, "age": {} if ages else age}
@@ -1048,15 +1060,15 @@ func _land_of(war: Dictionary) -> Dictionary:
 		if t.home != _home_of(war):
 			continue
 		for b: Dictionary in t.buildings:
-			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < 600.0:
+			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < 600.0 and not towns.kinds[b.kind].has("works"):
 				some.append({"kind": b.kind, "at": b.at, "turn": b.turn, "radius": float(towns.kinds[b.kind].radius), "player": t.player,
 					"habit": towns.habit(t.player), "age": towns.age_of(t.player), "base": towns.makes.base(t.player, "home").get("id", "")})
-	return {"at": war.at, "come": war.come, "home": _home_of(war), "buildings": some,
+	return {"at": war.at, "come": war.come, "home": _home_of(war), "buildings": some, "more": defense.on_field(war),
 		"mound": float(_tables.battle.types[war.type].get("mound", 0.0))}
 
 
 static func _make(setup: Dictionary, land: Dictionary, world: WGWorld, tables: WGTables) -> WGBattle:
-	return WGBattle.new(setup, WGBattleField.cut(world, land.at, land.home, land.come, land.buildings, land.mound), tables)
+	return WGBattle.new(setup, WGBattleField.cut(world, land.at, land.home, land.come, land.buildings, land.mound, land.get("more", {})), tables)
 
 
 ## Battles far away are fought one after the other. Godot 4.8 can crash when two threads run the same new code.
@@ -1107,6 +1119,7 @@ func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 		a.runs = not stays and a.at.distance_to(_rally(t, a)) * _world.cell_meters() > 5.0
 		_set_out(t, a)
 		t.war.rest = maxf(t.war.rest, float(rules.rest_seconds))
+	defense.after(result)
 	if result.winner >= 0:
 		_share_out(war, result.winner, report)
 	battle_over.emit(report)
@@ -1481,7 +1494,11 @@ func _claim_of(player: int, at: Vector2) -> Dictionary:
 func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	var home: Vector2 = towns.hearth(t.player).at
 	var others := towns.towns.filter(func(o): return o.player != t.player and (o.home == t.home or not ships.of(a).is_empty()))
-	others.sort_custom(func(x, y): return home.distance_squared_to(x.buildings[0].at) < home.distance_squared_to(y.buildings[0].at))
+	# Walls that this army can't get past in good time make a town look further away.
+	var far := {}
+	for o in others:
+		far[o.player] = home.distance_to(o.buildings[0].at) * defense.dread(t.player, a, o.player)
+	others.sort_custom(func(x, y): return far[x.player] < far[y.player])
 	var roll := WGHash.unit(t.player, 9301, int(towns.clock))
 	t.war.rest = float(rules.rest_seconds) * float(temper(t.player).get("rest", 1.0))
 	if grudges.has(t.player) and roll < 0.75 and order(t.player, a.id, grudges[t.player]) == "":

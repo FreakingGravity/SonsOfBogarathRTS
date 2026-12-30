@@ -170,7 +170,7 @@ func refresh(sketch: bool) -> void:
 			if WGWorld.layer_of(t.home) != layer or t.player >= bogarite.nations.size():
 				continue
 			for b: Dictionary in t.buildings:
-				var what: String = towns.kinds[b.kind].get("works", "")
+				var what: String = towns.kinds[b.kind].get("liquid", "")
 				if b.done < 1.0 or b.get("ruin", false) or what in ["", "tower"]:
 					continue
 				var at := terrain.to_world(b.at, true)

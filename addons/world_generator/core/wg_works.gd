@@ -67,7 +67,7 @@ func _sum(player: int, key: String) -> float:
 ## The finished building of a nation that does something, such as "shrine", or {}.
 func house(player: int, what: String) -> Dictionary:
 	for b: Dictionary in towns.towns[player].buildings:
-		if b.done >= 1.0 and towns.kinds[b.kind].get("works", "") == what:
+		if b.done >= 1.0 and towns.kinds[b.kind].get("liquid", "") == what:
 			return b
 	return {}
 
@@ -114,7 +114,7 @@ func _look_after(seconds: float) -> void:
 		bogarite.nations[p].cap = room(p)
 		var tier := mini(int(t.war.gains.get("towers", 0)) + int(t.get("era", 0)), bogarite.rules.towers.size() - 1)
 		for b: Dictionary in t.buildings:
-			if b.done >= 1.0 and towns.kinds[b.kind].get("works", "") == "tower" and b.has("crystal"):
+			if b.done >= 1.0 and towns.kinds[b.kind].get("liquid", "") == "tower" and b.has("crystal"):
 				works[b.crystal] = true
 				bogarite.towers[b.crystal] = {"player": p, "tier": tier, "town": true}
 		for a: Dictionary in t.war.armies:

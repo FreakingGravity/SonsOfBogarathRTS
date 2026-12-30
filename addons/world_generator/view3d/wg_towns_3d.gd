@@ -19,6 +19,8 @@ const CLOSE := 520.0
 const GONE := 4200.0
 const SHIPS: PackedStringArray = ["air", "dig", "sail", "dive"]
 const FIRE := Color("#ff9a3c")
+## What flies out of the defenses of a town. Drawn with the villagers, because it moves.
+const FLYING: PackedStringArray = ["bolt", "net", "burst"]
 ## Height of an army's banner up close, in metres.
 const BANNER := 34.0
 
@@ -60,6 +62,9 @@ var seen: Array[Dictionary] = []
 var armies: WGArmies:
 	set(a):
 		armies = a
+		_aims.clear()
+		if a and a.exists() and not a.defense.told.is_connected(_on_shot):
+			a.defense.told.connect(_on_shot)
 		dirty = true
 ## The armies on show, for picking: { player, id, at, tall }.
 var seen_armies: Array[Dictionary] = []
@@ -99,6 +104,7 @@ var _rigs := {}
 var _bursts := {}
 ## What is drawn of every city: { key, plan, shown (houses, which grows by itself), rows, drawn }.
 var _cities := {}
+var _aims := {}
 
 
 func _init() -> void:
@@ -126,6 +132,10 @@ func _init() -> void:
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	_add("flag", null, _look)
+	_add("trench_part", WGDefenseMeshes.trench_part(), _look)
+	_add("ballista", WGDefenseMeshes.ballista(), _look)
+	for key: String in FLYING:
+		_add(key, {"bolt": WGDefenseMeshes.bolt, "net": WGDefenseMeshes.net, "burst": WGBattleMeshes.puff}[key].call(), _look)
 	var sheet := QuadMesh.new()
 	sheet.size = Vector2(2, 2)
 	_add("glow", sheet, _light)
@@ -188,7 +198,7 @@ func _set_towns(t: WGTowns) -> void:
 				dirty = true)
 		for kind: String in t.kinds:
 			if not _many.has("house_" + kind):
-				_add("house_" + kind, WGTownMeshes.building(kind), _look)
+				_add("house_" + kind, _house_mesh(kind), _look)
 	dress_up()
 	dirty = true
 
@@ -372,7 +382,7 @@ func _put_places(eye: Vector3) -> void:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
-		if not key in ["glow", "pole", "cloth", "flag", "make_raft"] and not key.begins_with("ship") and not "@" in key:
+		if not key in ["glow", "pole", "cloth", "flag", "make_raft"] and not key.begins_with("ship") and not key in FLYING and not "@" in key:
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		if towns.layer_at(cell) != terrain.relief.layer:
@@ -403,6 +413,11 @@ func _put_places(eye: Vector3) -> void:
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
 			var r := float(towns.kinds[b.kind].radius)
 			var house := _house_key(b.kind, t.player)
+			if t.player != eyes and towns.kinds[b.kind].get("works", "") == "mine":
+				# Nobody knows where the mines of others are.
+				continue
+			if _put_work(rows, b, at, s, t.player):
+				continue
 			if b.get("ruin", false):
 				_put(rows.make_ruin, at, Vector3.ZERO, r / 12.0 * s, b.turn)
 				continue
@@ -426,7 +441,7 @@ func _put_places(eye: Vector3) -> void:
 			if b.has("fall"):
 				# It leans and sinks while they pull at it.
 				up.y -= _high(house) * 0.55 * clampf(b.fall, 0.0, 1.0) * s
-			if not towns.kinds[b.kind].has("works"):
+			if not towns.kinds[b.kind].has("liquid"):
 				# The rest has liquid, claws and hoops that move, see WGLandmarks.
 				_put(rows[house], at, up, s, b.turn)
 			if rows.has("cloth_" + b.kind):
@@ -525,6 +540,29 @@ func _house_key(kind: String, player: int) -> String:
 	return "up_" + key if towns.makes and towns.makes.does(player, "floats") else key
 
 
+## The ballista of a tower turns by itself, so it is drawn on its own.
+func _house_mesh(kind: String, age := 0) -> ArrayMesh:
+	return WGTownMeshes.building("turret_base" if towns.kinds.get(kind, {}).get("works", "") == "turret" else kind, age)
+
+
+## The defenses of a town, which look a little different from other buildings. Returns false for everything else.
+func _put_work(rows: Dictionary, b: Dictionary, at: Vector3, s: float, player: int) -> bool:
+	var what: String = towns.kinds[b.kind].get("works", "")
+	match what:
+		"trench":
+			# In pieces, so it follows the ground.
+			for x in WGDefenseMeshes.parts(float(armies.defense.rules.trench.long) if armies else 39.0):
+				var spot := at + Vector3(x, 0, 0).rotated(Vector3.UP, -b.turn) * s
+				_put(rows.trench_part, spot, Vector3.ZERO, s, b.turn)
+				if b.done < 1.0:
+					rows.trench_part[-1] = -maxf(6.0 * b.done * s, 0.5)
+			return true
+		"turret":
+			if b.done >= 1.0 and not b.get("ruin", false):
+				_put(rows.ballista, at, Vector3(0, WGDefenseMeshes.DECK * s, 0), s, _aims.get(b.at, b.turn - PI * 0.5))
+	return false
+
+
 ## Makes the meshes for the buildings of a nation that are missing.
 func _know_houses(t: Dictionary) -> void:
 	var player: int = t.player
@@ -536,7 +574,7 @@ func _know_houses(t: Dictionary) -> void:
 	for kind: String in some:
 		var key := _house_key(kind, player)
 		if not _many.has(key):
-			_add(key, WGTownMeshes.building(kind, _age_in(key)) if kind != "hut" else _home_mesh(key), _look)
+			_add(key, _house_mesh(kind, _age_in(key)) if kind != "hut" else _home_mesh(key), _look)
 	if towns.makes:
 		for p in towns.makes.fitted(player, "home"):
 			if not _many.has("make_" + p.id):
@@ -586,27 +624,28 @@ func _city_mesh(key: String) -> ArrayMesh:
 ## The rows of everything in the city of a nation, by mesh. They only change when a house is added or
 ## something else is built.
 func _city_rows(t: Dictionary) -> Dictionary:
-	var folk := towns.most_people(t.player)
-	var age := towns.age_of(t.player)
-	var count := WGCity.houses(towns.city, folk, age)
-	if count <= 0 and not t.buildings.any(func(b): return b.get("plot", false)):
-		return {}
-	var wall := WGCity.wall_of(towns.city, folk, age)
 	# Room is laid out for some more houses than there are, so the wall doesn't move all the time.
-	var most := mini(ceili(float(count) / WGCity.STEP) * WGCity.STEP, int(towns.city.most))
-	var fields := ceili(float(folk) / float(towns.city.field_folk)) + age * 2
+	var size := WGCity.size_of(towns, t.player)
+	var count: int = size.count
+	var age := towns.age_of(t.player)
+	var level := WGDefense.level_of(towns, t.player)
+	if count <= 0 and level <= 0 and not t.buildings.any(func(b): return b.get("plot", false)):
+		return {}
+	var wall: String = size.wall
+	var most: int = size.most
+	var fields: int = size.fields
 	var stand := 0
 	for other in towns.towns:
 		for b: Dictionary in other.buildings:
 			stand = hash([stand, b.at, b.done >= 1.0])
-	var key := hash([stand, most, wall, fields / 3, towns.habit(t.player), age])
+	var key := hash([stand, most, wall, level, fields / 3, towns.habit(t.player), age])
 	if not _cities.has(t.player):
 		_cities[t.player] = {"key": 0, "plan": {}, "shown": float(count), "rows": {}, "drawn": 0, "at": clock, "far": 0.0}
 	var city: Dictionary = _cities[t.player]
 	if city.key != key:
 		var before: Dictionary = city.plan
 		city.key = key
-		city.plan = WGCity.plan(towns, t.player, most, wall, fields / 3 * 3)
+		city.plan = WGCity.plan(towns, t.player, most, wall, fields)
 		if before.is_empty() or before.houses.size() != city.plan.houses.size() or before.reach != city.plan.reach or before.fields.size() != city.plan.fields.size():
 			spread.emit.call_deferred(t.buildings[0].at, city.plan.reach + 200.0)
 	# New houses go up one after the other.
@@ -678,7 +717,7 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 	for y in plan.yards:
 		if y.at.distance_to(middle) * m <= far:
 			add.call("city_yard" + aged, _row(_ground(y.at), 0.0, 1.0, y.turn))
-	var wall := WGCity.wall_of(towns.city, towns.most_people(t.player), age)
+	var wall := WGDefense.kind_around(towns, t.player)
 	var last := Vector2.INF
 	for w in plan.wall:
 		add.call("city_wall_" + wall + aged, _stretch(w[0], w[1], 1.0, 1.0, 0.0, Color.WHITE))
@@ -803,12 +842,13 @@ func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
 	for key: String in _many:
-		if key in ["glow", "pole", "cloth", "flag", "make_raft"] or key.begins_with("ship") or "@" in key:
+		if key in ["glow", "pole", "cloth", "flag", "make_raft"] or key.begins_with("ship") or key in FLYING or "@" in key:
 			rows[key] = PackedFloat32Array()
 	var turn := WGBattleMeshes.facing(terrain.camera)
 	_put_armies(rows, eye, turn)
 	_put_shells(rows, eye)
 	_put_spies(rows, eye)
+	_put_shots(rows, eye)
 	for t in _here():
 		var home := _ground(ghost.cell if ghost.get("moves", false) and ghost.player == t.player else t.buildings[0].at)
 		var away := eye.distance_to(home)
@@ -858,6 +898,17 @@ func _put_villagers(eye: Vector3) -> void:
 				pace = 0.0
 			elif not lifted:
 				spot.y -= _under(t, cell, spot, size)
+			if v.job.get("do", "") == "man" and works and not lifted:
+				# Up on the deck of the tower, behind the ballista.
+				var b := towns.building(t.player, v.job.id)
+				if not b.is_empty() and b.done >= 1.0:
+					var big := clampf(eye.distance_to(_ground(b.at)) / NEAR, 1.0, MOST)
+					var on := Vector3(-6.4 if v.id % 2 else 6.4, 0, 5.6).rotated(Vector3.UP, -b.turn) * big
+					spot = _ground(b.at) + on
+					spot.y = _under_foot(_ground(b.at)) + WGDefenseMeshes.DECK * big
+					yaw = -b.turn + sin(clock * 0.5 + v.id * 2.0) * 0.6
+					pace = 0.0
+					stride = 0.0
 			if lifted:
 				wings = 1.0
 				spot.y += 9.0 + sin(clock * 5.0) * 0.8
@@ -1006,6 +1057,55 @@ func _put_ship(rows: Dictionary, t: Dictionary, a: Dictionary, ship: String, at:
 			var out := Vector2(sin(i * 2.4) * 9.0, 14.0 + 26.0 * t_).rotated(-a.yaw) * s
 			_put(rows.pebble, foot, Vector3(out.x, 2.0 + sin(t_ * PI) * 9.0, out.y), (3.4 - 2.4 * t_) * s, i, Color(0.72, 0.52, 0.36))
 	return maxf(up, 0.0) if sails else 0.0
+
+
+## Bolts and nets on their way, and what a mine leaves in the air. See WGDefense.sights.
+func _put_shots(rows: Dictionary, eye: Vector3) -> void:
+	if armies == null or not armies.exists() or armies.defense.sights.is_empty():
+		return
+	var layer := terrain.relief.layer
+	for x: Dictionary in armies.defense.sights:
+		var age: float = towns.clock - x.at
+		var from := _ground(x.from)
+		var to := _ground(x.to)
+		if towns.layer_at(Vector2i(x.from.floor())) != layer or eye.distance_to(to) > GONE:
+			continue
+		moving = moving or running
+		var s := clampf(eye.distance_to(to) / NEAR, 1.0, MOST)
+		match x.what:
+			"shot":
+				var t := age / 0.55
+				if t < 1.0:
+					var a := from + Vector3(0, (WGDefenseMeshes.DECK + 6.0) * s, 0)
+					var b := to + Vector3(0, 6.0, 0)
+					var p := a.lerp(b, t) + Vector3(0, sin(t * PI) * 14.0, 0)
+					var way := b - a + Vector3(0, cos(t * PI) * 14.0 * PI, 0)
+					rows.bolt.append_array(WGDefenseMeshes.aimed(Vector2(p.x, p.z), p.y - _under_foot(p), way, 1.5 * s))
+			"net":
+				var t := minf(age / 0.7, 1.0)
+				var p := (from + Vector3(0, 18.0 * s, 0)).lerp(to + Vector3(0, 9.0 * s, 0), t) + Vector3(0, sin(t * PI) * 30.0, 0)
+				_put(rows.net, p, Vector3(0, p.y - _under_foot(p), 0), lerpf(5.0, 21.0, t) * s, age * 2.0 * (1.0 - t * 0.9))
+			"blast":
+				for i in 14:
+					var a := WGHash.unit(83, i) * TAU
+					var out := (6.0 + 24.0 * WGHash.unit(84, i)) * (1.0 - pow(1.0 - minf(age / 1.2, 1.0), 3.0)) * s
+					var fade := 1.0 - smoothstep(1.3, WGDefense.SHOWN, age)
+					var tone := Color("#a45f98").lerp(Color("#6f4a2c"), WGHash.unit(85, i))
+					_put(rows.burst, to + Vector3(cos(a) * out, 0, sin(a) * out), Vector3(0, (3.0 + age * 12.0 * WGHash.unit(86, i)) * s, 0), (6.0 + 9.0 * WGHash.unit(87, i)) * fade * s, a, tone)
+
+
+func _under_foot(at: Vector3) -> float:
+	return terrain.surface_height(Vector2(at.x, at.z), true)
+
+
+## Where the ballistas look: at what they shot last. By the place of the tower.
+func _on_shot(player: int, what: String, _them: int, at: Vector2, from: Vector2) -> void:
+	if what != "shot":
+		return
+	for b: Dictionary in towns.towns[player].buildings:
+		if b.at == from:
+			_aims[b.at] = (at - from).angle()
+			dirty = true
 
 
 ## A mount, a vehicle or an engine of an army. Returns where the feet of its rider are, or INF if nobody sits on it.
