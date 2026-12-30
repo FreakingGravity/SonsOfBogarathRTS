@@ -19,7 +19,7 @@ signal happened(side: int, what: String, group: int)
 
 const STEP := 0.2
 const TYPES: PackedStringArray = ["kingdom", "town", "bogarite", "ambush"]
-const ACTS: PackedStringArray = ["line", "skirmish", "wall", "sneak", "rage", "drum", "mob", "haul", "chief", "trample"]
+const ACTS: PackedStringArray = ["line", "skirmish", "wall", "sneak", "rage", "drum", "mob", "haul", "chief", "trample", "siege"]
 const ORDERS: PackedStringArray = ["go", "hit", "guard", "back", "steer"]
 const EFFECTS: PackedStringArray = ["nerve", "heal", "hurt", "slow", "haste", "hide", "blind", "forget", "refill"]
 ## Metres that a thrown stone flies in a second.
@@ -52,6 +52,10 @@ var works: Array[Dictionary] = []
 var flashes: Array[Dictionary] = []
 ## The numbers for all of that. See WGDefense.
 var defense := {}
+## What siege engines have in the air: { from, to, at (0 to 1), long, shot ("stone", "bolt" or "star"), side, by, k }.
+var shots: Array[Dictionary] = []
+## Where they came down, to show it: { at, shot, r, time }.
+var blasts: Array[Dictionary] = []
 ## Those who fell: { at, yaw, kind, side, time }.
 var fallen: Array[Dictionary] = []
 ## "muster" until both sides are ready, then "fight", then "over".
@@ -70,7 +74,8 @@ var _left := 0.0
 var _slow: Array[float] = []
 
 
-## war is { type, seed, sides: [{ player, auto, talk (0 to 2), lead (see WGGuild.lead()), gangs: [{ kind, card, left (0 to 1) }] }, ...] }.
+## war is { type, seed, sides: [{ player, auto, talk (0 to 2), lead (see WGGuild.lead()), gangs: [{ kind, card, left (0 to 1), rig }] }, ...] }.
+## rig is what a gang rides or shoots with, see WGMakes.rig(). Its numbers take the place of those of the unit.
 func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void:
 	if tables:
 		rules = tables.battle
@@ -97,15 +102,15 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 		sides.append({"player": from.player, "arms": from.get("arms", {}), "auto": from.get("auto", true), "talk": talk, "hand": [], "deck": _shuffled(i), "next_card": 3.0, "rest": 0.0,
 			"ready": false, "points": 0.0, "stunned": 0.0, "think": 2.0 + i})
 		for card: Dictionary in from.gangs:
-			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)), _firmer(card.get("boon", {}), firm))
+			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)), _firmer(card.get("boon", {}), firm), card.get("rig", {}))
 		_add_group(i, "chief", null, 1.0, lead.get("boon", {}))
 		if lead.get("name", "") != "":
 			groups[-1].name = lead.name
 		var ways: Array = from.get("ways", [])
 		for g in groups:
 			if g.side == i:
-				# Beasts stay on the ground, whoever leads them.
-				var beast: bool = g.k.has("animal")
+				# Beasts, mounts and engines stay on the ground, whoever leads them.
+				var beast: bool = g.k.has("animal") or g.k.has("rides")
 				g.wings = g.k.get("flies", false) or g.k.get("ship", "") == "air" or (ways.has("air") and not beast)
 				g.flies = g.wings
 				g.over = not beast and (ways.has("climb") or ways.has("dig"))
@@ -166,8 +171,8 @@ func _shuffled(side: int) -> Array:
 	return out
 
 
-func _add_group(side: int, kind: String, card: Variant, left := 1.0, boon := {}) -> void:
-	var k: Dictionary = kinds[kind]
+func _add_group(side: int, kind: String, card: Variant, left := 1.0, boon := {}, rig := {}) -> void:
+	var k: Dictionary = kinds[kind] if rig.is_empty() else kinds[kind].merged(rig, true)
 	for one: Dictionary in [_age, boon]:
 		if not one.is_empty():
 			k = better(k, one)
@@ -176,6 +181,11 @@ func _add_group(side: int, kind: String, card: Variant, left := 1.0, boon := {})
 		"order": {}, "heard": {}, "beat": false, "nerve": 1.0, "hidden": false, "lurks": type == "ambush" and side == 0, "stones": int(k.get("stones", 0)), "clock": 0.0,
 		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": count, "whole": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0,
 		"wings": false, "flies": false, "over": false, "under": false, "netted": 0.0, "breach": -1}
+	if rig.has("name"):
+		g.name = rig.name
+	if k.act == "siege":
+		# Half loaded, so nobody is hit before the first word is said.
+		g.loaded = 0.5
 	for i in count:
 		g.folk.append({"at": Vector2.ZERO, "was": Vector2.ZERO, "yaw": 0.0, "gone": 0.0, "health": float(k.health), "wait": WGHash.unit(_seed, 9511, g.id, i), "aim": -1, "stuck": 0.0})
 	groups.append(g)
@@ -186,7 +196,7 @@ func _line_up(side: int) -> void:
 	var here := field.starts[side]
 	var way := (field.starts[1 - side] - here).normalized()
 	var mine := groups.filter(func(g): return g.side == side)
-	var place := {"wall": 0, "line": 1, "trample": 1, "rage": 1, "haul": 1, "mob": 2, "sneak": 2, "skirmish": 3, "drum": 3, "chief": 4}
+	var place := {"wall": 0, "line": 1, "trample": 1, "rage": 1, "haul": 1, "mob": 2, "sneak": 2, "skirmish": 3, "drum": 3, "siege": 4, "chief": 5}
 	mine.sort_custom(func(a, b): return place[a.k.act] < place[b.k.act])
 	for i in mine.size():
 		var g: Dictionary = mine[i]
@@ -227,6 +237,10 @@ func _slot(g: Dictionary, i: int) -> Vector2:
 	var side: Vector2 = g.facing.orthogonal()
 	if g.k.has("animal"):
 		return side * (i - (n - 1) * 0.5) * 34.0
+	if g.k.has("gap"):
+		# Beasts and wheels need room. The outer ones hang back a little.
+		var off: float = i - (n - 1) * 0.5
+		return side * off * float(g.k.gap) - g.facing * absf(off) * 7.0
 	match g.k.act:
 		"wall":
 			return side * (i - (n - 1) * 0.5) * 11.0
@@ -234,6 +248,9 @@ func _slot(g: Dictionary, i: int) -> Vector2:
 			return side * ((i % 4) - 1.5) * 19.0 - g.facing * (i / 4) * 17.0 + g.facing * (i % 2) * 6.0
 		"haul":
 			return side * ((i % 2) - 0.5) * 13.0 + g.facing * (0.5 - i / 2) * 15.0
+		"siege":
+			# On both sides of the engine.
+			return side * ((i % 2) - 0.5) * 21.0 + g.facing * (5.0 - (i / 2) * 11.0)
 	return side * ((i % 3) - 1.0) * 13.0 - g.facing * (i / 3 - 0.5) * 13.0
 
 
@@ -495,6 +512,7 @@ func _step() -> void:
 			effects.erase(e)
 	_fly()
 	_work_works()
+	_come_down()
 	for g in groups:
 		if g.out == "":
 			_live(g)
@@ -539,6 +557,10 @@ func _live(g: Dictionary) -> void:
 			_look_for_works(g, k)
 	if sides[g.side].stunned > 0.0 or g.dizzy > 0.0:
 		g.path = PackedVector2Array()
+	elif k.act == "siege":
+		_load(g, k)
+	if k.get("roars", false) and g.mode == "charge" or k.get("roars", false) and not g.path.is_empty():
+		_roar(g)
 	_move(g, k)
 
 
@@ -633,6 +655,7 @@ func _think(g: Dictionary, k: Dictionary) -> void:
 		"mob": _think_mob(g)
 		"haul": _go(g, field.starts[0])
 		"trample": _think_trample(g, k)
+		"siege": _think_siege(g, k)
 
 
 func _attack(g: Dictionary, foe: int) -> void:
@@ -659,6 +682,16 @@ func _gap(g: Dictionary, o: Dictionary) -> float:
 
 func _obey(g: Dictionary, k: Dictionary) -> void:
 	var o: Dictionary = g.order
+	if k.act == "siege" and (o.do == "hit" or o.do in ["go", "steer", "back"] and g.path.is_empty() and g.at.distance_to(field.near(field.starts[g.side] if o.do == "back" else o.to)) < 14.0):
+		# It shoots at whom it is told to, or at anybody from the place it was sent to.
+		_set_mode(g, "walk")
+		g.foe = o.to if o.do == "hit" else _best_target(g, k)
+		var close := _pick(g, 46.0)
+		if close >= 0 and _gap(g, groups[close]) < 24.0:
+			_attack(g, close)
+		elif o.do == "hit":
+			_come_in_range(g, k, groups[o.to].at)
+		return
 	match o.do:
 		"go", "steer", "back":
 			var to: Vector2 = field.starts[g.side] if o.do == "back" else o.to
@@ -798,8 +831,8 @@ func _think_wall(g: Dictionary) -> void:
 	# In front of whoever needs it most.
 	var friend := {}
 	for o in groups:
-		if o.side == g.side and o.out == "" and o != g and o.k.act in ["skirmish", "drum", "haul", "chief"]:
-			if friend.is_empty() or (o.k.act in ["skirmish", "haul"] and not friend.k.act in ["skirmish", "haul"]) or (o.k.act == friend.k.act and o.at.distance_to(g.at) < friend.at.distance_to(g.at)):
+		if o.side == g.side and o.out == "" and o != g and o.k.act in ["skirmish", "drum", "haul", "chief", "siege"]:
+			if friend.is_empty() or (o.k.act in ["skirmish", "haul", "siege"] and not friend.k.act in ["skirmish", "haul", "siege"]) or (o.k.act == friend.k.act and o.at.distance_to(g.at) < friend.at.distance_to(g.at)):
 				friend = o
 	var them := _pick(g, 999.0)
 	if friend and friend.kind != "chief":
@@ -824,7 +857,7 @@ func _think_sneak(g: Dictionary, k: Dictionary) -> void:
 	if g.mode == "vanish" and not g.path.is_empty() and g.clock < 9.0:
 		return
 	var worth := func(o, far):
-		return far * {"skirmish": 0.45, "drum": 0.4, "chief": 0.7, "haul": 0.5, "wall": 2.0, "rage": 1.6, "trample": 2.5}.get(o.k.act, 1.0) * (0.6 if o.mode in ["fight", "gasp", "pick_up"] else 1.0)
+		return far * {"skirmish": 0.45, "drum": 0.4, "chief": 0.7, "haul": 0.5, "wall": 2.0, "rage": 1.6, "trample": 2.5, "siege": 0.4}.get(o.k.act, 1.0) * (0.6 if o.mode in ["fight", "gasp", "pick_up"] else 1.0)
 	if g.mode == "fight" and g.foe >= 0:
 		_attack(g, g.foe)
 		return
@@ -920,8 +953,165 @@ func _think_mob(g: Dictionary) -> void:
 		_go(g, field.near(heart + Vector2.from_angle(g.id * 2.4) * 46.0))
 
 
+## Siege crews look for a place to shoot from, stay there, and only defend themselves if somebody gets through.
+func _think_siege(g: Dictionary, k: Dictionary) -> void:
+	var near := _pick(g, 46.0)
+	if near >= 0 and _gap(g, groups[near]) < 24.0:
+		_attack(g, near)
+		return
+	_set_mode(g, "walk")
+	g.foe = _best_target(g, k)
+	if g.foe >= 0:
+		g.path = PackedVector2Array()
+		return
+	if g.lurks:
+		return
+	var wall := _work_near(g, k)
+	if not wall.is_empty():
+		g.path = PackedVector2Array()
+		return
+	var them := _pick(g, 999.0, func(o, far): return far + (0.0 if far > float(k.near) else 400.0))
+	if them >= 0 and g.at.distance_to(groups[them].at) < float(k.far) * 0.95:
+		# Too close, or friends are in the way.
+		g.path = PackedVector2Array()
+		return
+	_come_in_range(g, k, groups[them].at if them >= 0 else _aim_of(g))
+
+
+func _come_in_range(g: Dictionary, k: Dictionary, at: Vector2) -> void:
+	if g.at.distance_to(at) > float(k.far) * 0.85:
+		_go(g, at)
+	else:
+		g.path = PackedVector2Array()
+
+
+## The gang that a shot would hurt most: many people close together, and no friends beside them.
+func _best_target(g: Dictionary, k: Dictionary) -> int:
+	var best := -1
+	var most := 0.0
+	for o in groups:
+		var far: float = g.at.distance_to(o.at)
+		if o.side == g.side or o.out != "" or o.mode == "flee" or far < float(k.near) or far > float(k.far) or not (far < float(rules.sight) and not o.hidden or sees(g.side, o)):
+			continue
+		if _friends_at(g.side, o.at, float(k.splash) + 13.0):
+			continue
+		var worth: float = o.folk.size() * (1.3 if o.path.is_empty() else 0.8)
+		if k.has("pierce"):
+			# A bolt is wasted on somebody small.
+			worth = 3.0 + float(o.k.health) * (1.4 if o.path.is_empty() else 0.9)
+		worth *= 1.25 if o.id == g.foe else 1.0
+		if worth > most:
+			most = worth
+			best = o.id
+	return best
+
+
+func _friends_at(side: int, at: Vector2, r: float) -> bool:
+	for o in groups:
+		if o.side == side and o.out == "" and o.at.distance_to(at) < r + 25.0:
+			for f: Dictionary in o.folk:
+				if f.at.distance_to(at) < r:
+					return true
+	return false
+
+
+## A wall, a gate or a tower of the other side that this engine could break, or {}.
+func _work_near(g: Dictionary, k: Dictionary) -> Dictionary:
+	return work_near(g.side, g.at, float(k.far))
+
+
+## Loads the engine while it stands still. The fewer are left to do it, the longer it takes.
+func _load(g: Dictionary, k: Dictionary) -> void:
+	if not g.path.is_empty() or g.mode == "fight":
+		return
+	g.loaded = minf(g.loaded + STEP / float(k.load) * lerpf(0.4, 1.0, float(g.folk.size()) / g.size), 1.0)
+	var at := Vector2.INF
+	if g.foe >= 0 and groups[g.foe].out == "":
+		var o := groups[g.foe]
+		var far: float = g.at.distance_to(o.at)
+		if far >= float(k.near) and far <= float(k.far) * 1.05 and not _friends_at(g.side, o.at, float(k.splash) + 6.0):
+			at = o.at
+			if not o.path.is_empty() and o.mode != "fight":
+				# Where they will be by then, more or less.
+				at += (o.path[0] - o.at).limit_length(_pace(o, o.k) * far / float(k.flight) * 0.7)
+	else:
+		var wall := _work_near(g, k)
+		at = wall.get("at", at)
+	if at == Vector2.INF:
+		return
+	g.facing = (at - g.at).normalized()
+	if g.loaded < 1.0 or _under(g, "blind") == 0.0:
+		return
+	g.loaded = 0.0
+	g.lurks = false
+	var far: float = g.at.distance_to(at)
+	at += Vector2.from_angle(_roll() * TAU) * _roll() * (3.0 + far * 0.035)
+	shots.append({"from": g.at, "to": at, "at": 0.0, "long": maxf(far / float(k.flight), 0.3), "shot": k.shot, "side": g.side, "by": g.id, "k": k})
+
+
+func _come_down() -> void:
+	for s in shots.duplicate():
+		s.at += STEP / s.long
+		if s.at >= 1.0:
+			shots.erase(s)
+			_land(s)
+	while not blasts.is_empty() and clock - blasts[0].time > 1.6:
+		blasts.pop_front()
+
+
+## Everybody around it is hurt, less so further out. A bolt goes on through the row instead.
+func _land(s: Dictionary) -> void:
+	var k: Dictionary = s.k
+	var r := float(k.splash)
+	var by := groups[s.by]
+	blasts.append({"at": s.to, "shot": s.shot, "r": r, "time": clock, "side": s.side})
+	var hit := {}
+	if k.has("pierce"):
+		var way: Vector2 = (s.to - s.from).normalized()
+		var row := []
+		for g in groups:
+			if g.out == "" and g.side != s.side and g.at.distance_to(s.to) < 90.0:
+				for f: Dictionary in g.folk:
+					var off: Vector2 = f.at - s.to
+					var along := off.dot(way)
+					if along > -34.0 and along < 46.0 and absf(off.dot(way.orthogonal())) < r + (4.0 if g.k.has("gap") or g.k.has("animal") else 0.0):
+						row.append([along, g, f])
+		row.sort_custom(func(a, b): return a[0] < b[0])
+		var much := float(k.hurt)
+		for one: Array in row.slice(0, int(k.pierce)):
+			hit[one[1].id] = true
+			_hurt(one[1], one[1].folk.find(one[2]), much, by)
+			much *= 0.8
+	else:
+		for g in groups:
+			if g.out != "" or g.at.distance_to(s.to) > r + 80.0:
+				continue
+			for i in range(g.folk.size() - 1, -1, -1):
+				if i >= g.folk.size():
+					continue
+				var far: float = g.folk[i].at.distance_to(s.to)
+				if far < r:
+					hit[g.id] = true
+					_hurt(g, i, float(k.hurt) * lerpf(1.0, 0.35, far / r) * (0.7 if g.k.act == "wall" else 1.0), by if g.side != s.side else {})
+	for id: int in hit:
+		var g := groups[id]
+		if g.out != "" or g.side == s.side:
+			continue
+		g.nerve = maxf(g.nerve - float(k.get("shock", 0.06)) / clampf(float(g.k.steady), 0.5, 4.0), 0.0)
+		if k.get("dazes", false):
+			g.dizzy = maxf(g.dizzy, 1.6)
+	_breach(s.to, r, float(k.get("breaks", 0.0)), s.side)
+
+
+## The noise of a gas drive.
+func _roar(g: Dictionary) -> void:
+	for o in groups:
+		if o.side != g.side and o.out == "" and o.at.distance_to(g.at) < 60.0:
+			o.nerve = maxf(o.nerve - 0.02 * STEP / clampf(float(o.k.steady), 0.5, 4.0), 0.0)
+
+
 func _think_trample(g: Dictionary, k: Dictionary) -> void:
-	if g.mode != "wild" and strength(g) < float(k.wild_below):
+	if g.mode != "wild" and strength(g) < float(k.get("wild_below", 0.0)):
 		_set_mode(g, "wild")
 		g.order = {}
 		happened.emit(g.side, "wild", g.id)
@@ -931,7 +1121,7 @@ func _think_trample(g: Dictionary, k: Dictionary) -> void:
 		return
 	if g.mode == "charge" and not g.path.is_empty() and g.clock < 9.0:
 		return
-	var foe := _pick(g, 999.0 if not g.lurks else 130.0, func(o, far): return far * (0.6 if o.k.act in ["skirmish", "line", "mob"] else 1.0))
+	var foe := _pick(g, 999.0 if not g.lurks else 130.0, func(o, far): return far * (0.6 if o.k.act in ["skirmish", "line", "mob", "siege"] else 1.0))
 	if foe >= 0:
 		_charge(g, k, foe)
 	else:
@@ -965,7 +1155,7 @@ func _charge(g: Dictionary, k: Dictionary, foe: int) -> void:
 
 func _pace(g: Dictionary, k: Dictionary) -> float:
 	var out := float(k.pace) * _under(g, "slow") * _under(g, "haste")
-	if field.ford(g.at) and not g.flies:
+	if field.ford(g.at) and not g.flies and not k.get("wades", false):
 		out *= 0.6
 	if not works.is_empty():
 		if not g.flies and _in_trench(g.at, 1 - g.side):
@@ -1020,7 +1210,7 @@ func _move(g: Dictionary, k: Dictionary) -> void:
 				f.aim = _closest_of(foe, f.at)
 			var at: Vector2 = foe.folk[f.aim].at
 			var far: float = f.at.distance_to(at)
-			var arm := float(rules.arm) + (8.0 if k.has("animal") or foe.k.has("animal") else 0.0)
+			var arm := float(rules.arm) + (8.0 if k.has("animal") or foe.k.has("animal") else 0.0) + (4.0 if k.has("gap") or foe.k.has("gap") else 0.0)
 			if far > arm * 0.8:
 				_walk(g, f, at, minf(rate, far - arm * 0.6))
 			else:
@@ -1189,7 +1379,7 @@ func _hurt(g: Dictionary, i: int, much: float, by: Dictionary) -> void:
 	if f.health > 0.0:
 		return
 	g.folk.remove_at(i)
-	fallen.append({"at": f.at, "yaw": f.yaw, "kind": g.kind, "side": g.side, "time": clock})
+	fallen.append({"at": f.at, "yaw": f.yaw, "kind": g.kind, "gang": g.id, "side": g.side, "time": clock})
 	if by:
 		by.kills += 1
 		by.nerve = minf(by.nerve + 0.03, 1.0)
@@ -1587,7 +1777,7 @@ func _command(side: int) -> void:
 		# Help for slingers and drummers who are being hit.
 		if act in ["line", "wall"]:
 			for o in on_field(side):
-				if o.k.act in ["skirmish", "drum", "chief"] and o.mode == "fight" and o.foe >= 0 and groups[o.foe].out == "" and groups[o.foe].side != side and o.at.distance_to(g.at) < 170.0:
+				if o.k.act in ["skirmish", "drum", "chief", "siege"] and o.mode == "fight" and o.foe >= 0 and groups[o.foe].out == "" and groups[o.foe].side != side and o.at.distance_to(g.at) < 170.0:
 					order(side, g.id, "hit", o.foe)
 					break
 		if type in ["bogarite", "town"] and g.order.is_empty() and g.heard.is_empty() and act in ["line", "wall"] and g.at.distance_to(heart) > 130.0 and g.mode != "fight":
@@ -1629,6 +1819,8 @@ func _card_spot(side: int, c: Dictionary) -> Vector2:
 ## A picture of the whole battle as one number, to check that two computers agree.
 func digest() -> int:
 	var all := [clock, stage, winner, _rolls]
+	for s in shots:
+		all.append_array([s.to, s.at])
 	for g in groups:
 		all.append_array([g.at, g.mode, g.out, g.nerve, g.folk.size()])
 		for f: Dictionary in g.folk:

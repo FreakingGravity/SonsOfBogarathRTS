@@ -196,7 +196,7 @@ func does(one: Dictionary) -> String:
 	match one.post:
 		"chief": return "Commands the %s" % _army_name(one.army).to_lower()
 		"bench": return "Commander, off duty"
-		"gang": return "Leads %s, %s" % [str(armies.kinds[one.card.kind].name), _army_name(one.army).to_lower()]
+		"gang": return "Leads %s, %s" % [str(armies.kind_of(one.card).name), _army_name(one.army).to_lower()]
 		"spy": return "Spy, away on duty"
 	var v := armies.towns.villager(player, one.who.id)
 	var text: String = DOES.get(v.get("job", {}).get("do", ""), "Idle")

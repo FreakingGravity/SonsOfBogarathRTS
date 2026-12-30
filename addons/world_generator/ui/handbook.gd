@@ -16,7 +16,7 @@ const FOLDER := "res://addons/world_generator/handbook/"
 const FILE := FOLDER + "handbook.json"
 ## The sheets of small pictures: size of one, and what is on it in this order.
 const SHEETS := {
-	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy"]],
+	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy", "riders", "siege"]],
 	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]],
 	# More of the same. Pictures that are missing in "models" are looked for here.
 	"defenses": [Vector2(56, 56), ["mason", "turret", "net_cage", "trench", "mine"]]}
@@ -214,7 +214,7 @@ func turn_to(id: String) -> void:
 ## Everything that can stand in { }, by the first part of its name.
 func _all_words() -> Dictionary:
 	var t := _tables
-	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon, "makes": t.makes, "trade": t.trade,
+	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon, "makes": t.makes, "trade": t.trade, "defense": t.defense,
 		"shell": {"save_every": WGGameShell.SAVE_EVERY}}
 	for pair: Array in [["buildings", t.town_buildings], ["gangs", t.gangs], ["ideas", t.ideas], ["talk", t.battle.get("talk", [])]]:
 		out[pair[0]] = {}
@@ -476,7 +476,12 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					small(on, "models", b.id, Rect2(4, 4, 76, 76)))
 				var rule := str(b.get("rule", "The heart of your town. You begin with it, and all goods are brought here."))
 				_add_row(face, [_name(b.name), _prose(rule), _price(b.get("cost", {}), ", ".join(facts))])
-		"home", "tool", "weapon":
+		"mounts":
+			for b in WGMakes._mounts(t):
+				_add_row(_canvas(Vector2(124, 78), func(on: Control):
+					on.draw_rect(Rect2(0, 0, 124, 78), WGStone.DARK)
+					WGPaper.sign(on, "body_" + str(b.animal), Color(b.color), Rect2(3, 3, 118, 72))), [_name(b.name), _prose(str(b.rule).get_slice(":", 1).get_slice(".", 0).strip_edges() + ".")])
+		"home", "tool", "weapon", "ride", "siege":
 			if _makes == null:
 				_makes = WGMakeArt.new()
 				add_child(_makes)
@@ -487,7 +492,7 @@ func _add_list(id: String, notes: Dictionary) -> void:
 				var from: Array = b.get("from", []).map(func(c): return "\"%s\"" % _title_of(t.cards, c))
 				_add_row(_canvas(Vector2(124, 78), func(on: Control):
 					on.draw_rect(Rect2(0, 0, 124, 78), WGStone.DARK)
-					_makes.draw(on, b.id, Rect2(3, 3, 118, 72))), [_name(b.name), _prose(b.rule), _price(b.cost, "a base" if from.is_empty() else "%s, comes with %s" % [b.slot, " or ".join(from)])])
+					_makes.draw(on, b.id, Rect2(3, 3, 118, 72))), [_name(b.name), _prose(b.rule), _price(b.cost, "a base" if b.has("slots") else b.slot if from.is_empty() else "%s, %s %s" % [b.slot, "for sale after" if b.for in WGMakes.MACHINES else "comes with", " or ".join(from)])])
 		"ranks":
 			for r: Dictionary in t.town.get("ranks", []):
 				_add_row(_plate(r.name), [_prose("From the start" if r.folk == 0 else "Requires %s goblins" % number(r.folk))])

@@ -416,7 +416,7 @@ func noticed(who: int, player: int, at: Vector2, walks: bool) -> String:
 	if t.home != towns.towns[player].home:
 		return ""
 	for a: Dictionary in t.war.armies:
-		if a.at.distance_to(at) * m < float(rules.beast_reach) and armies.fit(a).any(func(c): return armies.kinds[c.kind].has("animal")):
+		if a.at.distance_to(at) * m < float(rules.beast_reach) and armies.fit(a).any(func(c): return armies.kinds[c.kind].has("animal") or armies.kind_of(c).has("mount")):
 			return "beasts"
 	var home: Vector2 = towns.hearth(who).at
 	# Whoever is hard to see gets closer.

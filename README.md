@@ -294,6 +294,14 @@ which cards and biomes slow down a town and by how much, and `card_seconds` (how
 how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
 of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_makes.gd` for the rules.
 
+`tables/82_engines.json` has what armies ride and shoot with. Its bases are for `ride` or `siege` and carry a `rig`: the
+rules of the gang that uses them, in the same words as `gangs`. `needs` names the research that opens a base, and `age`
+the age. `makes.mount` makes one more base out of every animal, with the pace and health for the slowest and fastest,
+frailest and toughest. Pieces with an empty `from` are always for sale, the others after one of those world cards has
+landed. A `siege` gang shoots as far as `far`, not closer than `near`, hurts everyone within `splash`, and needs `load`
+seconds for each shot. A rig with `shells` can shell towns, see `army.shell`. The models are in
+`view3d/wg_engine_meshes.gd`.
+
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
 nation notices spies with: `eyes`, `nose`, `web` or `steps`. `grows` is what the player reads about the template while
