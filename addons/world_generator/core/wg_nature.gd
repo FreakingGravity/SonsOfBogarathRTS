@@ -35,7 +35,8 @@ static func of(made: Dictionary, home: String, rules: Dictionary, skills := {}) 
 	return out
 
 
-## A nature that has learned one more way to get around. Those who fly already get faster instead. "born" keeps the ways it had.
+## A nature that has learned one more way to get around. Nobody learns to fly: that takes
+## wings. Those who fly already, or have nothing left to learn, get faster instead. "born" keeps the ways it had.
 static func grown(n: Dictionary, home: String) -> Dictionary:
 	var out := n.duplicate(true)
 	if n.is_empty():
@@ -45,10 +46,11 @@ static func grown(n: Dictionary, home: String) -> Dictionary:
 	if out.ways.has("air"):
 		out.pace *= 1.2
 		return out
-	for way: String in {"land": ["sea", "climb", "dig"], "sea": ["land", "air"], "deep": ["dig", "sea", "air"]}[home]:
+	for way: String in {"land": ["sea", "climb", "dig"], "sea": ["land"], "deep": ["dig", "sea"]}[home]:
 		if not out.ways.has(way):
 			out.ways.append(way)
 			return out
+	out.pace *= 1.2
 	return out
 
 

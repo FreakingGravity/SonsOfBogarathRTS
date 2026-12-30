@@ -1322,6 +1322,13 @@ func nature() -> void:
 				if not fair:
 					ok(false, "%s with %s in %s is fair: %s" % [body, card, home, n])
 	ok(WGNature.describe(kind.call("winged"), by).size() > 0, "it can be told in words")
+	# What they learn later never makes anybody fly who has no wings.
+	for body: String in c.bodies:
+		for home in ["land", "sea", "deep"]:
+			var born: Dictionary = kind.call(body, [], home)
+			var later := WGNature.grown(born, home)
+			ok(later.ways.has("air") == born.ways.has("air"), "%s in %s learns no flying" % [body, home])
+			ok(later.ways.size() > born.ways.size() or later.pace > born.pace, "%s in %s gets something out of it" % [body, home])
 
 	var w := build({"world_seed": 5}, tables)
 	var t := WGTowns.new(w, tables)

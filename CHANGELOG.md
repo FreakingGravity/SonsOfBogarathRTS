@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Claw Brutes no longer float.** Second Nature taught sea creatures that can already walk ashore to fly, without wings,
+  so they crossed the sky above their own town. Now nobody learns to fly without wings. Whoever knows every other way
+  gets 20% faster instead. Serpents, and cave creatures that dig and swim, had the same fault.
 - **Roads belong to the ground.** Streets are worn paths in the color of the land around them, and flow into each other where they
   meet. They stay that way until a nation learns something that gives `paving`, which comes with the medieval research. Then its
   streets and Stone Roads are paved. Streets used to turn into flat strips in the Iron Age. Sea towns no longer have blue canals on the
