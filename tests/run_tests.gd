@@ -1948,16 +1948,24 @@ func dragon() -> void:
 	var place := d.whereabouts()
 	var jump := 0.0
 	var burnt := 0.0
+	var ahead := 1.0
+	var spin := 0.0
 	for i in 4000:
 		d.pass_time(0.1)
 		if d.journey.is_empty():
 			break
 		var now := d.whereabouts()
+		var way: Vector2 = now.at - place.at
+		if way.length() > 0.01:
+			ahead = minf(ahead, way.normalized().dot(Vector2(-sin(now.yaw), -cos(now.yaw))))
+		spin = maxf(spin, absf(angle_difference(place.yaw, now.yaw)))
 		jump = maxf(jump, now.at.distance_to(place.at) * w.cell_meters())
 		burnt = maxf(burnt, now.breath)
 		place = now
 	ok(raids.size() == 1 and raids[0][0] == 2 and power.nations[2].spheres == 1 and power.nations[2].power < 500.0, "a raid takes spheres and power")
 	ok(d.journey.is_empty() and burnt > 0.9 and jump < 60.0 and place.at.distance_to(d.lair) * w.cell_meters() < 60.0, "it flies there, burns and comes home without jumps (%.0f m at most)" % jump)
+	ok(ahead > 0.99, "it looks where it flies, all the way (%.2f at worst, 1 is straight ahead)" % ahead)
+	ok(spin < 0.25, "it turns without snapping round (%.2f at most in a tenth of a second)" % spin)
 	d.act(0, "break")
 	ok(d.nations[0].treaty == "" and d.nations[0].attitude < 45.0, "a broken alliance is remembered")
 	# A bill.

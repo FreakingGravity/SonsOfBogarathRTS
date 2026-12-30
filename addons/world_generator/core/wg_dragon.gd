@@ -346,37 +346,43 @@ func answer_for(player: int) -> void:
 
 ## { at (cell), yaw, high (metres above the ground), flying, pace, breath (0 to 1, while it burns) }
 func whereabouts() -> Dictionary:
+	var rest := 0.7 + 0.25 * sin(clock * 0.05)
 	if journey.is_empty():
-		return {"at": lair, "yaw": 0.7 + 0.25 * sin(clock * 0.05), "high": 0.0, "flying": false, "breath": 0.0}
+		return {"at": lair, "yaw": rest, "high": 0.0, "flying": false, "breath": 0.0}
 	var t: float = clock - journey.begun
 	var there: float = CLIMB + journey.fly
 	var gone: float = there + rules.hover_seconds
 	var home: float = gone + journey.fly
-	var ring := 95.0 / _world.cell_meters()
-	var way: Vector2 = (journey.to - lair).normalized()
-	var turns := TAU * 1.5
-	# It flies to the edge of a circle round the home base, goes round, and comes back the same way.
-	var enter: Vector2 = journey.to - way * ring
+	var out: Vector2 = lair - journey.to
+	var ring := minf(95.0 / _world.cell_meters(), out.length() * 0.5)
+	# It meets a circle round the home base along its side, goes round, and leaves it along its side as well, so it
+	# never has to turn on the spot.
+	var side := acos(ring / maxf(out.length(), 0.001))
+	var foot := out.normalized() * ring
+	var enter: Vector2 = journey.to + foot.rotated(side)
+	var leave: Vector2 = journey.to + foot.rotated(-side)
 	var at := lair
-	var ahead := way
+	var ahead := enter - lair
 	var high := HIGH
+	# On the hoard it turns to where it is going, and back again when it is home.
+	var sets_out := 1.0
 	if t < there:
 		var u := smoothstep(0.0, 1.0, maxf(t - CLIMB * 0.5, 0.0) / (there - CLIMB * 0.5))
 		at = lair.lerp(enter, u)
 		high = HIGH * smoothstep(0.0, CLIMB, t)
+		sets_out = smoothstep(0.0, CLIMB * 0.5, t)
 	elif t < gone:
-		var a: float = (t - there) / rules.hover_seconds * turns
-		at = journey.to + (-way * ring).rotated(a)
-		ahead = way.rotated(a + PI * 0.5)
-		ahead = way.lerp(ahead, smoothstep(0.0, 1.5, t - there)).normalized()
+		var a: float = lerpf(side, TAU * 2.0 - side, (t - there) / rules.hover_seconds)
+		at = journey.to + foot.rotated(a)
+		ahead = foot.rotated(a + PI * 0.5)
 		high = HIGH * (0.55 if journey.why == "raid" else 0.7) + HIGH * 0.4 * absf((t - there) / rules.hover_seconds * 2.0 - 1.0)
 	else:
-		var from: Vector2 = journey.to + (-way * ring).rotated(turns)
-		at = from.lerp(lair, smoothstep(0.0, 1.0, clampf((t - gone) / (journey.fly + CLIMB * 0.5), 0.0, 1.0)))
-		ahead = (lair - from).normalized()
+		at = leave.lerp(lair, smoothstep(0.0, 1.0, clampf((t - gone) / (journey.fly + CLIMB * 0.5), 0.0, 1.0)))
+		ahead = lair - leave
 		high = HIGH * (1.0 - smoothstep(home - 1.0, home + CLIMB, t))
+		sets_out = 1.0 - smoothstep(home + CLIMB * 0.5, home + CLIMB, t)
 	var burns: bool = journey.why == "raid" and t > there and t < gone
-	return {"at": at, "yaw": atan2(-ahead.x, -ahead.y), "high": high, "flying": high > 1.0, "breath": sin((t - there) / rules.hover_seconds * PI) if burns else 0.0}
+	return {"at": at, "yaw": lerp_angle(rest, atan2(-ahead.x, -ahead.y), sets_out), "high": high, "flying": high > 1.0, "breath": sin((t - there) / rules.hover_seconds * PI) if burns else 0.0}
 
 
 ## Cells around the hoard that should stay free of trees and rocks.
