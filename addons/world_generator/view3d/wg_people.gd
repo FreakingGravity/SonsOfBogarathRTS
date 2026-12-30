@@ -10,7 +10,7 @@ extends RefCounted
 
 const COARSE := 20
 const FINE := 40
-const GOODS: PackedStringArray = ["food", "wood", "stone"]
+const GOODS: PackedStringArray = ["food", "wood", "stone", "flint", "hides", "bone"]
 const GEAR: PackedStringArray = ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "chief", "spy", "mob", "sledges"]
 ## No creature is longer, wider or taller than this, in the measure of a villager.
 const LONGEST := 1.65

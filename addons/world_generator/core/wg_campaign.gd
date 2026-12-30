@@ -407,7 +407,8 @@ func _on_battle(report: Dictionary) -> void:
 	if not over.is_empty():
 		return
 	var war: Dictionary = report.war
-	if war.type == "town" and report.winner == 0:
+	# Only the first hearth of a nation has embers. Other cities change hands instead, see WGArmies.
+	if war.type == "town" and report.winner == 0 and not war.prize.has("city"):
 		_take_ember(war.sides[0].player, war.sides[1].player)
 	# The winners pick up what the dead leave behind, and the dead of the winners leave it to the town.
 	for i in 2:

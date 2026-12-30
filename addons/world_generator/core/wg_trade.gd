@@ -42,7 +42,7 @@ func exists() -> bool:
 
 ## Every good that can be traded.
 static func goods() -> PackedStringArray:
-	return WGTowns.GOODS
+	return WGTowns.ALL
 
 
 ## Call this after the world changed.
