@@ -26,9 +26,13 @@ const GOBLIN := {"length": 0.10, "chest": 0.17, "waist": 0.165, "hip": 0.15, "wi
 	"mood": 0.35, "tail": 0.0}
 
 
-## What later ages use instead of hide, bone and straw. The Stone Age keeps what it has.
+## A building as people of an age make it, with worn edges.
 static func building(kind: String, age := 0) -> ArrayMesh:
-	var made := _building(kind)
+	return WGPropMeshes.worn(_aged(_building(kind), age))
+
+
+## What later ages use instead of hide, bone and straw. The Stone Age keeps what it has.
+static func _aged(made: ArrayMesh, age: int) -> ArrayMesh:
 	if age <= 0:
 		return made
 	var look: Dictionary = WGCityMeshes.LOOKS[clampi(age, 0, WGCityMeshes.LOOKS.size() - 1)]
@@ -78,67 +82,149 @@ static func _building(kind: String) -> ArrayMesh:
 	return guard.mesh() if guard else _hut()
 
 
-## A wide ring of stones around a fire, seats made of logs, and an arch of tusks.
+## The heart of a town: a round floor of flat stones with a fire in the middle, seats of split logs, and two tusks that
+## lean together over it.
 static func _hearth() -> ArrayMesh:
 	var m := WGPropMeshes.new()
 	m.shadow(17.0, 16.0)
-	m.cone(Vector3(0, -12, 0), 27.0, 25.0, 13.0, SOIL_LIGHT, 13, 0.08)
-	m.cone(Vector3(0, 1, 0), 24.6, 22.0, 0.8, Color("#c49a62"), 13, 0.06)
-	for i in 11:
-		var way := _way(i, 11)
-		m.blob(way * 7.2 + Vector3(0, 2.2, 0), Vector3(2.5, 2.0 + 0.5 * (i % 3), 2.3), [STONE, STONE_MID, STONE_DARK][i % 3], 0.3, 7, 4)
-	m.cone(Vector3(0, 1.4, 0), 5.6, 5.0, 0.8, HOLE, 9)
-	for i in 5:
-		var way := _way(i, 5, 0.2)
-		m.limb(way * 4.6 + Vector3(0, 2.0, 0), Vector3(0, 7.4, 0) - way * 0.8, 0.9, WOOD_DARK if i % 2 else WOOD)
-	for i in 7:
-		var way := _way(i, 7) * 1.8
-		m.cone(way + Vector3(0, 2.0, 0), 1.7, 0.0, 5.0 + 2.4 * (i % 3), [EMBER, Color("#ffd05a"), Color("#e8622a")][i % 3], 5, 0.1)
-	# Logs to sit on.
+	m.cone(Vector3(0, -12, 0), 27.0, 25.0, 13.0, SOIL_LIGHT, 18, 0.05)
+	m.cone(Vector3(0, 1, 0), 24.6, 23.4, 0.7, Color("#c49a62"), 18, 0.04)
+	# Two rings of flagstones, with gaps to walk through.
+	for ring: Array in [[10.0, 15.4, 12, 0.0], [16.0, 21.6, 17, 0.4]]:
+		for i: int in ring[2]:
+			if WGHash.unit(81, i, ring[2]) < 0.14:
+				continue
+			_flagstone(m, ring[0], ring[1], TAU * (i + ring[3]) / ring[2], TAU * (i + 0.90 + ring[3]) / ring[2], 1.95 + 0.35 * WGHash.unit(82, i, ring[2]), [STONE, STONE_MID, STONE.lightened(0.06)][i % 3].lerp(Color("#c49a62"), 0.22))
+	# The fire pit.
+	m.cone(Vector3(0, 1.4, 0), 6.6, 5.4, 0.7, HOLE, 12)
+	for i in 12:
+		var way := _way(i, 12)
+		m.chunk(way * 7.3 + Vector3(0, 2.5, 0), Vector3(1.75, 1.7 + 0.5 * (i % 3), 2.05), [STONE, STONE_MID, STONE_DARK][i % 3], i, -TAU * i / 12.0)
+	for i in 6:
+		var way := _way(i, 6, 0.2)
+		m.beam(way * 5.0 + Vector3(0, 2.0, 0), Vector3(0, 7.8, 0) - way * 1.0, 0.78, WOOD_DARK if i % 2 else WOOD, HOLE)
+	for i in 9:
+		# Tongues of flame, pale inside and red outside.
+		var way := _way(i, 9)
+		var out := 2.5 if i % 3 == 0 else 1.5
+		var tall := [5.6, 8.6, 11.4][i % 3] as float
+		_flame(m, way * out + Vector3(0, 2.2, 0), tall, 1.5, way, [Color("#e8562a"), EMBER, Color("#ffd05a")][i % 3])
+	# Split logs to sit on, each on two stones.
 	for i in 4:
 		var a := _way(i, 4, 0.62)
-		var side := Vector3(-a.z, 0, a.x) * 4.6
-		m.limb(a * 14.0 - side + Vector3(0, 2.8, 0), a * 14.0 + side + Vector3(0, 2.8, 0), 1.7, WOOD if i % 2 else WOOD_DARK.lightened(0.1), 7)
+		var side := Vector3(-a.z, 0, a.x) * 5.0
+		m.beam(a * 14.0 - side + Vector3(0, 3.9, 0), a * 14.0 + side + Vector3(0, 3.9, 0), 1.75, WOOD if i % 2 else WOOD.darkened(0.12), Color("#e0b47c"), 0.6)
+		for s: float in [-0.62, 0.62]:
+			m.chunk(a * 14.0 + side * s + Vector3(0, 2.5, 0), Vector3(1.5, 1.0, 1.3), STONE_DARK, i, s)
 	# Two tusks taller than any goblin has a right to own, tied together at the tips.
 	for side: float in [-1.0, 1.0]:
-		var path := [Vector3(side * 15.5, 0, -15.0), Vector3(side * 17.2, 8, -15.4), Vector3(side * 15.4, 16, -15.4), Vector3(side * 10.4, 22.6, -15.0), Vector3(side * 2.0, 26.4, -14.6)]
-		for i in 4:
-			m.limb(path[i], path[i + 1], 2.5 - i * 0.42, BONE if i % 2 else BONE.darkened(0.07), 7)
-		m.cone(Vector3(side * 15.5, -4, -15.0), 4.2, 3.2, 7.0, STONE_DARK, 7, 0.15)
-	m.blob(Vector3(0, 26.2, -14.6), Vector3(2.4, 1.8, 1.9), HIDE_DARK, 0.2, 6, 4)
+		var path := [Vector3(side * 15.5, 0, -15.0), Vector3(side * 17.6, 8, -15.4), Vector3(side * 15.6, 16.4, -15.4), Vector3(side * 9.6, 23.2, -15.0), Vector3(side * 1.2, 27.4, -14.6)]
+		m.bow(path, [2.6, 2.35, 1.95, 1.4, 0.7], BONE, 10, 4)
+		for i in 3:
+			var at: Vector3 = [Vector3(side * 16.7, 4.4, -15.2), Vector3(side * 17.1, 11.6, -15.45), Vector3(side * 12.9, 20.1, -15.3)][i]
+			m.rope(at, [Vector3(side * 0.2, 1, 0), Vector3(-side * 0.16, 1, 0), Vector3(-side * 0.8, 1, 0)][i], [2.5, 2.15, 1.6][i], 3, HIDE_DARK, 0.42)
+		for i in 5:
+			var way := _way(i, 5, 0.3)
+			m.chunk(Vector3(side * 15.5, 0.8, -15.0) + way * 3.5, Vector3(2.3, 2.4 - 0.4 * (i % 2), 2.0), STONE_DARK if i % 2 else STONE_MID, i + 2, -i * 1.3)
+		# A bowl of embers in front of each.
+		var bowl := Vector3(side * 19.6, 1.6, -8.6)
+		m.cone(bowl, 1.0, 0.7, 3.4, WOOD_DARK, 8)
+		m.cone(bowl + Vector3(0, 3.2, 0), 1.2, 2.5, 1.7, STONE_DARK, 9)
+		for i in 3:
+			_flame(m, bowl + _way(i, 3) * 0.8 + Vector3(0, 4.6, 0), 3.2 + i * 0.7, 0.8, _way(i, 3), [Color("#e8562a"), EMBER, Color("#ffd05a")][i])
+	m.rope(Vector3(0, 27.2, -14.6), Vector3.RIGHT, 1.35, 4, HIDE_DARK, 0.45)
 	_skull(m, Vector3(0, 21.6, -13.6), 3.0)
-	m.limb(Vector3(0, 26, -14.4), Vector3(0, 23.6, -13.8), 0.35, HIDE_DARK, 4)
+	m.limb(Vector3(0, 26.6, -14.4), Vector3(0, 23.8, -13.8), 0.35, HIDE_DARK, 5)
+	m.warm(Vector3(0, 6.5, 0), 19.0, Color("#ffa04a"), 0.38)
 	return m.mesh()
 
 
-## A round hut of hides over a frame of bones, with a crooked smoke hole.
+## A flat stone that is part of a ring.
+static func _flagstone(m: WGPropMeshes, from: float, to: float, a: float, b: float, high: float, color: Color) -> void:
+	var gap := 0.35
+	var top := PackedVector3Array()
+	for c: Vector2 in [Vector2(from + gap, a), Vector2(to - gap, a), Vector2(to, (a + b) * 0.5), Vector2(to - gap, b), Vector2(from + gap, b)]:
+		top.append(Vector3(cos(c.y), 0, sin(c.y)) * c.x + Vector3(0, high, 0))
+	var middle := (top[0] + top[1] + top[3] + top[4]) * 0.25
+	for i in top.size():
+		var p := top[i]
+		var q := top[(i + 1) % top.size()]
+		m.triangle(middle, p, q, Vector3.UP, Vector3.UP, Vector3.UP, color)
+		m.quad(p, q, q + (q - middle) * 0.05 - Vector3(0, 1.0, 0), p + (p - middle) * 0.05 - Vector3(0, 1.0, 0), color.darkened(0.12), ((p + q) * 0.5 - middle).normalized())
+
+
+## A tongue of flame with sharp sides.
+static func _flame(m: WGPropMeshes, foot: Vector3, tall: float, r: float, lean: Vector3, color: Color) -> void:
+	var belly := foot + Vector3(0, tall * 0.34, 0) + lean * r * 0.35
+	var tip := foot + Vector3(0, tall, 0) - lean * r * 0.7
+	for i in 5:
+		var a := _way(i, 5) * r
+		var b := _way(i + 1, 5) * r
+		var n := (a + b).normalized()
+		m.quad(foot + a * 0.55, belly + a, belly + b, foot + b * 0.55, color, n)
+		m.triangle(belly + a, tip, belly + b, n, n, n, color.lightened(0.14))
+
+
+## A round hut of hides stretched over ribs, on a ring of stones, with a crooked smoke hole.
 static func _hut() -> ArrayMesh:
 	var m := WGPropMeshes.new()
 	m.shadow(10.0, 17.0)
-	m.cone(Vector3(0, -10, 0), 14.4, 13.6, 11.2, STONE_DARK, 10, 0.08)
-	for i in 10:
-		var way := _way(i, 10, 0.5)
-		if way.z < 0.86:
-			m.blob(way * 12.4 + Vector3(0, 1.8, 0), Vector3(2.4, 1.9, 2.1), STONE if i % 2 else STONE_MID, 0.3, 6, 4)
-	m.cone(Vector3(0, 1.0, 0), 11.8, 10.4, 5.6, HIDE_DARK, 9, 0.05)
-	m.cone(Vector3(0, 6.4, 0), 11.0, 7.4, 5.4, HIDE, 9, 0.07)
-	m.cone(Vector3(0.4, 11.4, 0), 8.2, 2.4, 5.2, HIDE.lightened(0.08), 9, 0.08)
-	m.cone(Vector3(0.6, 16.2, 0), 1.7, 1.9, 0.9, HOLE, 7)
-	# Ribs hold the hides down.
+	m.cone(Vector3(0, -10, 0), 14.4, 13.6, 11.2, SOIL_LIGHT, 14, 0.05)
+	for i in 14:
+		var way := _way(i, 14, 0.5)
+		if way.z < 0.88:
+			m.chunk(way * 12.5 + Vector3(0, 1.7, 0), Vector3(1.7, 1.7 + 0.35 * (i % 3), 2.5), [STONE, STONE_MID, STONE_DARK][i % 3], i, -TAU * (i + 0.5) / 14.0)
+	# Twelve hides. Each sags a little between its ribs, and hangs over the one below.
+	var tones: Array[Color] = [HIDE, HIDE.lightened(0.07), HIDE.darkened(0.08), HIDE.lerp(HIDE_DARK, 0.35)]
+	var bands := [[1.0, 11.7, 7.6, 10.6], [7.0, 11.3, 12.4, 7.6], [11.8, 8.3, 16.6, 2.5]]
+	for r in bands.size():
+		var band: Array = bands[r]
+		for i in 12:
+			var a := _way(i, 12)
+			var b := _way(i + 1, 12)
+			var c := _way(i, 12, 0.5)
+			if r == 0 and c.z > 0.93:
+				continue
+			var color := tones[(i * 5 + r * 3) % 4]
+			var lean := Vector3(0.25 * r, 0, 0)
+			var low := Vector3(0, band[0], 0) + lean
+			var high := Vector3(0, band[2], 0) + lean * 1.6
+			var hem := 0.7 + 0.5 * WGHash.unit(83, i, r)
+			for half: Array in [[a, c], [c, b]]:
+				var n: Vector3 = (half[0] + half[1] + Vector3(0, 0.5 + 0.3 * r, 0)).normalized()
+				var foot_a: Vector3 = half[0] * band[1] * (0.955 if half[0] == c else 1.0)
+				var foot_b: Vector3 = half[1] * band[1] * (0.955 if half[1] == c else 1.0)
+				m.quad(low + foot_a, high + half[0] * band[3] * (0.95 if half[0] == c else 1.0), high + half[1] * band[3] * (0.95 if half[1] == c else 1.0), low + foot_b, color, n)
+				if r > 0:
+					# The torn hem.
+					m.triangle(low + foot_a * 1.01, low + foot_b * 1.01, low + (foot_a + foot_b) * 0.51 - Vector3(0, hem, 0), n, n, n, color.darkened(0.14))
+	m.cone(Vector3(0.6, 16.3, 0), 2.5, 2.2, 0.5, HOLE, 10)
+	# Bent ribs hold the hides down, and cross over the smoke hole.
 	for i in 6:
-		var way := _way(i, 6, 0.25)
-		var foot := way * 12.0 + Vector3(0, 1.0, 0)
-		var knee := way * 11.2 + Vector3(0, 7.4, 0)
-		m.limb(foot, knee, 0.85, BONE, 5)
-		m.limb(knee, way * 7.0 + Vector3(0.3, 12.6, 0), 0.7, BONE.darkened(0.05), 5)
-		m.limb(way * 7.1 + Vector3(0.3, 12.4, 0), Vector3(0.5, 19.4 + (i % 3), 0) - way * 2.0, 0.55, BONE, 5)
-	# The door: two bones, a hide and darkness.
-	m.quad(Vector3(-3.2, 0.8, 12.3), Vector3(3.2, 0.8, 12.3), Vector3(2.4, 8.6, 11.2), Vector3(-2.4, 8.6, 11.2), HOLE, Vector3.BACK)
-	m.limb(Vector3(-3.8, 0.4, 12.6), Vector3(-2.2, 9.6, 11.8), 0.9, BONE, 6)
-	m.limb(Vector3(3.8, 0.4, 12.6), Vector3(2.2, 9.6, 11.8), 0.9, BONE, 6)
-	m.limb(Vector3(-4.6, 9.2, 11.9), Vector3(4.6, 9.8, 11.9), 0.8, WOOD_DARK, 5)
-	m.quad(Vector3(-3.0, 9.2, 12.5), Vector3(0.0, 9.4, 12.5), Vector3(-1.4, 3.2, 13.5), Vector3(-4.0, 3.8, 13.3), HIDE.lightened(0.12), Vector3(0, 0.3, 1).normalized())
-	_skull(m, Vector3(0, 11.4, 12.0), 1.7)
+		var way := _way(i, 6, 0.5)
+		if way.z > 0.9:
+			continue
+		m.bow([way * 12.3 + Vector3(0, 0.6, 0), way * 11.7 + Vector3(0, 7.2, 0), way * 8.0 + Vector3(0.3, 12.5, 0), way * 2.6 + Vector3(0.5, 17.0, 0), Vector3(0.6, 20.0 + (i % 3) * 0.8, 0) - way * 1.6],
+				[0.85, 0.75, 0.62, 0.5, 0.22], BONE if i % 2 else BONE.darkened(0.05), 7, 2)
+	for ring: Array in [[7.4, 11.75, 0.0], [12.3, 8.25, 0.35]]:
+		for i in 12:
+			if ring[0] > 8.0 or _way(i, 12, 0.5).z < 0.9:
+				m.limb(_way(i, 12) * ring[1] + Vector3(ring[2], ring[0], 0), _way(i + 1, 12) * ring[1] + Vector3(ring[2], ring[0], 0), 0.34, Color("#d8c08a"), 5)
+	m.rope(Vector3(0.55, 17.3, 0), Vector3.UP, 2.3, 3, Color("#d8c08a"), 0.36)
+	# The door: a frame of two tusks and a beam, a hide pulled aside, and the glow of a fire within.
+	m.quad(Vector3(-3.3, 0.8, 11.7), Vector3(3.3, 0.8, 11.7), Vector3(2.7, 8.8, 10.9), Vector3(-2.7, 8.8, 10.9), HOLE, Vector3.BACK)
+	m.triangle(Vector3(-2.5, 0.9, 11.85), Vector3(2.5, 0.9, 11.85), Vector3(0.2, 5.4, 11.4), Vector3.BACK, Vector3.BACK, Vector3.BACK, Color("#8a3f1e"))
+	m.triangle(Vector3(-1.5, 0.9, 11.95), Vector3(1.5, 0.9, 11.95), Vector3(0.1, 3.4, 11.6), Vector3.BACK, Vector3.BACK, Vector3.BACK, EMBER)
+	for side: float in [-1.0, 1.0]:
+		m.bow([Vector3(side * 4.0, 0.2, 12.9), Vector3(side * 4.0, 4.6, 12.7), Vector3(side * 2.8, 9.4, 11.7), Vector3(side * 1.6, 11.6, 11.6)], [1.0, 0.9, 0.65, 0.3], BONE, 8, 2)
+		m.chunk(Vector3(side * 5.4, 1.4, 13.2), Vector3(1.5, 1.4, 1.4), STONE, 3 + int(side), side)
+	m.beam(Vector3(-5.0, 9.2, 12.3), Vector3(5.0, 9.7, 12.3), 0.72, WOOD_DARK)
+	for side: float in [-1.0, 1.0]:
+		m.rope(Vector3(side * 3.0, 9.45 + side * 0.15, 12.3), Vector3.RIGHT, 0.85, 3, Color("#d8c08a"), 0.26)
+	m.quad(Vector3(-3.4, 9.0, 12.9), Vector3(-0.6, 9.1, 12.9), Vector3(-2.5, 4.4, 13.6), Vector3(-4.1, 4.6, 13.4), HIDE.lightened(0.14), Vector3(0, 0.3, 1).normalized())
+	m.quad(Vector3(-2.5, 4.4, 13.6), Vector3(-4.1, 4.6, 13.4), Vector3(-4.4, 1.6, 13.5), Vector3(-3.4, 1.4, 13.7), HIDE.lightened(0.05), Vector3(0, 0.1, 1).normalized())
+	m.chunk(Vector3(0, 0.9, 14.4), Vector3(3.6, 0.5, 1.7), STONE, 1)
+	_skull(m, Vector3(0, 12.3, 12.0), 1.7)
 	return m.mesh()
 
 

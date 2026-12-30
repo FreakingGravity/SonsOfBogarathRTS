@@ -45,36 +45,57 @@ static func _box(m: WGPropMeshes, middle: Vector3, half: Vector3, color: Color) 
 
 # --- Buildings -----------------------------------------------------------------------------
 
-## Four heavy legs, a deck, and sharpened logs towards the enemy.
+## Four heavy squared legs on stones, a deck of planks, and sharpened logs towards the enemy.
 static func _tower(m: WGPropMeshes) -> void:
 	m.shadow(9.0, 26.0)
-	m.cone(Vector3(0, -8, 0), 14.0, 12.8, 8.7, SOIL_LIGHT, 10, 0.08)
+	m.cone(Vector3(0, -8, 0), 14.0, 12.8, 8.7, SOIL_LIGHT, 14, 0.05)
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-1.0, 1.0]:
-			m.limb(Vector3(x * 9.4, -5, z * 9.4), Vector3(x * 7.8, DECK, z * 7.8), 1.35, WOOD_DARK, 6)
-			m.blob(Vector3(x * 9.4, 0.8, z * 9.4), Vector3(2.3, 1.7, 2.3), STONE_DARK, 0.3, 6, 4)
-		m.limb(Vector3(x * 9.0, 2.0, -9.0), Vector3(x * 7.9, 17.5, 7.9), 0.7, WOOD, 5)
-		m.limb(Vector3(x * 9.0, 2.0, 9.0), Vector3(x * 7.9, 17.5, -7.9), 0.7, WOOD, 5)
-	m.limb(Vector3(-9.0, 2.0, -9.0), Vector3(7.9, 17.5, -7.9), 0.7, WOOD, 5)
-	m.limb(Vector3(9.0, 2.0, -9.0), Vector3(-7.9, 17.5, -7.9), 0.7, WOOD, 5)
-	for i in 6:
-		_box(m, Vector3(-9.2 + i * 3.68, DECK - 0.7, 0), Vector3(1.74, 0.6, 11.2), WOOD if i % 2 else WOOD.darkened(0.12))
+			var foot := Vector3(x * 9.4, -5, z * 9.4)
+			var top := Vector3(x * 7.8, DECK - 1.0, z * 7.8)
+			m.beam(foot, top, 1.3, WOOD_DARK.lightened(0.05))
+			for i in 3:
+				m.chunk(Vector3(x * 9.4, 0.9, z * 9.4) + Vector3(cos(i * 2.1 + x), 0, sin(i * 2.1 + z)) * 1.9, Vector3(1.6, 1.5 - 0.25 * i, 1.7), STONE if i == 1 else STONE_DARK, i + int(x + z * 2.0) + 4, i * 1.9)
+			# Rope where the braces meet the leg.
+			m.rope(foot.lerp(top, 0.30), top - foot, 1.5, 3, ROPE, 0.3)
+			m.rope(foot.lerp(top, 0.86), top - foot, 1.5, 4, ROPE, 0.3)
+		m.beam(Vector3(x * 9.6, 2.6, -8.9), Vector3(x * 8.7, 17.0, 7.9), 0.62, WOOD)
+		m.beam(Vector3(x * 9.0, 2.6, 8.9), Vector3(x * 8.1, 17.0, -7.9), 0.62, WOOD.darkened(0.08))
+		# What carries the deck sticks out at both ends.
+		m.beam(Vector3(x * 7.8, DECK - 1.9, -12.4), Vector3(x * 7.8, DECK - 1.9, 12.4), 0.85, WOOD_DARK)
+	m.beam(Vector3(-8.9, 2.6, -9.6), Vector3(7.9, 17.0, -8.7), 0.62, WOOD)
+	m.beam(Vector3(8.9, 2.6, -9.0), Vector3(-7.9, 17.0, -8.1), 0.62, WOOD.darkened(0.08))
+	for i in 9:
+		var z := -10.4 + i * 2.6
+		var out := 11.0 + 0.7 * WGHash.unit(84, i)
+		m.beam(Vector3(-out, DECK - 0.62, z), Vector3(11.0 + 0.7 * WGHash.unit(85, i), DECK - 0.62, z), 1.17, WOOD.darkened(0.07 * (i % 3)), Color("#d8a870"), 0.5)
 	# The parapet: high in front, lower at the sides, open at the ladder.
 	for i in 9:
 		var x := -10.4 + i * 2.6
-		var high := 4.6 if absf(x) > 4.0 else 3.0
-		m.cone(Vector3(x, DECK - 1.6, -11.0), 1.2, 1.1, high, WOOD_DARK if i % 2 else WOOD, 6)
-		m.cone(Vector3(x, DECK - 1.6 + high, -11.0), 1.1, 0.0, 1.7, WOOD.lightened(0.16), 6)
+		var high := 4.8 if absf(x) > 4.0 else 3.0
+		_stake(m, Vector3(x, DECK - 2.0, -11.4), high + 0.6 * WGHash.unit(86, i), 1.18, WOOD_DARK.lightened(0.08) if i % 2 else WOOD)
+	m.beam(Vector3(-11.6, DECK + 0.9, -10.2), Vector3(11.6, DECK + 0.9, -10.2), 0.42, WOOD_DARK)
 	for x: float in [-1.0, 1.0]:
 		for y: float in [2.0, 4.4]:
-			m.limb(Vector3(x * 11.0, DECK + y, -11.0), Vector3(x * 11.0, DECK + y - 0.3, 10.8), 0.5, WOOD, 5)
-		m.limb(Vector3(x * 11.0, DECK - 1.0, 10.8), Vector3(x * 11.0, DECK + 5.2, 10.8), 0.7, WOOD_DARK, 5)
-		m.quad(Vector3(x * 11.2, DECK - 0.4, -9.6), Vector3(x * 11.2, DECK - 0.4, -1.0), Vector3(x * 11.2, DECK + 3.8, -1.6), Vector3(x * 11.2, DECK + 4.0, -9.8), HIDE, Vector3(x, 0, 0))
+			m.beam(Vector3(x * 11.0, DECK + y, -11.0), Vector3(x * 11.0, DECK + y - 0.3, 11.4), 0.42, WOOD)
+		for z: float in [0.4, 10.8]:
+			m.beam(Vector3(x * 11.0, DECK - 1.0, z), Vector3(x * 11.0, DECK + 5.4, z), 0.62, WOOD_DARK)
+			m.rope(Vector3(x * 11.0, DECK + 4.2, z), Vector3.UP, 0.75, 2, ROPE, 0.24)
+		# Hides on the rail, laced to it.
+		for i in 3:
+			var z := -9.8 + i * 3.1
+			m.quad(Vector3(x * 11.6, DECK + 0.1 - 0.5 * (i % 2), z + 0.2), Vector3(x * 11.6, DECK + 0.3, z + 2.8), Vector3(x * 11.5, DECK + 4.6, z + 3.0), Vector3(x * 11.5, DECK + 4.6, z), [HIDE, HIDE.lightened(0.08), HIDE.darkened(0.1)][i], Vector3(x, 0, 0))
 	for x: float in [-1.8, 1.8]:
-		m.limb(Vector3(x, 0, 15.0), Vector3(x, DECK + 2.4, 10.8), 0.5, WOOD_DARK, 5)
-	for i in 8:
-		var share := (i + 0.7) / 8.6
-		m.limb(Vector3(-1.8, (DECK + 2.4) * share, 15.0 - 4.2 * share), Vector3(1.8, (DECK + 2.4) * share, 15.0 - 4.2 * share), 0.36, ROPE, 4)
+		m.beam(Vector3(x, 0, 15.6), Vector3(x, DECK + 2.8, 11.4), 0.42, WOOD_DARK)
+	for i in 9:
+		var share := (i + 0.7) / 9.6
+		m.beam(Vector3(-2.3, (DECK + 2.4) * share, 15.5 - 4.0 * share), Vector3(2.3, (DECK + 2.4) * share, 15.5 - 4.0 * share), 0.3, WOOD.lightened(0.1))
+
+
+## A sharpened log.
+static func _stake(m: WGPropMeshes, foot: Vector3, high: float, r: float, color: Color) -> void:
+	m.cone(foot, r, r * 0.94, high, color, 7)
+	m.cone(foot + Vector3(0, high, 0), r * 0.94, 0.0, 2.3, color.lightened(0.24), 7)
 
 
 ## A bow as wide as a hut on a post that turns.

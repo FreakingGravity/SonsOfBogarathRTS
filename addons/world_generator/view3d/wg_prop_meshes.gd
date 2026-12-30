@@ -8,6 +8,8 @@ var points := PackedVector3Array()
 var normals := PackedVector3Array()
 var colors := PackedColorArray()
 
+static var _chunks := {}
+
 
 static func scenery(kind: String) -> ArrayMesh:
 	var m := WGPropMeshes.new()
@@ -103,6 +105,156 @@ func mesh() -> ArrayMesh:
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return out
+
+
+## The same mesh with the corners marked that stand out, for the bright edges that prop.gdshader draws. steep is how much
+## two sides have to turn away from each other, in degrees.
+static func worn(from: ArrayMesh, steep := 34.0) -> ArrayMesh:
+	var arrays := from.surface_get_arrays(0)
+	var at: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var paint: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	if arrays[Mesh.ARRAY_INDEX]:
+		return from
+	var least := cos(deg_to_rad(steep))
+	var out_way: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	# Corners that lie in the same place get the same number, and an edge is known by the numbers at its ends.
+	var spots := {}
+	var spot := PackedInt32Array()
+	spot.resize(at.size())
+	for i in at.size():
+		var here := Vector3i((at[i] * 256.0).round())
+		spot[i] = spots.get_or_add(here, spots.size())
+	var known := {}
+	var ways := PackedVector3Array()
+	ways.resize(at.size())
+	var marks := PackedByteArray()
+	marks.resize(at.size() * 4)
+	for i in range(0, at.size() - 2, 3):
+		if paint[i].a < 0.5:
+			continue
+		var n := (at[i + 1] - at[i]).cross(at[i + 2] - at[i]).normalized()
+		if n.dot(out_way[i] + out_way[i + 1] + out_way[i + 2]) < 0.0:
+			n = -n
+		ways[i] = n
+		for k in 3:
+			var a := i + (k + 1) % 3
+			var b := i + (k + 2) % 3
+			var key := mini(spot[a], spot[b]) * 1048576 + maxi(spot[a], spot[b])
+			# The corner across from this edge in the triangle that had it first.
+			var other: int = known.get_or_add(key, i + k)
+			if other == i + k:
+				continue
+			var first := other - other % 3
+			# Only where the sides turn away from each other. In a fold there is nothing to wear off.
+			if n.dot(ways[first]) < least and n.dot(at[other] - at[a]) < -0.0001:
+				marks[a * 4 + k] = 255
+				marks[b * 4 + k] = 255
+				var j := other % 3
+				marks[(first + (j + 1) % 3) * 4 + j] = 255
+				marks[(first + (j + 2) % 3) * 4 + j] = 255
+	arrays[Mesh.ARRAY_CUSTOM0] = marks
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	return out
+
+
+## A stone with flat, uneven sides. Any two numbers give another one.
+func chunk(middle: Vector3, half: Vector3, color: Color, number: int, turn := 0.0) -> void:
+	var kind := posmod(number, 6)
+	if not _chunks.has(kind):
+		var all := PackedVector4Array()
+		for i in 13:
+			# Six rough sides, and cuts across the corners between them.
+			var n := Vector3.ZERO
+			if i < 6:
+				n[i / 2] = 1.0 if i % 2 else -1.0
+			else:
+				var a := TAU * (i - 6) / 7.0 + kind
+				n = Vector3(cos(a), 0.75 if i % 2 else -0.4, sin(a)).normalized()
+			n = (n + (Vector3(WGHash.unit(71, kind, i), WGHash.unit(72, kind, i), WGHash.unit(73, kind, i)) - Vector3.ONE * 0.5) * 0.35).normalized()
+			all.append(Vector4(n.x, n.y, n.z, (0.88 if i < 6 else 1.02) + 0.14 * WGHash.unit(74, kind, i)))
+		var made := WGPropMeshes.new()
+		for i in all.size():
+			var n := Vector3(all[i].x, all[i].y, all[i].z)
+			var face := WGCrystalMeshes._cut(all, i)
+			for k in range(1, face.size() - 1):
+				made.triangle(face[0], face[k], face[k + 1], n, n, n, Color.WHITE)
+		_chunks[kind] = made
+	var from: WGPropMeshes = _chunks[kind]
+	var put := Basis(Vector3.UP, turn).scaled_local(half)
+	var straight := put.inverse().transposed()
+	for i in from.points.size():
+		points.append(middle + put * from.points[i])
+		normals.append((straight * from.normals[i]).normalized())
+		colors.append(color)
+
+
+## A squared beam with cut corners and pale ends.
+func beam(from: Vector3, to: Vector3, half: float, color: Color, end := Color.TRANSPARENT, flat := 1.0) -> void:
+	var along := (to - from).normalized()
+	var side := along.cross(Vector3.UP if absf(along.y) < 0.9 else Vector3.RIGHT).normalized()
+	var up := side.cross(along)
+	var rim := PackedVector3Array()
+	for c: Vector2 in [Vector2(1, -0.68), Vector2(1, 0.68), Vector2(0.68, 1), Vector2(-0.68, 1), Vector2(-1, 0.68), Vector2(-1, -0.68), Vector2(-0.68, -1), Vector2(0.68, -1)]:
+		rim.append(side * c.x * half + up * c.y * half * flat)
+	var tip := color.lightened(0.28) if end.a == 0.0 else end
+	for i in 8:
+		var a := rim[i]
+		var b := rim[(i + 1) % 8]
+		quad(from + a, to + a, to + b, from + b, color.darkened(0.07 * (i % 3)), (a + b).normalized())
+		triangle(from, from + a, from + b, -along, -along, -along, tip)
+		triangle(to, to + a, to + b, along, along, along, tip)
+
+
+## A smooth round bow through a few places: tusks, ribs and bent poles.
+func bow(path: Array, thick: Array, color: Color, sides := 8, steps := 3) -> void:
+	var line := PackedVector3Array()
+	var r := PackedFloat32Array()
+	for i in path.size() - 1:
+		for k in steps:
+			var t := float(k) / steps
+			line.append((path[i] as Vector3).cubic_interpolate(path[i + 1], path[maxi(i - 1, 0)], path[mini(i + 2, path.size() - 1)], t))
+			r.append(lerpf(thick[i], thick[i + 1], t))
+	line.append(path[-1])
+	r.append(thick[-1])
+	var side := (line[1] - line[0]).cross(Vector3.FORWARD if absf((line[1] - line[0]).normalized().z) < 0.9 else Vector3.UP).normalized()
+	var before := PackedVector3Array()
+	for i in line.size():
+		var along := (line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]).normalized()
+		side = (side - along * side.dot(along)).normalized()
+		var other := along.cross(side)
+		var ring := PackedVector3Array()
+		for k in sides:
+			ring.append((side * cos(TAU * k / sides) + other * sin(TAU * k / sides)))
+		if i > 0:
+			for k in sides:
+				var n := (k + 1) % sides
+				triangle(line[i - 1] + before[k] * r[i - 1], line[i] + ring[k] * r[i], line[i] + ring[n] * r[i], before[k], ring[k], ring[n], color)
+				triangle(line[i - 1] + before[k] * r[i - 1], line[i] + ring[n] * r[i], line[i - 1] + before[n] * r[i - 1], before[k], ring[n], before[n], color)
+		before = ring
+	for k in sides:
+		var along := (line[-1] - line[-2]).normalized()
+		triangle(line[-1] + before[k] * r[-1], line[-1] + along * r[-1] * 0.7, line[-1] + before[(k + 1) % sides] * r[-1], along, along, along, color)
+
+
+## Turns of rope around a pole.
+func rope(at: Vector3, along: Vector3, r: float, turns: int, color: Color, thick := 0.28) -> void:
+	along = along.normalized()
+	for i in turns:
+		var off := at + along * (i - (turns - 1) * 0.5) * thick * 1.7
+		limb(off - along * thick, off + along * thick, r + thick * 0.5, color.darkened(0.12 * (i % 2)), 8)
+
+
+## Paints the light of a fire onto everything around it that faces it.
+func warm(fire: Vector3, reach: float, light: Color, much := 0.55) -> void:
+	for i in points.size():
+		var way := fire - points[i]
+		var near := 1.0 - way.length() / reach
+		if near <= 0.0 or colors[i].a < 0.5 or colors[i].is_equal_approx(Color.WHITE):
+			continue
+		var a := colors[i].a
+		colors[i] = colors[i].lerp(light, clampf(way.normalized().dot(normals[i]) + 0.25, 0.0, 1.0) * near * much)
+		colors[i].a = a
 
 
 func triangle(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, color: Color) -> void:
