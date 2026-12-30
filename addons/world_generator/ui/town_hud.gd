@@ -36,6 +36,8 @@ signal card_wanted
 signal watch_wanted(war: Dictionary)
 ## The player wants to see the commanders and everybody else. id is a goblin to show, or -1.
 signal guild_wanted(id: int)
+## The player wants to see their market.
+signal market_wanted
 
 ## Returns true while the world stands still, such as under a card.
 var busy := func() -> bool: return false
@@ -137,6 +139,8 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	towns.clash.connect(_on_clash)
 	if towns.makes:
 		towns.makes.happened.connect(_on_make)
+	if towns.trade:
+		towns.trade.happened.connect(_on_trade)
 	show_models()
 
 
@@ -284,6 +288,14 @@ func _on_make(who: int, what: String, id: Variant) -> void:
 			var b := towns.building(player, id)
 			_alarms.append({"at": b.at, "left": 12.0, "bad": true})
 			tell("Flooding destroyed a %s. It can be rebuilt once the ground is dry." % describe_building(player, id).trim_prefix("Ruins of a ").get_slice(".", 0))
+
+
+func _on_trade(who: int, what: String, them: int) -> void:
+	if who != player:
+		return
+	match what:
+		"first": tell("First trade with nation %d. Click your Market to see your trades." % (them + 1))
+		"quarrel": announce("Trade with nation %d has stopped because of the fighting." % (them + 1))
 
 
 func _on_war(who: int, what: String, id: int) -> void:
@@ -512,6 +524,11 @@ func _on_input(event: InputEvent) -> void:
 				_click = {}
 				_set_hearth()
 				return
+			if _click.has("market"):
+				_click = {}
+				_let_go()
+				market_wanted.emit()
+				return
 			var id: int = _click.id
 			_click = {}
 			_let_go()
@@ -631,6 +648,8 @@ func _grab(at: Vector2) -> void:
 		watch_wanted.emit(on.war)
 	elif on.has("switch"):
 		run_itself(not towns.towns[player].auto)
+	elif _is_market(on):
+		_click = {"at": at, "market": true}
 	elif on.has("board"):
 		_open_goal(on.board)
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief") or on.get("book", {}).has("raise"):
@@ -745,6 +764,11 @@ func _is_hall(on: Dictionary) -> bool:
 		return false
 	var b := towns.building(player, on.id)
 	return b.get("done", 0.0) >= 1.0 and towns.kinds[b.kind].get("muster", false)
+
+
+## Whether this is the finished market of the player.
+func _is_market(on: Dictionary) -> bool:
+	return on.has("id") and on.get("player", -1) == player and towns.trade != null and towns.trade.market(player).get("id", -1) == on.id
 
 
 func _grab_spy() -> void:
@@ -1188,9 +1212,14 @@ func _cut_out(from: SubViewport) -> void:
 
 
 func _draw_model(id: String, box: Rect2, tint := Color.WHITE) -> void:
+	model_on(self, id, box, tint)
+
+
+## Draws the model of a building or a good on any canvas.
+func model_on(canvas: CanvasItem, id: String, box: Rect2, tint := Color.WHITE) -> void:
 	var i := _order.find(id)
 	if i >= 0 and _models:
-		draw_texture_rect_region(_cut if _cut else _models.get_texture(), box, Rect2(i * _art, 0, _art, _art), tint)
+		canvas.draw_texture_rect_region(_cut if _cut else _models.get_texture(), box, Rect2(i * _art, 0, _art, _art), tint)
 
 
 # --- Drawing -------------------------------------------------------------------------------
@@ -1283,11 +1312,11 @@ static func _rate_color(much: float) -> Color:
 ## The lines of the table beside the stock: { name, food, wood, stone }. Lines that are all nothing are left out.
 func flow_lines(flow: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for one: Array in [["Brought home", "income", 1.0], ["Eaten", "eaten", -1.0], ["New goblins", "born", -1.0], ["Net per minute", "net", 1.0]]:
+	for one: Array in [["Brought home", "income", 1.0], ["Eaten", "eaten", -1.0], ["New goblins", "born", -1.0], ["Traded", "trade", 1.0], ["Net per minute", "net", 1.0]]:
 		var l := {"name": one[0]}
 		for good in WGTowns.GOODS:
 			l[good] = flow[good][one[1]] * one[2]
-		if one[1] in ["income", "net"] or roundi(l.food) != 0:
+		if one[1] in ["income", "net"] or Array(WGTowns.GOODS).any(func(good): return roundi(l[good]) != 0):
 			out.append(l)
 	return out
 
@@ -1583,6 +1612,8 @@ func advice() -> String:
 			return "A building is unfinished. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
 			return "Your Storage Camp needs a hauler. Drop a goblin on it."
+		if b.done >= 1.0 and towns.kinds[b.kind].get("trade", false) and towns.workers(player, b.id) == 0 and towns.trade.find(player):
+			return "Another nation wants to trade. Drop a goblin on your Market."
 	return board.advice()
 
 
@@ -1734,6 +1765,8 @@ func _order_text(target: Dictionary) -> String:
 			return "Build it"
 		if k.has("farm"):
 			return "Tend the mushrooms"
+		if k.get("trade", false):
+			return "Trade with other nations"
 		return "Haul to the hearth" if k.get("line", false) else "Rest here"
 	return "Stand here" if target else ""
 
@@ -1743,7 +1776,11 @@ func describe(who: int, id: int) -> String:
 	var v := towns.villager(who, id)
 	if v.is_empty():
 		return ""
-	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth"}.get(v.job.get("do", ""), "Idle")
+	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
+	if v.has("deal"):
+		text = "On the way to trade with nation %d" % (v.deal.them + 1)
+	elif v.job.get("do", "") == "trade" and v.phase == "back":
+		text = "Returns from trading"
 	if v.job.get("do", "") == "gather":
 		text += " " + str(towns.node(v.job.node).get("id", ""))
 	var parts: PackedStringArray = []
@@ -1796,6 +1833,11 @@ func describe_building(who: int, id: int) -> String:
 		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". No haulers"
 		if who == player:
 			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id))
+	elif k.get("trade", false):
+		var hands := towns.workers(who, id)
+		text += ", %s, %d of %d traders" % ["open" if towns.trade.of(who).open else "closed", hands, k.get("workers", 1)]
+		if who == player:
+			text += ". Click it to trade"
 	elif k.get("muster", false) and who == player:
 		text += ". Click it to see your commanders"
 	elif k.has("farm"):
@@ -1808,7 +1850,7 @@ func describe_building(who: int, id: int) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed or (_settling and not _place.is_empty())
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var one := {} if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card)
 		if _held.has("unit") or one:

@@ -801,7 +801,7 @@ func _put_villagers(eye: Vector3) -> void:
 			var pace := 0.75 if walks else (0.45 if works else 0.0)
 			var stride: float = v.gone / (size * 0.62) if walks else (clock * 1.3 if works else 0.0)
 			var yaw: float = v.yaw + (sin(clock * 0.7 + v.id) * 0.35 if not walks and not works else 0.0)
-			var hauls: bool = v.job.get("do", "") == "haul"
+			var hauls: bool = v.job.get("do", "") == "haul" or v.job.get("do", "") == "trade" and not v.load.is_empty()
 			# Wings are folded, unless somebody is lifted by the scruff of its neck.
 			var wings := -1.0
 			if kind.swims and t.home == "sea" and not hauls:

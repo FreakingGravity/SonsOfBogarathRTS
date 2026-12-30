@@ -14,7 +14,7 @@ signal look_at(cell: Vector2)
 const WIDEST := Vector2(1180, 760)
 const SORTS: PackedStringArray = ["Task", "Name", "Brawn", "Voice", "Nerve", "Charm"]
 const LOVE := Color("#d9607a")
-const DOES := {"gather": "Gathers", "build": "Builds", "farm": "Tends mushrooms", "haul": "Hauls goods"}
+const DOES := {"gather": "Gathers", "build": "Builds", "farm": "Tends mushrooms", "haul": "Hauls goods", "trade": "Trades"}
 
 var armies: WGArmies
 var player := 0
