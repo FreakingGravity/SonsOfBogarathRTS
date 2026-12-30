@@ -29,6 +29,8 @@ var creatures: WGCreatures: set = _set_creatures
 var herds: Array[Dictionary] = []
 var clock := 0.0
 var dirty := true
+## False while the view has no time to sort the herds out again. It has to say yes soon, or set dirty.
+var may_sort := true
 ## True while the towns are played. The creatures of the nations live there then, and not in a herd beside them.
 var settled := false:
 	set(on):
@@ -78,9 +80,15 @@ func _set_creatures(c: WGCreatures) -> void:
 func show_world(world: WGWorld) -> void:
 	herds.clear()
 	_awake.clear()
+	# Many herds are of the same animal.
+	var known := {}
 	if creatures:
 		for h in creatures.herds + creatures.own_herds(world) + creatures.spawned_herds():
-			var kind := creatures.kind_of(h)
+			var kind: Dictionary = known.get(h.animal, {}) if not h.has("base") else {}
+			if kind.is_empty():
+				kind = creatures.kind_of(h)
+				if h.animal != "" and not h.has("base"):
+					known[h.animal] = kind
 			if not _kinds.has(kind.key):
 				_kinds[kind.key] = {"spec": kind, "near": _add(), "far": _add(), "stage": 0}
 			var seen := h.duplicate()
@@ -130,7 +138,7 @@ func refresh(sketch: bool) -> void:
 	material.set_shader_parameter("sketch", sketch)
 	material.set_shader_parameter("clock", clock)
 	var eye := terrain.camera.position
-	if dirty or eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
+	if dirty or may_sort and eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
 		_sort_out(eye)
 	dirty = false
 	moving = not _awake.is_empty()

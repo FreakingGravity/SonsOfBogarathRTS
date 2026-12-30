@@ -41,6 +41,8 @@ var colors: Array[Color] = [Color.WHITE]
 var flags := {}
 var clock := 0.0
 var dirty := true
+## False while the view has no time to set everything up again. It has to say yes soon, or set dirty.
+var may_sort := true
 ## True while time passes and there are villagers close enough to see them move.
 var moving := false
 var running := false
@@ -341,7 +343,7 @@ func refresh(sketch: bool) -> void:
 	_skin.set_shader_parameter("sketch", sketch)
 	_skin.set_shader_parameter("clock", clock)
 	var eye := terrain.camera.position
-	if dirty or eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
+	if dirty or may_sort and eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
 		_sorted_at = eye
 		_put_places(eye)
 		ground.follow(towns, _here(), world, terrain, _cities)
