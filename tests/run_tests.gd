@@ -2561,7 +2561,7 @@ func battles() -> void:
 	var chief := c.chief_of(0)
 	ok(c.order(0, 0, "guard", 1) != "" and c.order(0, 0, "steer", Vector2.ZERO) != "", "shouting only covers go and attack")
 	c.groups[0].at = chief.at + Vector2(400, 0)
-	ok(c.order(0, 0, "go", f.middle).contains("hear"), "shouting does not carry far")
+	ok(c.order(0, 0, "go", f.middle).contains("earshot"), "shouting does not carry far")
 	c.groups[0].at = chief.at
 	var why := c.order(0, 0, "go", f.middle)
 	c.pass_time(4.0)

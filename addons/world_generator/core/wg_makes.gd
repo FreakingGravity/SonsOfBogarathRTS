@@ -13,15 +13,25 @@ extends RefCounted
 ##
 ## Nothing is rolled by chance. All numbers come from 75_makes.json. What a nation has is kept in its town, as
 ## "makes": { home, tool, weapon ({ base, parts (by slot) }), own (pieces it has learned), offers ({ card, parts }) }.
+##
+## The war machines work the same way: "ride" is an animal from around the hearth, a buggy or a bike, and "siege" an
+## engine. A nation has to know the idea that a body "needs". A body is paid for once and kept ("known"), and every gang
+## remembers the one it was trained with. Their pieces are for sale at any time, and those that answer a world card are
+## there once such a card has landed ("seen"). What a gang gets from all this is rig(). See 82_engines.json.
 
-## "offer" (a world card brought pieces), "took" (learned a piece), "base" (changed one) or "ruin" (id is the building).
+## "offer" (a world card brought pieces), "took" (learned a piece), "base" (changed one), "ruin" or "shelled" (id is the building).
 signal happened(player: int, what: String, id: Variant)
 
 const KINDS: PackedStringArray = ["home", "tool", "weapon"]
-const SLOTS := {"home": ["foot", "wall", "roof"], "tool": ["head", "handle", "bag"], "weapon": ["head", "grip", "charm"]}
-const DOES: PackedStringArray = ["floats", "rafts"]
+const MACHINES: PackedStringArray = ["ride", "siege"]
+const ALL: PackedStringArray = ["home", "tool", "weapon", "ride", "siege"]
+const SLOTS := {"home": ["foot", "wall", "roof"], "tool": ["head", "handle", "bag"], "weapon": ["head", "grip", "charm"], "ride": ["harness", "engine", "front"], "siege": ["frame", "load"]}
+const DOES: PackedStringArray = ["floats", "rafts", "wades", "roars", "dazes"]
 ## What a base or a piece can change, by its kind.
-const GIVES := {"home": ["raise"], "tool": ["food", "wood", "stone", "gather", "march"], "weapon": ["health", "pace", "hit", "hurt", "every", "steady", "range", "throw", "throw_every", "stones"]}
+const GIVES := {"home": ["raise"], "tool": ["food", "wood", "stone", "gather", "march"], "weapon": ["health", "pace", "hit", "hurt", "every", "steady", "range", "throw", "throw_every", "stones"],
+	"ride": ["health", "pace", "hit", "hurt", "every", "steady", "trample", "range"], "siege": ["health", "pace", "hurt", "steady", "far", "splash", "load"]}
+## What a machine gets from the weapons of its nation: none of their edge, but what keeps the crew alive.
+const CREW: PackedStringArray = ["health", "steady"]
 ## Ground that counts as beside water for a weapon, in metres.
 const WET := 150.0
 ## This many cards can wait for an answer. After that the oldest is forgotten.
@@ -38,12 +48,19 @@ var _towns: WeakRef
 var _ages: PackedStringArray = []
 ## By biome of the world: which of the woes its ground belongs to, or "".
 var _grounds: PackedStringArray = []
+var _tables: WGTables
+## The animals that can be ridden, by player, for the world they were looked up in.
+var _region := {}
+var _region_of := 0
 
 
 func _init(towns: WGTowns, tables: WGTables) -> void:
 	_towns = weakref(towns)
 	rules = tables.makes
+	_tables = tables
 	for b in tables.make_bases:
+		bases[b.id] = b
+	for b in _mounts(tables):
 		bases[b.id] = b
 	for p in tables.make_parts:
 		parts[p.id] = p
@@ -71,6 +88,11 @@ func of(player: int) -> Dictionary:
 			t.makes = {"own": [], "offers": []}
 			for kind in KINDS:
 				t.makes[kind] = {"base": rules.get("start", {}).get(kind, ""), "parts": {}}
+	if not t.makes.has("seen"):
+		# Older saves don't have machines yet.
+		t.makes.seen = []
+		for kind in MACHINES:
+			t.makes[kind] = {"base": "", "parts": {}, "known": []}
 	return t.makes
 
 
@@ -78,14 +100,28 @@ func base(player: int, kind: String) -> Dictionary:
 	return bases.get(of(player)[kind].base, {}) if exists() else {}
 
 
-## The bases a nation can choose from: those of its own age and of all before.
-func pool(kind: String) -> Array[Dictionary]:
+## The bases a nation can choose from: those of its own age and of all before. Machines also need the idea behind them,
+## and a mount has to live around the hearth, so ask for a player there.
+func pool(kind: String, player := -1) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var now: int = _towns.get_ref().age
 	for id: String in bases:
-		if bases[id].for == kind and _ages.find(bases[id].get("age", "")) <= now:
+		if bases[id].for == kind and _ages.find(bases[id].get("age", "")) <= now and (not kind in MACHINES or _open_to(player, bases[id])):
 			out.append(bases[id])
 	return out
+
+
+func _open_to(player: int, b: Dictionary) -> bool:
+	if player < 0:
+		return true
+	if b.get("needs", "") != "" and not knows(player, b.needs):
+		return false
+	# Whoever rides one already keeps it, wherever the boat goes.
+	return not b.has("animal") or b.id in of(player).ride.known or b.animal in region(player)
+
+
+func knows(player: int, idea: String) -> bool:
+	return float(_t(player).get("war", {}).get("ideas", {}).get(idea, 0.0)) >= 1.0
 
 
 ## The pieces at work, of one kind or of all.
@@ -94,7 +130,7 @@ func fitted(player: int, kind := "") -> Array[Dictionary]:
 	if not exists():
 		return out
 	var m := of(player)
-	for k in KINDS:
+	for k in ALL:
 		if kind == "" or kind == k:
 			for slot: String in m[k].parts:
 				if parts.has(m[k].parts[slot]):
@@ -132,6 +168,131 @@ func boon(player: int, cell: Vector2) -> Dictionary:
 	return out
 
 
+# --- Machines ------------------------------------------------------------------------------
+
+## One base for every wild animal, with a rig that comes from its speed, its toughness and its size.
+static func _mounts(tables: WGTables) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var how: Dictionary = tables.makes.get("mount", {})
+	if how.is_empty():
+		return out
+	var book := WGCreatures.new(null, tables)
+	for a in tables.animals:
+		var made := book.make(a.id, [])
+		if made.is_empty():
+			continue
+		var t: Dictionary = made.traits
+		var size := clampf(made.size, 2.0, 3.6)
+		var rig: Dictionary = how.rig.duplicate(true)
+		rig.name = "%s Riders" % a.name
+		rig.pace = snappedf(float(how.pace[0]) + float(how.pace[1]) * float(t.speed), 0.1)
+		rig.health = snappedf(float(how.health[0]) + float(how.health[1]) * size * float(t.toughness), 0.1)
+		rig.hurt = snappedf(float(rig.hurt) * sqrt(float(t.strength)), 0.01)
+		rig.march = snappedf(float(how.march[0]) + float(how.march[1]) * float(t.speed), 0.01)
+		rig.mount = {"id": a.id, "larger": float(how.size) * size / float(made.size)}
+		if size >= 3.0:
+			# Fewer of the large ones, so that they stay in their lane.
+			rig.folk = int(rig.folk) - 1
+			rig.gap = 24
+		if made.moves.has("air"):
+			rig.flies = true
+		out.append({"id": "mount_" + str(a.id), "for": "ride", "age": how.get("age", "stone"), "needs": how.get("needs", ""), "name": a.name, "text": a.text, "animal": a.id,
+			"rule": "Your goblins ride it and gain its speed and toughness: %s. Takes a harness and a front." % _worth(tables, rig),
+			"slots": how.slots, "cost": how.cost, "color": str(a.get("paint", {}).get("main", "#8a6a48")), "rig": rig})
+	return out
+
+
+## How much faster and tougher riders are than somebody on foot, in words.
+static func _worth(tables: WGTables, rig: Dictionary) -> String:
+	for g in tables.gangs:
+		if g.id == "clubs":
+			var out: PackedStringArray = []
+			for one: Array in [["pace", "%d%% faster", "%d%% slower"], ["health", "%d%% tougher", "%d%% frailer"]]:
+				var by := roundi((float(rig[one[0]]) / float(g[one[0]]) - 1.0) * 100.0)
+				out.append(one[1 if by >= 0 else 2] % absi(by))
+			return " and ".join(out) + (", and it flies" if rig.get("flies", false) else "")
+	return "speed %s, health %s" % [rig.pace, rig.health]
+
+
+## The animals that live in the region of a nation, the closest first. They are those of the herds on the map.
+func region(player: int) -> PackedStringArray:
+	var towns: WGTowns = _towns.get_ref()
+	var world: WGWorld = towns._world
+	if world == null or not rules.has("mount"):
+		return []
+	if _region_of != world.get_instance_id():
+		_region_of = world.get_instance_id()
+		_region.clear()
+		var wild := WGCreatures.new(world, _tables)
+		for t in towns.towns:
+			var at: Vector2 = t.buildings[0].at
+			var layer := WGWorld.layer_of(t.home)
+			var some: Array = wild.herds.filter(func(h): return h.layer == layer and (h.home in ["sea", "flooded"]) == (t.home == "sea"))
+			var far := {}
+			for h: Dictionary in some:
+				far[h.id] = h.cell.distance_to(at) * world.cell_meters()
+			some.sort_custom(func(a, b): return far[a.id] < far[b.id])
+			var out: PackedStringArray = []
+			for h: Dictionary in some:
+				# Nobody has to walk: the closest herd counts, wherever it is.
+				if not h.animal in out and out.size() < int(rules.mount.most) and (out.is_empty() or far[h.id] < float(rules.mount.near)):
+					out.append(h.animal)
+			_region[t.player] = out
+	if not _region.has(player):
+		# A nation that split off knows the animals of the one it left.
+		var from := _t(player).get("rebel", -1) as int
+		_region[player] = region(from) if from >= 0 else PackedStringArray()
+	return _region[player]
+
+
+## What a gang on a machine is like, for WGBattle: the rules of its body times the pieces of the nation, on some ground.
+func rig(player: int, body: String, grounds: PackedStringArray = []) -> Dictionary:
+	if not bases.has(body) or not bases[body].has("rig"):
+		return {}
+	var b: Dictionary = bases[body]
+	var out: Dictionary = b.rig.duplicate(true)
+	out.body = body
+	out.parts = []
+	var mine: Dictionary = of(player)[b.for].parts
+	for slot: String in b.slots:
+		var id: String = mine.get(slot, _drive() if slot == "engine" else "")
+		if not parts.has(id):
+			continue
+		var p: Dictionary = parts[id]
+		out.parts.append(id)
+		for what: String in GIVES[b.for]:
+			var much := float(p.get("gives", {}).get(what, 1.0))
+			for g in grounds:
+				much = maxf(much, float(p.get("on", {}).get(g, {}).get(what, 1.0))) if what != "load" else minf(much, float(p.get("on", {}).get(g, {}).get(what, 1.0)))
+			if out.has(what):
+				out[what] = float(out[what]) * much
+		for d: String in p.get("does", []):
+			out[d] = true
+	return out
+
+
+## The piece that every vehicle begins with.
+func _drive() -> String:
+	for id: String in parts:
+		if parts[id].get("start", false):
+			return id
+	return ""
+
+
+## The pieces for a machine that a nation can have: those it owns, and those for sale.
+func shelf(player: int, kind: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for id: String in parts:
+		if parts[id].for == kind and (id in of(player).own or _for_sale(player, id)):
+			out.append(parts[id])
+	return out
+
+
+func _for_sale(player: int, id: String) -> bool:
+	var p: Dictionary = parts[id]
+	return p.for in MACHINES and (p.from.is_empty() or p.from.any(func(card): return card in of(player).seen))
+
+
 # --- Prices --------------------------------------------------------------------------------
 
 func _short(player: int, cost: Dictionary) -> String:
@@ -150,11 +311,18 @@ func _pay(player: int, cost: Dictionary) -> void:
 # --- Choosing ------------------------------------------------------------------------------
 
 func base_refusal(player: int, id: String) -> String:
-	if not bases.has(id) or not bases[id] in pool(bases[id].for):
+	if not bases.has(id) or not bases[id] in pool(bases[id].for, player):
 		return "Unavailable."
 	if of(player)[bases[id].for].base == id:
 		return "Already in use."
-	return _short(player, bases[id].cost)
+	return _short(player, price(player, id))
+
+
+## What a base or a piece costs a nation. Machines are paid for once.
+func price(player: int, id: String) -> Dictionary:
+	if bases.has(id):
+		return {} if id in of(player)[bases[id].for].get("known", []) else bases[id].cost
+	return {} if id in of(player).own else parts[id].cost
 
 
 ## Changes the base of a kind. Pieces that have no slot on the new one are put away, not lost.
@@ -162,12 +330,18 @@ func take_base(player: int, id: String) -> String:
 	var why := base_refusal(player, id)
 	if why != "":
 		return why
-	_pay(player, bases[id].cost)
+	_pay(player, price(player, id))
 	var mine: Dictionary = of(player)[bases[id].for]
 	mine.base = id
+	if mine.has("known") and not id in mine.known:
+		mine.known.append(id)
 	for slot: String in mine.parts.keys():
 		if not slot in bases[id].slots:
 			mine.parts.erase(slot)
+	if "engine" in bases[id].slots and not mine.parts.has("engine") and _drive() != "":
+		mine.parts.engine = _drive()
+		if not _drive() in of(player).own:
+			of(player).own.append(_drive())
 	happened.emit(player, "base", id)
 	return ""
 
@@ -183,13 +357,13 @@ func fit_refusal(player: int, id: String) -> String:
 		return "Unavailable."
 	var p: Dictionary = parts[id]
 	var m := of(player)
-	if not id in m.own and not offered(player, id):
+	if not id in m.own and not offered(player, id) and not _for_sale(player, id):
 		return "Not discovered yet."
 	if m[p.for].parts.get(p.slot, "") == id:
 		return "Already in use."
 	var b := base(player, p.for)
 	if b.is_empty():
-		return "Choose a %s for it first." % p.for
+		return "Choose a %s for it first." % {"ride": "mount or a vehicle", "siege": "siege engine"}.get(p.for, p.for)
 	if not p.slot in b.slots:
 		return "The %s has no %s slot." % [b.name, p.slot]
 	return "" if id in m.own else _short(player, p.cost)
@@ -221,7 +395,9 @@ func offer(card: String) -> void:
 		return
 	for t: Dictionary in _towns.get_ref().towns:
 		var m := of(t.player)
-		var some: Array = parts.keys().filter(func(id): return card in parts[id].from and not id in m.own)
+		if not card in m.seen:
+			m.seen.append(card)
+		var some: Array = parts.keys().filter(func(id): return card in parts[id].from and not id in m.own and not parts[id].for in MACHINES)
 		if some.is_empty() or m.offers.any(func(o): return some.any(func(id): return id in o.parts)):
 			continue
 		var now: float = _towns.get_ref().clock
@@ -338,15 +514,20 @@ func _drown(world: WGWorld) -> void:
 		if not does(t.player, "floats"):
 			for b: Dictionary in t.buildings.slice(1):
 				if not b.get("ruin", false) and drowned(t, b):
-					b.ruin = true
-					b.done = 0.0
-					towns.leave(t, b.id)
-					happened.emit(t.player, "ruin", b.id)
+					wreck(t.player, b, "ruin")
 		for v: Dictionary in t.folk:
 			if v.phase != "held" and not towns._stands(t.home, v.at) and towns.nature(t.player).get("ways", []).is_empty():
 				v.at = towns._beside(t, t.buildings[0], v.id)
 				v.was = v.at
 				towns._begin(t, v)
+
+
+## Turns a building into a ruin. how is what happened tells: "ruin" for water, "shelled" for a star.
+func wreck(player: int, b: Dictionary, how: String) -> void:
+	b.ruin = true
+	b.done = 0.0
+	_towns.get_ref().leave(_t(player), b.id)
+	happened.emit(player, how, b.id)
 
 
 ## What it costs to put a ruin up again.
@@ -415,12 +596,36 @@ func think(player: int) -> void:
 		if rich.call(one.cost):
 			take_base(player, one.id)
 			return
+	if _think_of_machines(player, rich):
+		return
 	# Not everybody lives in the same kind of home either.
 	if m.home.parts.is_empty() and m.home.base == str(rules.start.get("home", "")) and not m.own.is_empty():
 		var some := pool("home")
 		var one := some[_turn(player, "home".hash()) % some.size()]
 		if one.id != m.home.base and rich.call(one.cost):
 			take_base(player, one.id)
+
+
+## A mount or a vehicle, an engine, and now and then a piece for them. Whoever knows how to call a star does.
+func _think_of_machines(player: int, rich: Callable) -> bool:
+	if not _t(player).buildings.any(func(b): return b.kind == "yard" and b.done >= 1.0):
+		return false
+	var m := of(player)
+	for kind in MACHINES:
+		var some := pool(kind, player)
+		if some.is_empty():
+			continue
+		var one := some[_turn(player, kind.hash()) % some.size()]
+		if kind == "siege" and some[-1].rig.get("shells", false):
+			one = some[-1]
+		if (m[kind].base == "" or one.rig.get("shells", false) and m[kind].base != one.id) and rich.call(price(player, one.id)):
+			return take_base(player, one.id) == ""
+		if m[kind].base == "":
+			continue
+		for p in shelf(player, kind):
+			if not p.id in m.own and p.slot in base(player, kind).slots and not m[kind].parts.has(p.slot) and rich.call(p.cost) and _turn(player, p.id.hash()) % 2 == 0:
+				return fit(player, p.id) == ""
+	return false
 
 
 ## Where nothing that a card brought has a place, a nation can change the base for one of the pieces.

@@ -1,0 +1,60 @@
+{
+	"makes": {
+		"mount": {
+			"near": 1800, "most": 6,
+			"slots": ["harness", "front"],
+			"cost": {"food": 40, "wood": 10},
+			"rig": {"folk": 4, "act": "trample", "slots": 1, "cost": {"food": 55, "wood": 15}, "seconds": 24, "hit": 0.6, "hurt": 1.0, "every": 2.2, "steady": 1.3, "trample": 0.3, "run": 125, "gap": 17},
+			"pace": [19, 13], "health": [4, 1.7], "size": 4.6, "march": [0.9, 0.4]
+		}
+	},
+	"make_bases": [
+		{"id": "buggy", "for": "ride", "age": "stone", "needs": "wheel", "name": "Buggy", "text": "Four stone wheels, a hull of ribs and one seat too few.", "rule": "Three buggies that circle the enemy and throw stones from the back seat. Takes a harness, a drive and a front.", "slots": ["harness", "engine", "front"], "cost": {"wood": 60, "stone": 60}, "color": "#a27044",
+			"rig": {"name": "Buggies", "folk": 3, "act": "skirmish", "slots": 2, "cost": {"wood": 70, "stone": 50}, "seconds": 34, "health": 24, "pace": 38, "hit": 0.6, "hurt": 2.2, "every": 2.4, "steady": 1.8, "range": 150, "keep": 78, "throw": 0.62, "throw_every": 0.55, "stones": 60, "pick_up": 6, "gap": 25, "march": 1.4}},
+		{"id": "bike", "for": "ride", "age": "stone", "needs": "wheel", "name": "Bike", "text": "Two wheels, one saddle, no brakes.", "rule": "Five bikes that race through a gang and are gone before it can strike back. Takes a drive and a front.", "slots": ["engine", "front"], "cost": {"wood": 45, "stone": 35}, "color": "#c98f3f",
+			"rig": {"name": "Bikers", "folk": 5, "act": "trample", "slots": 1, "cost": {"wood": 45, "stone": 35}, "seconds": 28, "health": 6, "pace": 42, "hit": 0.55, "hurt": 1.0, "every": 2.0, "steady": 1.1, "trample": 0.45, "run": 150, "gap": 14, "march": 1.5}},
+		{"id": "catapult", "for": "siege", "age": "stone", "needs": "siege_craft", "name": "Catapult", "text": "A bent tree, a rope and a very heavy stone.", "rule": "Throws stones over the heads of others. Whoever stands close together is hit together. Takes a frame and a load.", "slots": ["frame", "load"], "cost": {"wood": 70, "stone": 40}, "color": "#8a5c37",
+			"rig": {"name": "Catapult", "folk": 4, "act": "siege", "slots": 1, "cost": {"wood": 60, "stone": 45}, "seconds": 34, "health": 5, "pace": 14, "hit": 0.4, "hurt": 3.6, "every": 2.6, "steady": 1.4, "far": 300, "near": 80, "splash": 28, "load": 5.0, "shot": "stone", "flight": 95, "breaks": 6, "march": 0.8}},
+		{"id": "ballista", "for": "siege", "age": "stone", "needs": "siege_craft", "name": "Ballista", "text": "A bow so large that two goblins have to draw it.", "rule": "Shoots a bolt that goes through several foes in a row. Best against beasts and vehicles. Takes a frame and a load.", "slots": ["frame", "load"], "cost": {"wood": 80, "stone": 25}, "color": "#7d6b3c",
+			"rig": {"name": "Ballista", "folk": 4, "act": "siege", "slots": 1, "cost": {"wood": 65, "stone": 30}, "seconds": 32, "health": 5, "pace": 16, "hit": 0.4, "hurt": 7.0, "every": 2.6, "steady": 1.4, "far": 270, "near": 30, "splash": 5, "pierce": 3, "load": 4.0, "shot": "bolt", "flight": 260, "breaks": 2, "march": 0.85}},
+		{"id": "star_mortar", "for": "siege", "age": "stone", "needs": "falling_star", "name": "Star Mortar", "text": "A crystal hums in the barrel. Then a star falls somewhere else.", "rule": "Magic artillery. Shells the whole battlefield, and towns from 900 m away. Takes a frame and a load.", "slots": ["frame", "load"], "cost": {"wood": 120, "stone": 200}, "color": "#8a4fb4",
+			"rig": {"name": "Star Mortar", "folk": 5, "act": "siege", "slots": 2, "cost": {"food": 40, "wood": 110, "stone": 130}, "seconds": 60, "health": 5, "pace": 10, "hit": 0.4, "hurt": 5.5, "every": 2.6, "steady": 1.8, "far": 640, "near": 120, "splash": 44, "load": 8.5, "shot": "star", "flight": 120, "breaks": 14, "shock": 0.22, "march": 0.65, "shells": true}}
+	],
+	"make_parts": [
+		{"id": "hide_barding", "for": "ride", "slot": "harness", "from": [], "name": "Hide Barding", "text": "Layers of hide where the arrows would go.", "rule": "Riders endure 25% more, and are a little slower.", "cost": {"food": 40, "wood": 15}, "gives": {"health": 1.25, "pace": 0.95}, "color": "#8d6a4c"},
+		{"id": "ram_horns", "for": "ride", "slot": "front", "from": [], "name": "Ram Horns", "text": "Two horns, bound to the front with wet leather.", "rule": "Riders hurt 20% more.", "cost": {"wood": 20, "stone": 35}, "gives": {"hurt": 1.2}, "color": "#cfc3a6"},
+		{"id": "bogarite_drive", "for": "ride", "slot": "engine", "from": [], "start": true, "name": "Bogarite Drive", "text": "A crystal in a cage of bone. It pulls towards the horizon.", "rule": "Magic. Every buggy and bike starts with it. 15% faster, and it makes no sound.", "cost": {}, "gives": {"pace": 1.15}, "color": "#a45fe0"},
+		{"id": "gas_drive", "for": "ride", "slot": "engine", "from": [], "name": "Marsh Gas Drive", "text": "Swamp gas, a spark and a pipe of baked clay.", "rule": "Gas. Hurts and endures 10% more, and its noise drains the courage of foes nearby.", "cost": {"wood": 30, "stone": 40}, "gives": {"hurt": 1.1, "health": 1.1}, "does": ["roars"], "color": "#8f9a45"},
+		{"id": "float_skins", "for": "ride", "slot": "harness", "from": ["weeping_cap", "low_moon"], "name": "Float Skins", "text": "Air sewn into hide. It carries more than it should.", "rule": "Riders cross fords at full speed, and are 15% faster beside water.", "cost": {"food": 45}, "does": ["wades"], "on": {"wet": {"pace": 1.15}}, "color": "#7f97a8"},
+		{"id": "snow_runners", "for": "ride", "slot": "harness", "from": ["pale_helm", "white_feathers"], "name": "Snow Runners", "text": "Curved bone that glides where feet and wheels sink in.", "rule": "Riders are 5% faster, and 25% faster on snow.", "cost": {"wood": 45}, "gives": {"pace": 1.05}, "on": {"cold": {"pace": 1.25}}, "color": "#a9cfe0"},
+		{"id": "spore_lamp", "for": "ride", "slot": "front", "from": ["violet_cough"], "name": "Spore Lamp", "text": "It smolders in front and leaves a violet trail.", "rule": "Riders hurt 10% more, and 35% more on blight.", "cost": {"food": 30, "stone": 20}, "gives": {"hurt": 1.1}, "on": {"blight": {"hurt": 1.35}}, "color": "#a45f98"},
+		{"id": "dust_screen", "for": "ride", "slot": "front", "from": ["long_thirst", "golden_rain"], "name": "Dust Screen", "text": "Stretched cloth that takes the sand so that eyes don't.", "rule": "Riders are 5% faster, and 20% faster on dry land.", "cost": {"food": 15, "wood": 25}, "gives": {"pace": 1.05}, "on": {"dry": {"pace": 1.2}}, "color": "#d9b56a"},
+
+		{"id": "log_wheels", "for": "siege", "slot": "frame", "from": [], "name": "Log Wheels", "text": "Whole slices of an old tree.", "rule": "Siege engines roll 35% faster.", "cost": {"wood": 45}, "gives": {"pace": 1.35}, "color": "#a27044"},
+		{"id": "hide_screen", "for": "siege", "slot": "frame", "from": [], "name": "Hide Screen", "text": "A wall that comes along.", "rule": "The crew endures 45% more.", "cost": {"food": 35, "wood": 20}, "gives": {"health": 1.45}, "color": "#8d6a4c"},
+		{"id": "anchor_spades", "for": "siege", "slot": "frame", "from": ["weeping_cap", "low_moon"], "name": "Anchor Spades", "text": "They bite into wet ground and hold.", "rule": "Loads 10% faster, and 25% faster beside water.", "cost": {"wood": 25, "stone": 30}, "gives": {"load": 0.9}, "on": {"wet": {"load": 0.8}}, "color": "#7f97a8"},
+		{"id": "ice_shot", "for": "siege", "slot": "load", "from": ["pale_helm", "white_feathers"], "name": "Ice Shot", "text": "It breaks into a thousand edges.", "rule": "Shots hurt 10% more, and 35% more on snow.", "cost": {"stone": 45}, "gives": {"hurt": 1.1}, "on": {"cold": {"hurt": 1.35}}, "color": "#a9cfe0"},
+		{"id": "spore_jars", "for": "siege", "slot": "load", "from": ["violet_cough"], "name": "Spore Jars", "text": "Thin clay, packed with violet dust.", "rule": "Whoever is hit stands dazed for a moment.", "cost": {"food": 40, "stone": 15}, "does": ["dazes"], "color": "#7b4a92"},
+		{"id": "fire_pots", "for": "siege", "slot": "load", "from": ["long_thirst", "golden_rain"], "name": "Fire Pots", "text": "Resin and embers. They burn best where nothing is left to drink.", "rule": "Shots reach 20% wider, and hurt 30% more on dry land.", "cost": {"wood": 40}, "gives": {"splash": 1.2}, "on": {"dry": {"hurt": 1.3}}, "color": "#d9782c"}
+	],
+	"ideas": [
+		{"id": "wheel", "name": "The Wheel", "text": "A stone that is round enough goes on by itself.", "rule": "Opens the buggy and the bike in Crafting.", "branch": "tech", "needs": "fourth_name", "cost": {"food": 60, "wood": 100, "stone": 80}, "seconds": 120, "gives": {}},
+		{"id": "siege_craft", "name": "Siege Craft", "text": "The elders bend a tree until it wants to throw something.", "rule": "Opens the catapult and the ballista in Crafting.", "branch": "tech", "needs": "fourth_name", "cost": {"food": 60, "wood": 120, "stone": 60}, "seconds": 120, "gives": {}},
+		{"id": "falling_star", "name": "The Falling Star", "text": "The last thing the Stone Age learns: how to make the sky fall on somebody else.", "rule": "Opens the Star Mortar in Crafting, a magic artillery for long barrages.", "branch": "bogarite", "last": true, "needs": "siege_craft", "cost": {"food": 200, "wood": 220, "stone": 260}, "seconds": 300, "gives": {}}
+	],
+	"army": {
+		"shell": {"reach": 900, "every": 16, "shells": 5, "flight": 7}
+	},
+	"gangs": [
+		{"id": "riders", "name": "Riders", "act": "trample", "rides": "ride", "text": "Speed first, questions later.", "rule": "Goblins on what you chose in Crafting: an animal from your region, a buggy or a bike.",
+			"slots": 1, "cost": {"food": 55, "wood": 15}, "seconds": 24, "folk": 4, "health": 8.8, "pace": 32, "hit": 0.6, "hurt": 1.0, "every": 2.2, "steady": 1.3, "trample": 0.3, "run": 125},
+		{"id": "siege", "name": "Siege Crew", "act": "siege", "rides": "siege", "text": "Slow to arrive, and hard to ignore.", "rule": "A crew with the engine you chose in Crafting: a catapult, a ballista or a Star Mortar. Keep foes away from it.",
+			"slots": 1, "cost": {"wood": 60, "stone": 45}, "seconds": 34, "folk": 4, "health": 5, "pace": 14, "hit": 0.4, "hurt": 3.6, "every": 2.6, "steady": 1.4, "far": 300, "near": 80, "splash": 28, "load": 5.0, "shot": "stone", "flight": 95, "breaks": 6}
+	],
+	"battle_plans": [
+		{"id": "stone_rain", "gangs": ["slings", "shields", "siege", "slings", "drums", "shields"]},
+		{"id": "stampede", "gangs": ["ragers", "riders", "tuskers", "ragers", "clubs"]},
+		{"id": "quiet_ones", "gangs": ["sneaks", "clubs", "riders", "sneaks", "slings", "shields"]},
+		{"id": "slow_wall", "gangs": ["shields", "siege", "drums", "clubs", "slings", "shields"]}
+	]
+}
