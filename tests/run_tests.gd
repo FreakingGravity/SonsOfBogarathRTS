@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, warships. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, warships, land. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "warships", "machines", "machines_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "warships", "machines", "machines_screen", "land"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2311,7 +2311,17 @@ func town_screen() -> void:
 	var t: WGTowns = ui._towns
 	ok(hud.visible and t.clock > 0.0, "time passes for an open town")
 	ok(view.towns.seen.any(func(v): return v.player == 0), "its villagers are on show")
-	ok(hud._shelf.size() == t.kinds.size() - 1, "everything that can be built lies on the shelf")
+	var on_shelf := 0
+	for part in hud.shelves():
+		hud.tab = part
+		hud.queue_redraw()
+		await process_frame
+		await process_frame
+		on_shelf += hud._shelf.size()
+	hud.tab = "town"
+	ok(on_shelf == t.kinds.size() - 1, "everything that can be built lies on one of the shelves")
+	await process_frame
+	await process_frame
 	ui._town_tools._pause.button_pressed = true
 	await process_frame
 	var stopped := t.clock
@@ -3581,7 +3591,8 @@ func cities() -> void:
 		ok(plots == WGCity.plots(habit, salt) and apart, "%s: the template is always the same, and its plots don't overlap" % habit)
 		ok(plots.filter(func(p): return p.role == "home").size() >= 12 and plots.filter(func(p): return p.role == "work").size() >= 6 and plots.any(func(p): return p.role == "edge"), "%s: it has plots for homes, work and totems" % habit)
 		for kind in t.kinds:
-			if t.kinds[kind].get("start", false):
+			# A new city has no place in the plan of the first one, and pits stand on their deposit.
+			if t.kinds[kind].get("start", false) or t.kinds[kind].get("found", false) or t.kinds[kind].has("on"):
 				continue
 			var some := t.places(0, kind)
 			ok(some.size() > 0 and some.all(func(p): return t._ground_refusal(me, kind, p.at) == "" and t.owner_at(p.at) == 0), "%s: free plots for a %s (%d)" % [habit, kind, some.size()])
@@ -3745,7 +3756,7 @@ func spies() -> void:
 	sp.order(me, {"steal": them})
 	gone.call(func(): return s.phase == "take", 900.0)
 	var had: float = 0.0
-	for good in WGTowns.GOODS:
+	for good in WGTowns.ALL:
 		t.towns[them].goods[good] = 0.0
 	t.towns[them].goods.wood = 90.0
 	ok(gone.call(func(): return sp.carries(s), 60.0) and s.load == {"wood": float(tables.spy.sack)} and t.towns[them].goods.wood < 60.0, "without anything rare it takes one sack")
@@ -4632,7 +4643,7 @@ func handbook() -> void:
 	for g in t.gangs:
 		ok(g.has("animal") or g.id in WGHandbook.SHEETS.units[1], "%s has its picture" % g.name)
 	for b in t.town_buildings:
-		ok(b.id in WGHandbook.SHEETS.models[1], "%s has its picture" % b.name)
+		ok(WGHandbook.SHEETS.values().any(func(s): return b.id in s[1]), "%s has its picture" % b.name)
 	# The numbers follow the tables.
 	t.campaign.city_folk = 77
 	t.campaign.doom_seconds = 1200.0
@@ -5159,7 +5170,7 @@ func makes() -> void:
 	# One piece for each round, even when its cards land minutes apart.
 	for o in t.towns:
 		o.makes = {"own": [], "offers": [], "home": {"base": "bone_hut", "parts": {}}, "tool": {"base": "", "parts": {}}, "weapon": {"base": "", "parts": {}}}
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 90.0, "hides": 90.0, "bone": 90.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	k.offer("weeping_cap", 1001)
 	t.clock += 100.0
 	k.offer("violet_cough", 1001)
@@ -6161,3 +6172,140 @@ func machines_screen() -> void:
 	ui.queue_free()
 	root.size = small
 	await process_frame
+## Cities, deposits of scarce goods, and land that armies claim and take.
+func land() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5})
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, null)
+	var m := w.cell_meters()
+	for n in t.towns:
+		n.auto = false
+		var near := t.grounds.filter(func(g): return g.home == n.home and g.at.distance_to(n.buildings[0].at) * m < 700.0)
+		ok(near.size() >= 1, "nation %d has a deposit nearby" % n.player)
+	ok(Array(WGTowns.RARE).all(func(good): return t.grounds.any(func(g): return g.good == good)), "every scarce good lies somewhere")
+	ok(t.grounds.all(func(g): return t._stands(g.home, g.at)), "goblins can stand on every deposit")
+	# A pit on the deposit of the town.
+	var me: Dictionary = t.towns[0]
+	_rich(t, a, 0)
+	var home: Vector2 = t.hearth(0).at
+	var works := {}
+	for kind: String in t.kinds:
+		if t.kinds[kind].has("on"):
+			works[t.kinds[kind].on] = kind
+	var mine: Array = t.grounds.filter(func(g): return g.home == me.home)
+	mine.sort_custom(func(x, y): return x.at.distance_to(home) < y.at.distance_to(home))
+	var g: Dictionary = mine[0]
+	ok(t.owner_at(g.at, me.home) == 0, "the closest deposit is inside the border")
+	ok(t.build(0, works[g.good], home + Vector2(120, 0) / m) != "", "a pit needs a deposit")
+	var other: String = works[WGTowns.RARE[(WGTowns.RARE.find(g.good) + 1) % 3]]
+	ok(t.build(0, other, g.at) != "", "and the right one")
+	ok(t.build(0, works[g.good], g.at) == "" and t.works_on(g).size() > 0, "it stands on the deposit")
+	ok(t.build(0, works[g.good], g.at) != "", "but only once")
+	t.finish(me, t.works_on(g))
+	var had: float = me.goods[g.good]
+	ok(t.assign(0, me.folk[0].id, {"id": t.works_on(g).id}) == "", "a goblin works there")
+	for i in 150:
+		a.pass_time(1.0)
+	ok(me.goods[g.good] > had, "and brings home %s" % g.good)
+	# Paying with scarce goods.
+	me.goods.hides = 0.0
+	ok(a.lacks(0, a.kinds.shields.cost) != "", "shields need hides")
+	me.goods.hides = 5000.0
+	ok(a.lacks(0, a.kinds.shields.cost) == "", "and get them")
+	# An army claims a far deposit.
+	var one := _first(a, 0)
+	ok(a.recruit(0, one.id, "clubs") == "" and a.recruit(0, one.id, "slings") == "", "an army is trained")
+	for i in 120:
+		a.pass_time(1.0)
+	var far: Dictionary = {}
+	for some: Dictionary in mine:
+		if t.owner_at(some.at, me.home) == -1 and a.order_refusal(0, one.id, {"cell": some.at}) == "":
+			far = some
+			break
+	ok(not far.is_empty(), "there is a deposit nobody owns")
+	var refused := t.refusal(0, "totem", far.at + Vector2(0, 70) / m)
+	ok(refused.contains("border"), "a totem can't go there from afar (%s)" % refused)
+	ok(a.order(0, one.id, {"cell": far.at}) == "", "the army marches there")
+	for i in 400:
+		a.pass_time(1.0)
+		if one.path.is_empty():
+			break
+	ok(t._army_at(0, one.at) == one, "it stands there with its hands free")
+	var put := false
+	for i in 24:
+		put = put or t.build(0, "totem", one.at + Vector2.from_angle(i * 2.4) * (8.0 + i * 3.0) / m) == ""
+	ok(put, "beside it a totem can be set down")
+	var totem: Dictionary = me.buildings[-1]
+	for i in 200:
+		a.pass_time(1.0)
+	ok(totem.done >= 1.0 and t.owner_at(far.at, me.home) == 0, "the army builds it, and the deposit is claimed")
+	# Somebody else pulls it down.
+	var them: Dictionary = t.towns.filter(func(n): return n.player != 0 and n.home == me.home and not t.march(n.player, t.hearth(n.player).at, totem.at).is_empty())[0]
+	_rich(t, a, them.player)
+	var foe := _first(a, them.player)
+	a.recruit(them.player, foe.id, "clubs")
+	a.recruit(them.player, foe.id, "clubs")
+	for i in 120:
+		a.pass_time(1.0)
+	a.order(0, one.id, {"home": true})
+	for i in 400:
+		a.pass_time(1.0)
+	ok(a.order(them.player, foe.id, {"player": 0, "raze": t.hearth(0).id}) != "", "a hearth can't be pulled down")
+	var why := a.order(them.player, foe.id, {"player": 0, "raze": totem.id})
+	ok(why == "", "a totem can (%s)" % why)
+	var wood: float = them.goods.wood
+	foe.at = totem.at
+	foe.path = PackedVector2Array()
+	a.pass_time(5.0)
+	ok(totem.get("fall", 0.0) > 0.0 and me.buildings.has(totem), "that takes a while")
+	a.pass_time(60.0)
+	ok(not me.buildings.has(totem) and them.goods.wood > wood, "it falls, and half of its price is theirs")
+	ok(t.owner_at(far.at, me.home) == them.player, "and their own totem takes the land")
+	# A second city.
+	ok(t.build(0, "new_hearth", home + Vector2(300, 0) / m) != "", "a city can't stand beside another one")
+	while me.folk.size() < 12:
+		t._add_villager(me, me.folk.size())
+	me.goods.merge({"food": 5000.0, "wood": 5000.0, "stone": 5000.0}, true)
+	var spot := Vector2.INF
+	for i in 400:
+		var cell := home + Vector2.from_angle(i * 2.4) * (1000.0 + i * 6.0) / m
+		if t.refusal(0, "new_hearth", cell) == "":
+			spot = cell
+			break
+	ok(spot != Vector2.INF, "but there is room further out")
+	var armies_before := a.most_armies(0)
+	var folk_before := t._most(me)
+	ok(t.build(0, "new_hearth", spot) == "" and t.hearths(0).size() == 1, "settlers set out")
+	var city: Dictionary = me.buildings[-1]
+	ok(t.workers(0, city.id) == int(t.kinds.new_hearth.settlers), "three of them")
+	for i in 500:
+		a.pass_time(1.0)
+		if city.done >= 1.0:
+			break
+	ok(city.done >= 1.0 and t.hearths(0).size() == 2, "they found the city")
+	ok(a.most_armies(0) == armies_before + 1 and t._most(me) == folk_before + int(tables.town.city_folk), "with room for an army and more goblins")
+	ok(a.order(0, one.id, {"home": true, "base": city.id}) == "" and a.base_of(0, one) == city, "an army moves there")
+	for i in 400:
+		a.pass_time(1.0)
+	ok(a.is_home(0, one) and one.at.distance_to(city.at) * m < 200.0, "and is at home there")
+	# Saving, also from before there were deposits.
+	var saved := t.to_dict()
+	var again := WGTowns.from_dict(bytes_to_var(var_to_bytes(saved)), w, tables)
+	ok(again.hearths(0).size() == 2 and str(again.grounds) == str(t.grounds), "cities and deposits are saved")
+	saved = saved.duplicate(true)
+	saved.erase("grounds")
+	for n: Dictionary in saved.towns:
+		for good in WGTowns.RARE:
+			n.goods.erase(good)
+	again = WGTowns.from_dict(bytes_to_var(var_to_bytes(saved)), w, tables)
+	ok(not again.grounds.is_empty() and again.towns.all(func(n): return n.goods.has("flint")), "an older save gets deposits and starts with some scarce goods")
+	again.pass_time(20.0)
+	# The city falls.
+	ok(a.capture(0, t.hearth(0).id, them.player) == -1, "the first hearth can't be taken")
+	var theirs := t.hearths(them.player).size()
+	var taken := a.capture(0, city.id, them.player)
+	ok(taken >= 0 and t.hearths(0).size() == 1 and t.hearths(them.player).size() == theirs + 1, "another city can")
+	ok(a.base_of(0, one) == t.hearth(0) and a.most_armies(0) == armies_before, "its army has to go back to the first one")
+	a.pass_time(60.0)
+	ok(t.owner_at(city.at, me.home) == them.player, "and the land around it changes hands")

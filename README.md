@@ -279,11 +279,18 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 
 `tables/70_towns.json` has everything about towns. `town` holds the rules: goods to begin with, seconds to gather,
 walking speed, what a villager eats, how many metres a hearth may be carried at the start (`settle`, 0 for not at all), and the `plan` that nations follow when they run themselves.
-`town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
+`town_buildings` lists what can be built. `cost` is in any of the six goods, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
 be hauled on) `train` (armies and spies train there) and `muster` (commanders are picked there) say what it does. `plot` says where it belongs on
 the template of a town: `home`, `work`, `store` (near places to gather) or `edge` (by a road out of town). A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
 hut. `town_lines` is what goblins say, unless the player has picked another way of speaking.
+
+Cities and land: `shelf` is the tab a building lies on (`shelves` names them). `found` makes a building the hearth of a
+new city, with `settlers`. `on` is the good whose deposit it stands on, `much` what a worker brings from there. `field`
+lets armies build it on free land, `claims` marks land, and `topple` is how many seconds an army needs to pull it down
+(without it, nobody can). `sight`, `slow`, `base`, `firm` and `guard` are what the watch fire, the fence, the war camp and
+the mound do. In `town`, `stuff` describes the goods, `ground_near` and `ground_out` say how many metres from a hearth
+the deposits lie, `city_apart` how far cities stay from each other and `city_folk` how many goblins each one makes room for.
 
 `tables/75_makes.json` has the homes, tools and weapons. `make_bases` are the bases: what they are `for` (home, tool or
 weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
@@ -546,7 +553,8 @@ func _process(delta):
 Orders are the only thing that changes a town, and time moves in fixed steps without chance. The same orders at
 the same time give the same towns on every computer. `towns.owner_at(cell)` says whose land it is,
 `towns.supply_lines(player)` gives the way from every camp to the hearth. Only armies can rob them, see below.
-`towns.clash` tells when a foreign army is on somebody's land, and where.
+`towns.clash` tells when a foreign army is on somebody's land, and where. `towns.hearths(player)` are the cities of a nation,
+`towns.grounds` the deposits (`works_on(ground)` is the building on one), and `armies.capture(from, city, by)` hands a city over.
 
 ### Armies and battles
 

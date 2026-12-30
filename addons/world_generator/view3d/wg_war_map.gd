@@ -353,6 +353,13 @@ func _draw_marks() -> void:
 		if on and w.player < towns.towns.size():
 			huts = 1 + towns.towns[w.player].buildings.filter(func(b): return b.done >= 1.0).size() / 2
 		WGWarMapArt.town(_marks, p, s, _color(w.player), huts, w.home == "sea", view.towns.flags.get(w.player))
+	if on:
+		# The cities a nation founded or took.
+		for t in towns.towns:
+			for b: Dictionary in towns.hearths(t.player).slice(1) if t.home != "deep" else []:
+				var p := spot(b.at)
+				if p != Vector2.INF:
+					WGWarMapArt.town(_marks, p, s * 0.72, _color(t.player), 2, t.home == "sea", view.towns.flags.get(t.player))
 	_draw_armies(s)
 	for w in homes:
 		var p := spot(Vector2(w.pos) + middle)
@@ -393,7 +400,7 @@ func _armies() -> Array[Dictionary]:
 				continue
 			if armies.is_home(t.player, a):
 				# In a row beside the town instead of on top of it.
-				p = spot(armies.towns.hearth(t.player).at) + Vector2(1.9 + 1.6 * (home / 2), -0.35 + 1.25 * (home % 2)) * _size()
+				p = spot(armies.base_of(t.player, a).at) + Vector2(1.9 + 1.6 * (home / 2), -0.35 + 1.25 * (home % 2)) * _size()
 				home += 1
 			out.append({"player": t.player, "army": a.id, "at": p, "of": a, "gangs": gangs})
 	return out

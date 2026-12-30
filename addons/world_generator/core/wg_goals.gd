@@ -59,6 +59,11 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	facts["power"] = func(p): return armies.bogarite.nations[p].power if armies and armies.bogarite and p < armies.bogarite.nations.size() else 0.0
 	facts["traders"] = func(p): return towns.towns[p].folk.filter(func(v): return v.job.get("do", "") == "trade").size()
 	facts["trades"] = func(p): return towns.trade.count(p) if towns.trade else 0
+	facts["cities"] = func(p): return towns.hearths(p).size()
+	facts["deposits"] = func(p): return _worked(p)
+	facts["free_deposits"] = func(p): return _deposits(p, true).size()
+	facts["far_deposits"] = func(p): return _deposits(p, false).size()
+	facts["claims"] = func(p): return towns.towns[p].buildings.filter(func(b): return b.kind == "totem" and b.done >= 1.0).size()
 	if campaign:
 		facts["embers"] = func(p): return campaign.stands[p].taken
 		facts["embers_home"] = func(p): return campaign.stands[p].home
@@ -74,6 +79,8 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	places["danger"] = func(p): return towns.hearth(danger(p).player).at if danger(p).player >= 0 else NOWHERE
 	places["market"] = func(p): return towns.trade.market(p).get("at", NOWHERE) if towns.trade and towns.trade.exists() else NOWHERE
 	places["home"] = func(p): return towns.hearth(p).at
+	places["deposit"] = func(p): return _nearest(p, _deposits(p, true).map(func(g): return g.at))
+	places["far_deposit"] = func(p): return _nearest(p, _deposits(p, false).map(func(g): return g.at))
 
 
 func _gangs(player: int) -> Array:
@@ -92,6 +99,16 @@ func _rivals(player: int) -> Array:
 ## The wild crystals that armies of this nation can hold.
 func _crystals(player: int) -> Array:
 	return towns._world.crystals.filter(func(c): return c.kind == "wild" and c.layer == towns.layer_of(player))
+
+
+## How many deposits of rare goods a nation works on.
+func _worked(player: int) -> int:
+	return towns.towns[player].buildings.filter(func(b): return towns.kinds[b.kind].has("on") and b.done >= 1.0).size()
+
+
+## The deposits nobody works on, on the land of a nation or beyond every border.
+func _deposits(player: int, mine: bool) -> Array:
+	return towns.grounds.filter(func(g): return g.home == towns.towns[player].home and towns.works_on(g).is_empty() and towns.owner_at(g.at, g.home) == (player if mine else -1))
 
 
 func _nearest_crystal(player: int) -> Vector2:

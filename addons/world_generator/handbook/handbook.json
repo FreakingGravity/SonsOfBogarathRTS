@@ -18,10 +18,10 @@
 		]},
 		{"id": "screen", "group": "Playing", "title": "The screen", "text": [
 			{"picture": "town", "marks": [[0.224, 0.09], [0.224, 0.225], [0.52, 0.043], [0.1, 0.955], [0.79, 0.12], [0.79, 0.33], [0.79, 0.47], [0.61, 0.51]]},
-			"1. **Your town**: its rank, the age, your food, wood and stone, how much each changes per minute, and how many goblins, beds and idle workers you have. Point at it to see income and consumption. Click it to see all your goblins.",
+			"1. **Your town**: its rank, the age, your food, wood and stone, how much each changes per minute, your flint, hides and bone in the row below, and how many goblins, beds and idle workers you have. Point at it to see income and consumption. Click it to see all your goblins.",
 			"2. **The sea chart**. Click it to see how far every nation is. The candle on it shows how long the world will last.",
 			"3. **News**, and anything that can't wait.",
-			"4. **The shelf** with everything you can build. The price hangs below, in red if you are short of something.",
+			"4. **The shelf** with everything you can build. The tabs above it switch between buildings for your **Town** and for the **Land** around it. The price hangs below, in red if you are short of something.",
 			"5. **Your armies**, each with its flag, its commander and its card slots. The red bar shows how loyal the army is. The line below them raises a new army.",
 			"6. **The slot of your spy**.",
 			"7. **The book**. Its pages are Units, Research, Relics and Crafting. Point at a card to read all of it.",
@@ -99,11 +99,12 @@
 				["Berries, trees, stone", "Gathers there and carries it to the hearth, or to a Storage Camp if that is closer. Under water, kelp counts as wood and coral as stone."],
 				["Something half built", "Builds it. More goblins build faster."],
 				["A Storage Camp", "Hauls what lies there to the hearth."],
+				["A Flint Pit, a Hunting Lodge or a Bone Dig", "Works there and brings home flint, hides or bone."],
 				["A Mushroom Patch", "Tends it for food that never runs out."],
 				["A Market", "Trades with other nations. See the chapter Markets and trade."],
 				["Bare ground", "Stands there and waits."]
 			]},
-			"Goods only count once they lie at the **hearth**. A goblin carries {town.carry} at a time, and a hauler up to {town.haul}, so camps are worth building when the way is long.",
+			"Goods only count once they lie at a **hearth**. If you have founded other cities, their hearths count too. A goblin carries {town.carry} at a time, and a hauler up to {town.haul}, so camps are worth building when the way is long.",
 			"Under each good stands **how much it changes in a minute**: what is brought to the hearth, minus what is eaten. A goblin counts after its first trip. The cost of buildings and gangs is not included. Point at a goblin, a camp or a mushroom patch to see what it brings in a minute.",
 			"When a place runs empty, the goblin looks for the next one of the same kind nearby. If there is none, it becomes idle.",
 			"Inside your border you can carry a goblin to its work, which saves the walk. If you drop it outside, it walks there from where it stood.",
@@ -116,13 +117,36 @@
 			"Goblins working in the town never fight. Only armies do."
 		]},
 		{"id": "buildings", "group": "Playing", "title": "Buildings and borders", "text": [
-			"Drag a building from the shelf and set it down inside your border. The price is paid at once. The ground must be level and reachable, with room around it. You can't build on top of resources.",
+			"Drag a building from the shelf and set it down inside your border. A few buildings on the **Land** shelf can stand elsewhere, see the next chapter. The price is paid at once. The ground must be level and reachable, with room around it. You can't build on top of resources.",
 			"While a building is in your hand, the plan of your kind of town lies on the ground. **Gold plots** suit what you hold, grey outlines are for other buildings, and the dashes are streets to come. Let go near a gold plot and the building moves onto it and faces its street. Homes and work have places along the streets, a Storage Camp belongs where there is much to gather, and a Border Totem beside a road out of town.",
 			"The plan is only a suggestion. You can build anywhere on your land, and with **Shift** held down the building stays exactly under your hand.",
 			"Every finished building claims a circle of land, so each one pushes your border out. Where the land of two nations meets, it goes to the one that is deeper inside its own.",
-			"Enemies can't destroy buildings, and you can't remove them, so choose their places with care.",
+			"Enemies can't destroy the buildings of your town, only those on the **Land** shelf. You can't remove buildings yourself, so choose their places with care.",
 			{"list": "buildings"},
 			"> A Storage Camp far from home has a long supply line, and enemy armies can ambush the sledges on it."
+		]},
+		{"id": "land", "group": "Playing", "title": "Cities and scarce goods", "text": [
+			"## Flint, hides and bone",
+			"Better gangs, weapons and pieces need **flint**, **hides** or **bone**. These goods only come from a few deposits, shown on the map by round marks. The ring of a mark has the color of the nation that owns the land.",
+			"- Your town has one deposit close by. The next one is a longer walk away, and others lie halfway to your neighbors.",
+			"- Set down the matching building on a deposit inside your border: a **{buildings.flint_pit.name}**, a **{buildings.hunting_lodge.name}** or a **{buildings.bone_dig.name}**. Once it is built, drop up to {buildings.flint_pit.workers} goblins on it to work there.",
+			"- A deposit never runs out.",
+			"- What you can't dig you can buy, see the chapter Markets and trade.",
+			"## Claiming land",
+			"1. Drop an army on a place outside every border, for example beside a deposit.",
+			"2. Once it stands there, take a **{buildings.totem.name}** from the **Land** shelf and set it down beside the army. The army builds it by itself.",
+			"3. The land around the totem is yours, and you can set down a pit there.",
+			"Armies can build a **{buildings.watch_fire.name}**, a **{buildings.thorn_fence.name}** and a **{buildings.war_camp.name}** in the same way.",
+			"## Taking land",
+			"Drop an army on an enemy totem, and it pulls the totem down in about {buildings.totem.topple} seconds. You receive half of its price, and a totem of your own goes up in its place. Their armies will try to stop you. An **{buildings.ancestor_mound.name}** protects the buildings around it: they take {buildings.ancestor_mound.guard} times as long to pull down.",
+			"There are no fixed borders in the Stone Age. Land belongs to whoever has the closer building on it.",
+			"## A second city",
+			"Set down a **{buildings.new_hearth.name}** on free land, at least {town.city_apart} metres from every other hearth. {buildings.new_hearth.settlers} goblins walk there, build it and stay.",
+			"- Goods from all your cities go into the same stock.",
+			"- Each city makes room for one more army and {town.city_folk} more goblins.",
+			"- Drop an army on the new hearth, and it lives there from then on. It heals there and takes in new gangs.",
+			"- Enemies can storm the city and take it, with everything around it. Your first hearth can't be taken.",
+			"> An army on guard at a second city also protects the deposits around it."
 		]},
 		{"id": "trade", "group": "Playing", "title": "Markets and trade", "text": [
 			"A **{buildings.market.name}** lets you trade with every nation that has one too. There is no money: goods are swapped for goods of the same worth.",
@@ -175,7 +199,7 @@
 			{"list": "habits"}
 		]},
 		{"id": "armies", "group": "Fighting", "title": "Armies", "text": [
-			"Only armies fight. You begin without any. Each **commander** you appoint raises one army, up to {army.armies}. An army has {army.slots} card slots, all of them for gangs, because the commander takes none. Research unlocks more of both. The next chapter explains how to appoint a commander.",
+			"Only armies fight. You begin without any. Each **commander** you appoint raises one army, up to {army.armies}. Every city you found or capture lets you raise one more. An army has {army.slots} card slots, all of them for gangs, because the commander takes none. Research unlocks more of both. The next chapter explains how to appoint a commander.",
 			"## Filling an army",
 			"- You need a finished **{buildings.yard.name}**, and an army with a **commander**.",
 			"- Drag a unit card from the Units page onto an army that is at home. It costs goods and one goblin of your town, who leads the new gang. Goblins you gave a name go last.",
@@ -190,6 +214,9 @@
 				["On any building of a town, with a Star Mortar", "Shells the town from {army.shell.reach} m away. Each star turns one building into a ruin."],
 				["On their Storage Camp", "Ambushes the sledges on the way to their hearth. Victory takes the goods at the camp, up to {army.ambush_most} of each good."],
 				["On a crystal", "Marches there and holds it. Holding wild crystals is one way to win an island."],
+				["On a totem, a pit or another building of the Land shelf", "Pulls it down, and brings home half of its price. Where a totem fell, yours goes up."],
+				["On another city of a nation", "Storms it. Victory makes the city yours, but brings no ember."],
+				["On another hearth or a War Camp of yours", "Makes it the home of this army."],
 				["On another army", "Attacks it."],
 				["On a spy you discovered", "Hunts it down."],
 				["On your own town", "Returns home."],
@@ -203,7 +230,7 @@
 			"Nations on land and nations under water can't reach each other."
 		]},
 		{"id": "commanders", "group": "Fighting", "title": "Commanders and loyalty", "text": [
-			"A commander is a goblin of your own town, and appointing one raises an army. The commander takes no card slot. You can have as many commanders in the field as armies: {army.armies}, and one more with the right research.",
+			"A commander is a goblin of your own town, and appointing one raises an army. The commander takes no card slot. You can have as many commanders in the field as armies: {army.armies}, one more with the right research, and one more for every city you found or capture.",
 			"## Appointing a commander",
 			"- Set down a **{buildings.guild.name}**. You can have one.",
 			"- Click it, click a goblin in the list, and press **Command a new army**.",

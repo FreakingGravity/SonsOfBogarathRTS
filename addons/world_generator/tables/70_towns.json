@@ -13,6 +13,7 @@
 			"hides": {"name": "Hides", "worth": 3, "color": "#c98f5a", "ground": "Hunting Ground", "text": "Thick pelts for shields, tents and coats."},
 			"bone": {"name": "Bone", "worth": 3, "color": "#efe3c6", "ground": "Old Bones", "text": "The remains of giants, stronger than wood."}
 		},
+		"shelves": {"town": "Town", "land": "Land"},
 		"ground_near": [300, 480],
 		"ground_out": [1100, 1700],
 		"rare_plenty": 90,
