@@ -422,10 +422,17 @@ func _draw_twigs(id: String) -> void:
 	var to: Vector2 = spots[id]
 	var roots := _roots(id).filter(func(n): return spots.has(n))
 	if i.get("last", false) or i.gives.has("age"):
-		# From the top of everything that is needed.
+		# From the top of everything that is needed, but only when somebody asks. Otherwise the highest of every branch will do.
+		var highest := {}
 		for n: String in research.needs(id):
-			if spots.has(n) and not n in roots:
+			if not spots.has(n) or n in roots:
+				continue
+			var on := WGResearch.branch_of(research.idea(n))
+			if _over == id:
 				roots.append(n)
+			elif i.gives.has("age") and (not highest.has(on) or spots[n].y < spots[highest[on]].y):
+				highest[on] = n
+		roots.append_array(highest.values())
 	elif roots.all(func(n): return WGResearch.branch_of(research.idea(n)) != of) and limbs.has(of):
 		_twig(Vector2(limbs[of].x, -ROW * 0.55), to + Vector2(0, R * 0.8), of, research.knows(player, id) or id in armies.towns.towns[player].war.studies, true)
 	for n: String in roots:
@@ -570,10 +577,10 @@ func _draw_idea(id: String) -> void:
 	if _zoom < 0.42 and not over:
 		return
 	# Name and price below.
-	var letters := int(clampf(18.0 * _zoom, 11.0, 21.0))
+	var letters := int(clampf(21.0 * _zoom, 13.0, 22.0))
 	var wide := (COLUMN - 14.0) * maxf(_zoom, 0.62)
 	var y := at.y + r * (1.0 if of != "" else 1.16) + letters + 3.0
-	var tone := color.lightened(0.45) if knows else (WGStone.TEXT if ready or near or studies else WGStone.OFF)
+	var tone := color.lightened(0.45) if knows else (WGStone.TEXT if ready or near or studies else WGStone.OFF.lightened(0.2))
 	WGStone.line(self, Vector2(at.x - wide * 0.5, y), i.name, letters, tone, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	if studies:
 		WGStone.line(self, Vector2(at.x - wide * 0.5, y + letters), _time_left(id), letters - 1, WGStone.AMBER, wide, HORIZONTAL_ALIGNMENT_CENTER)
@@ -760,7 +767,7 @@ func _draw_ledge() -> void:
 			if paint_model.is_valid():
 				paint_model.call(self, research.branch(one.branch).study, Rect2(box.position + Vector2(4, 4), Vector2(60, 60)), Color(0.42, 0.42, 0.42))
 			WGStone.line(self, box.position + Vector2(70, 30), name, 19, WGStone.OFF, box.size.x - 74.0)
-			WGStone.line(self, box.position + Vector2(70, 50), "Needs a %s" % one.name, 15, WGStone.OFF, box.size.x - 74.0)
+			WGStone.line(self, box.position + Vector2(70, 50), "Needs %s %s" % ["an" if one.name[0] in "AEIOU" else "a", one.name], 15, WGStone.OFF, box.size.x - 74.0)
 		else:
 			WGStone.plate(self, box, over, one.idea != "" and not over)
 			if not (_held.get("branch", "") == one.branch and one.idea == ""):
