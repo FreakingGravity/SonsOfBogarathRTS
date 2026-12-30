@@ -57,7 +57,7 @@ static func state(armies_of: WGArmies, who: int, a: Dictionary) -> String:
 	if a.cards.is_empty():
 		return "No gangs"
 	if not a.path.is_empty():
-		return {"home": "Returning home", "shell": "Moving artillery to nation %d" % (a.job.get("player", 0) + 1), "stand": "On the march", "hold": "Marching to a crystal", "storm": "Marching on nation %d" % (a.job.get("player", 0) + 1),
+		return {"home": "Returning home", "shell": "Hauling artillery", "stand": "On the march", "hold": "Marching to a crystal", "storm": "Marching on nation %d" % (a.job.get("player", 0) + 1),
 			"rob": "Raiding nation %d" % (a.job.get("player", 0) + 1), "hunt": "Hunting nation %d" % (a.job.get("player", 0) + 1), "catch": "Hunting a spy"}[a.job.do]
 	if a.job.do == "shell":
 		return "Shelling nation %d" % (a.job.player + 1)
