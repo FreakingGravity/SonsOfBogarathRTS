@@ -283,7 +283,7 @@ func on_field(war: Dictionary) -> Dictionary:
 		var size := WGCity.size_of(towns, home)
 		var plan := WGCity.plan(towns, home, size.most, size.wall, 0)
 		if not plan.line.is_empty():
-			out.ring = {"player": home, "kind": size.wall, "health": float(standing(home).health), "left": wall(home).left, "line": plan.line, "pieces": plan.ring, "stretch": float(rules.stretch)}
+			out.ring = {"player": home, "kind": size.wall, "age": towns.age, "health": float(standing(home).health), "left": wall(home).left, "line": plan.line, "pieces": plan.ring, "stretch": float(rules.stretch)}
 	return out
 
 

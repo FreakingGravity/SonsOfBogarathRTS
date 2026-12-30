@@ -476,6 +476,18 @@ static func wall(kind: String, age: int) -> ArrayMesh:
 			for i in 3:
 				for side: float in [-1.0, 1.0]:
 					_box(m, Vector3(side * 1.4, 10.9, -0.33 + i * 0.33), Vector3(0.5, 1.0, 0.09), STONE.lightened(0.07))
+		"great":
+			# Twice as thick, with a buttress on both sides and a roofed walk of timber on top.
+			_box(m, Vector3(0, 6.2, 0), Vector3(2.9, 9.8, 0.52), STONE)
+			_box(m, Vector3(0, 1.4, 0), Vector3(3.8, 5.0, 0.52), STONE_DARK)
+			for side: float in [-1.0, 1.0]:
+				_box(m, Vector3(side * 3.2, 5.6, 0), Vector3(1.5, 9.0, 0.11), STONE.darkened(0.08))
+				m.quad(Vector3(side * 3.0, 11.0, -0.53), Vector3(side * 3.0, 11.0, 0.53), Vector3(side * 3.0, 12.4, 0.53), Vector3(side * 3.0, 12.4, -0.53), STONE_DARK, Vector3(side, 0, 0))
+				_box(m, Vector3(side * 3.1, 17.0, 0), Vector3(0.45, 1.5, 0.53), WOOD if side < 0.0 else WOOD_DARK)
+				for z: float in [-0.42, 0.0, 0.42]:
+					m.limb(Vector3(side * 3.1, 15.6, z), Vector3(side * 3.1, 21.0, z), 0.42, WOOD_DARK, 4)
+				m.quad(Vector3(side * 4.8, 19.8, -0.54), Vector3(side * 4.8, 19.8, 0.54), Vector3(0, 23.6, 0.54), Vector3(0, 23.6, -0.54), Color(look.roof).darkened(0.05 + 0.05 * side), Vector3(side * 0.62, 0.78, 0))
+			_box(m, Vector3(0, 15.9, 0), Vector3(3.6, 0.35, 0.53), WOOD)
 		_:
 			# A slanted bank with a walk on top, and a ditch before it. Outside is towards +X.
 			var face: Color = look.wall.darkened(0.04)
@@ -517,6 +529,16 @@ static func corner(kind: String, age: int) -> ArrayMesh:
 			for i in 4:
 				var way := Vector3(cos(TAU * i / 4.0), 0, sin(TAU * i / 4.0))
 				_window(m, way * 4.35 + Vector3(0, 9.6, 0), way, STONE_DARK, false, 0.55)
+		"great":
+			m.shadow(6.2, 30.0)
+			m.cone(Vector3(0, -4, 0), 7.2, 6.0, 26.0, STONE, 11, 0.03)
+			m.cone(Vector3(0, -4, 0), 8.2, 6.9, 9.0, STONE_DARK, 11, 0.05)
+			m.cone(Vector3(0, 21.4, 0), 6.2, 7.2, 1.8, STONE_DARK, 11)
+			m.cone(Vector3(0, 23.2, 0), 6.7, 6.7, 3.6, WOOD, 11)
+			m.cone(Vector3(0, 26.4, 0), 8.6, 0.0, 8.6, look.roof, 11, 0.05)
+			for i in 6:
+				var way := Vector3(cos(TAU * i / 6.0), 0, sin(TAU * i / 6.0))
+				_window(m, way * (6.2 if i % 2 else 6.5) + Vector3(0, 14.6 if i % 2 else 25.0, 0), way, WOOD_DARK, i % 2 == 0, 0.7)
 		_:
 			# A sentry box that hangs over the edge.
 			m.cone(Vector3(0, 4.4, 0), 0.8, 2.2, 3.0, look.frame, 8)
@@ -546,6 +568,22 @@ static func gate(kind: String, age: int) -> ArrayMesh:
 				m.cone(Vector3(side * 7.4, 14.6, 0), 1.4, 0.0, 2.8, look.show, 6)
 			_box(m, Vector3(0, 11.6, 0), Vector3(8.6, 0.8, 0.9), WOOD)
 			_box(m, Vector3(0, 13.4, 0), Vector3(5.0, 1.2, 0.4), look.show)
+		"great":
+			m.shadow(10.0, 26.0)
+			for side: float in [-1.0, 1.0]:
+				m.cone(Vector3(side * 10.0, -4, 0), 5.8, 5.0, 28.0, STONE, 10, 0.03)
+				m.cone(Vector3(side * 10.0, -4, 0), 6.8, 5.8, 8.0, STONE_DARK, 10, 0.05)
+				m.cone(Vector3(side * 10.0, 23.4, 0), 5.2, 6.2, 1.8, STONE_DARK, 10)
+				m.cone(Vector3(side * 10.0, 25.0, 0), 7.2, 0.0, 8.4, look.roof, 10, 0.05)
+				for end: float in [-1.0, 1.0]:
+					_window(m, Vector3(side * 10.0, 15.6, end * 5.2), Vector3(0, 0, end), WOOD_DARK, end > 0.0, 0.8)
+				m.limb(Vector3(side * 4.4, 13.0, 4.0), Vector3(side * 1.6, 15.8, 4.0), 0.9, BONE, 6)
+			_box(m, Vector3(0, 15.4, 0), Vector3(6.4, 4.4, 3.4), STONE.lightened(0.05))
+			_box(m, Vector3(0, 20.4, 0), Vector3(6.4, 0.6, 4.0), WOOD_DARK)
+			for i in 4:
+				_box(m, Vector3(-4.2 + i * 2.8, 21.8, 0), Vector3(0.85, 1.0, 3.6), STONE.lightened(0.09))
+			WGTownMeshes._skull(m, Vector3(0, 15.6, 4.4), 3.0)
+			_flag(m, Vector3(0, 21.6, 0), 11.0, look.show)
 		_:
 			var wall_color: Color = STONE if kind == "stone" else look.wall
 			m.shadow(8.0, 16.0)

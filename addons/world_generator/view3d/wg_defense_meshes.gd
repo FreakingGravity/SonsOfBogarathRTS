@@ -100,8 +100,9 @@ static func _tip(m: WGPropMeshes, at: Vector3, way: Vector3, s: float) -> void:
 	var up := side.cross(way)
 	var tip := at + way * 3.0 * s
 	for i in 4:
-		var a := (side * [1, 0, -1, 0][i] + up * [0, 1, 0, -1][i]) * 0.9 * s
-		var b := (side * [0, -1, 0, 1][i] + up * [1, 0, -1, 0][i]) * 0.9 * s
+		var turn := TAU * i / 4.0
+		var a := (side * cos(turn) + up * sin(turn)) * 0.9 * s
+		var b := (side * cos(turn + PI * 0.5) + up * sin(turn + PI * 0.5)) * 0.9 * s
 		m.triangle(at + a, tip, at + b, a.normalized(), way, b.normalized(), Color("#6c7680") if i % 2 else Color("#4d5560"))
 
 

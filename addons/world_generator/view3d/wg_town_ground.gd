@@ -181,6 +181,9 @@ func _survey(towns: WGTowns, t: Dictionary, city: Dictionary, slot: int) -> Dict
 			lay.call(line, 10.0, 0.85, 0.0)
 	var goals: Array[Dictionary] = []
 	for b: Dictionary in t.buildings:
+		if towns.kinds[b.kind].get("works", "") in ["mine", "trench"]:
+			# No trodden path leads to these, or everybody would know where they are.
+			continue
 		var spot: Vector2 = (b.at - middle) * m
 		var r := float(towns.kinds[b.kind].radius)
 		blobs.append(Vector4(spot.x, spot.y, r * (1.75 if b == t.buildings[0] else 1.5), 1.0 if b == t.buildings[0] else 0.4 + 0.45 * int(b.done * 2.0) / 2.0))
@@ -288,6 +291,8 @@ func _pads(towns: WGTowns, here: Array, world: WGWorld, cities: Dictionary) -> P
 	for t: Dictionary in here:
 		for b: Dictionary in t.buildings:
 			var first: bool = b == t.buildings[0]
+			if towns.kinds[b.kind].get("works", "") in ["mine", "trench"]:
+				continue
 			out.append(Vector4(b.at.x, b.at.y, maxf(float(towns.kinds[b.kind].radius) * (1.15 if first else 0.85) / m, 0.9), 1.0))
 		var plan: Dictionary = cities.get(t.player, {}).get("plan", {})
 		if plan:

@@ -109,6 +109,7 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 				g.wings = g.k.get("flies", false) or g.k.get("ship", "") == "air" or (ways.has("air") and not beast)
 				g.flies = g.wings
 				g.over = not beast and (ways.has("climb") or ways.has("dig"))
+				g.under = g.over and not ways.has("climb")
 	for i in int(type_rules().get("mobs", 0)):
 		_add_group(1, "mob", null)
 	for i in int(type_rules().get("sledges", 0)):
@@ -174,7 +175,7 @@ func _add_group(side: int, kind: String, card: Variant, left := 1.0, boon := {})
 	var g := {"id": groups.size(), "side": side, "kind": kind, "k": k, "card": card, "at": Vector2.ZERO, "path": PackedVector2Array(), "folk": [], "mode": "walk", "foe": -1,
 		"order": {}, "heard": {}, "beat": false, "nerve": 1.0, "hidden": false, "lurks": type == "ambush" and side == 0, "stones": int(k.get("stones", 0)), "clock": 0.0,
 		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": count, "whole": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0,
-		"wings": false, "flies": false, "over": false, "netted": 0.0, "breach": -1}
+		"wings": false, "flies": false, "over": false, "under": false, "netted": 0.0, "breach": -1}
 	for i in count:
 		g.folk.append({"at": Vector2.ZERO, "was": Vector2.ZERO, "yaw": 0.0, "gone": 0.0, "health": float(k.health), "wait": WGHash.unit(_seed, 9511, g.id, i), "aim": -1, "stuck": 0.0})
 	groups.append(g)
