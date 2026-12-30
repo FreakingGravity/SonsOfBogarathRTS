@@ -22,7 +22,7 @@ const BY_GODOT: Array[String] = ["_init", "_static_init", "_ready", "_process", 
 	"_unhandled_input", "_unhandled_key_input", "_shortcut_input", "_notification", "_enter_tree", "_exit_tree", "_get_minimum_size",
 	"_make_custom_tooltip", "_has_point", "_get", "_set", "_to_string"]
 ## Files that no test looks at.
-const QUIET: Array[String] = ["export_presets.cfg", ".gitignore", "tests/run_fast.gd", "tests/pc_check.gd", "tests/test_map.json"]
+const QUIET: Array[String] = ["export_presets.cfg", ".gitignore", "tests/test_map.json"]
 
 var root_path := ProjectSettings.globalize_path("res://").trim_suffix("/")
 var groups: PackedStringArray
@@ -264,6 +264,9 @@ func _groups_for(f: String, change: Dictionary, since: String, parts: Dictionary
 		return _test_groups(_touched(now, change.new) + _touched(_old(f, since), change.old), parts)
 	if f.begins_with("tests/broken_tables/"):
 		return ["basics"]
+	if f.begins_with("tests/") and f.ends_with(".gd"):
+		# A tool like this one.
+		return []
 	if not f.begins_with(CODE) or f.ends_with("plugin.cfg") or map.get("uses", {}).is_empty():
 		return ["*"]
 	f = f.trim_suffix(".import")

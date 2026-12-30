@@ -621,3 +621,7 @@ func _add_cards(id: String) -> void:
 	var wide := WGPaper.CARD * _card
 	for one: Array in _faces(id):
 		flow.add_child(_canvas(wide, func(on: Control): WGPaper.card(on, one[0], Rect2(Vector2.ZERO, wide), func(box: Rect2): WGPaper.sign(on, one[1], Color(str(one[0].color)), box))))
+	# Pictures that are still being taken appear one by one.
+	if is_instance_valid(WGCardPhotos.now):
+		for c: Control in flow.get_children():
+			WGCardPhotos.now.taken.connect(c.queue_redraw.unbind(1))
