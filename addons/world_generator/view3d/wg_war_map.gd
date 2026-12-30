@@ -471,13 +471,15 @@ func _draw_visitors(s: float) -> void:
 			some.append({"name": giants.kinds[v.giant].name, "at": giants.whereabouts(v).at})
 	var dragon := view.visitors.dragon
 	if dragon and dragon.exists() and not dragon.nations.is_empty():
-		some.append({"name": dragon.data.name, "at": dragon.whereabouts().at, "wings": true})
+		var now := dragon.whereabouts()
+		some.append({"name": dragon.data.name, "at": now.at, "wings": true, "ahead": Vector2(-sin(now.yaw), -cos(now.yaw)) if now.flying else Vector2.ZERO})
 	for v in some:
 		var p := spot(v.at)
 		if p == Vector2.INF:
 			continue
 		if v.has("wings"):
-			WGWarMapArt.dragon(_marks, p, s * 1.5)
+			# It looks to the side it flies to. The camera can be turned, so that is measured on the screen.
+			WGWarMapArt.dragon(_marks, p, s * 1.5, v.ahead != Vector2.ZERO and spot(v.at + v.ahead).x < p.x)
 		else:
 			WGWarMapArt.giant(_marks, p, s * 1.3)
 		WGWarMapArt.words(_marks, WGDeckHud.title_font(), p + Vector2(0, s * 0.95), v.name, int(s * 0.85), WGWarMapArt.RED)

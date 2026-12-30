@@ -427,9 +427,9 @@ static func crystal(c: CanvasItem, at: Vector2, s: float, clock: float, owner :=
 	c.draw_circle(at + Vector2(-0.30, -0.34) * s, s * 0.17, Color.WHITE)
 
 
-## A small dragon with its wings up. It looks bored.
-static func dragon(c: CanvasItem, at: Vector2, s: float) -> void:
-	var p := func(x: float, y: float) -> Vector2: return at + Vector2(x, y) * s
+## A small dragon with its wings up. It looks bored, to the right or to the left.
+static func dragon(c: CanvasItem, at: Vector2, s: float, left := false) -> void:
+	var p := func(x: float, y: float) -> Vector2: return at + Vector2(-x if left else x, y) * s
 	var w := maxf(s * 0.045, 1.3)
 	for side: float in [-1.0, 1.0]:
 		_shape(c, PackedVector2Array([p.call(side * 0.08, -0.38), p.call(side * 0.42, -0.98), p.call(side * 0.86, -0.72), p.call(side * 0.66, -0.58), p.call(side * 0.60, -0.36), p.call(side * 0.40, -0.44), p.call(side * 0.24, -0.20)]), RED.lerp(PAPER, 0.35), w)
