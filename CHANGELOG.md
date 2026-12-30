@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Cutscenes can be turned off** in Settings, from the main menu or the pause menu. Cards still land and change the
+  island, but the camera stays where it is. The choice is remembered.
+- **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a
+  moment after its cutscene, while towns and herds looked at the changed land. That now happens in the background, also
+  after edits with the brush. The flight to a card does less work in each frame.
 - **Mounts, vehicles and siege engines.** Two new unit cards, Riders and Siege Crew, use a body that you choose under
   Crafting, War machines, and improve with pieces. A mount is an animal from the region around your hearth, and its riders
   gain its speed and toughness. The Wheel opens the buggy and the bike, with a magic bogarite drive or a loud gas drive.

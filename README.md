@@ -37,7 +37,7 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    Click to place it, press Enter to let the world pick, or Esc to let it pick them all. **Spare home
    bases** keeps cards away from where nations start.
    With **Cutscenes** on, the camera flies to every card and you watch it happen. A click goes on to the
-   next card and Esc skips them all.
+   next card and Esc skips them all. In the game, **Cutscenes** in Settings does the same.
 
 9. Under the deck's bar, pick a nation and press **Build tower**, **Distill sphere** and **Take to
    shrine**. You see the tower draw power from its crystal and the workshop fill the sphere. **Upgrade
