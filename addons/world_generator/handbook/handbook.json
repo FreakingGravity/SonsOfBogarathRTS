@@ -130,7 +130,8 @@
 			"## Where pieces come from",
 			"Each world card brings three pieces suited to it. Two cards land in each round, and every nation may choose **one** piece from the two of them. Your first choice shapes what your nation becomes.",
 			"## World cards",
-			"Every {makes.card_seconds|min} minutes you and nation 2 each get one world card. Pick up your card, look at the pieces it brings, and choose where it lands. You can place it on a town. The two of you take turns going first. The other nations get no cards.",
+			"Every {makes.card_seconds|min} minutes you and nation 2 each get one world card. Yours waits beside the map while you play on. Pick it up when you are ready, look at the pieces it brings, and choose where it lands. You can place it on a town. If you still have it when the next one comes, it is lost.",
+			"Nation 2 places its card at once, without stopping your game, and mostly where nobody lives. A mark shows you where. The other nations get no cards.",
 			"Two relics each give you one more card to choose from, but you still play only one. While your nation runs itself, it chooses for you.",
 			"## What the world does to towns",
 			{"table": [

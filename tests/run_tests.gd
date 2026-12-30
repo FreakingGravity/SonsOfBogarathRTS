@@ -5073,7 +5073,6 @@ func makes() -> void:
 	var hands := k.deal(deck, 1)
 	ok(k.players() == PackedInt32Array([0, 1]) and hands.size() == 2 and hands[0].player == 0 and hands[1].player == 1, "only the two players get world cards")
 	ok(hands.all(func(h): return h.cards.size() == 1) and k._lesson(hands[0].cards[0]) != k._lesson(hands[1].cards[0]) and str(hands) == str(k.deal(deck, 1)), "one each, and they teach different things")
-	ok(k.deal(deck, 2)[0].player == 1, "they take turns with going first")
 	var before_now := {}
 	for n in range(1, 13):
 		for h in k.deal(deck, n):
@@ -5086,6 +5085,41 @@ func makes() -> void:
 	hands = k.deal(deck, 1)
 	ok(k.picks(0) == 3 and k.picks(1) == 1 and hands[0].cards.size() == 3 and hands[1].cards.size() == 1 and _unlike(Array(hands[0].cards).map(k._lesson)) == 3, "rare items give more cards to choose from")
 	ok(k.choice(0, hands[0].cards, 1) in hands[0].cards, "nations that run themselves choose one")
+	t.towns[0].boons = {}
+	# Where they land.
+	deck.spare_starts = false
+	deck.plays.clear()
+	var towns_hit := 0
+	var most_far := true
+	for n in range(1, 41):
+		var play: Dictionary = deck.play_card(k.rules.world_cards[n % 7], w).play
+		if play.is_empty():
+			continue
+		var full_size: float = play.radius
+		k.tame(play)
+		ok(play.radius < full_size and play.lasts >= 1 and play.lasts <= 2, "%s is smaller than an omen and gone in a round or two" % play.card) if n <= 7 else null
+		var reaches := func(at: Vector2) -> bool: return t.towns.any(func(o): return o.home == "land" and t.hearth(o.player).at.distance_to(at) * w.cell_meters() < play.radius)
+		var at := k.aim(1, deck, play)
+		towns_hit += int(reaches.call(at))
+		var quiet_place := k.wild(deck, play)
+		most_far = most_far and quiet_place != Vector2.INF and deck.refusal(play, w, quiet_place) == ""
+		deck.plays.clear()
+	ok(towns_hit >= 1 and towns_hit <= 18, "nation 2 mostly leaves towns alone (%d of 40 hit one)" % towns_hit)
+	ok(most_far, "there is always a place to suggest")
+	# One piece for each round, even when its cards land minutes apart.
+	for o in t.towns:
+		o.makes = {"own": [], "offers": [], "home": {"base": "bone_hut", "parts": {}}, "tool": {"base": "", "parts": {}}, "weapon": {"base": "", "parts": {}}}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	k.offer("weeping_cap", 1001)
+	t.clock += 100.0
+	k.offer("violet_cough", 1001)
+	ok(me.makes.offers.size() == 1 and me.makes.offers[0].parts.size() == 6, "both cards of a round share one offer")
+	ok(k.fit(0, "stilt_feet") == "" and me.makes.offers.is_empty(), "one piece is taken")
+	k.offer("long_thirst", 1001)
+	ok(me.makes.offers.is_empty() and t.towns[1].makes.offers[0].parts.size() == 9, "and nothing more until the next round")
+	k.offer("long_thirst", 1002)
+	k.offer("pale_helm")
+	ok(me.makes.offers.size() == 2, "omens bring their own")
 	var armies := WGArmies.new(t, tables)
 	var c := WGCampaign.new(tables)
 	c.open(armies, w.config)
@@ -5094,7 +5128,7 @@ func makes() -> void:
 	while c.clock < float(c.rules.doom_seconds) - 5.0 and c.over.is_empty():
 		c.clock += 1.0
 		c._deal_cards(c.rules.omens)
-	ok(called.size() >= 5 and called.size() <= 8, "there are %d rounds of world cards on an island" % called.size())
+	ok(called.size() == 4, "there are %d rounds of world cards on an island" % called.size())
 
 	var broken := WGTables.load_default()
 	broken.make_parts.append({"id": "bad", "for": "home", "slot": "head", "from": ["nothing"], "cost": {}, "gives": {"hurt": 2}})
@@ -5150,24 +5184,46 @@ func makes_screen() -> void:
 		await process_frame
 	ui._space.show_all(true)
 
-	# A round of world cards: a flood of the player, and then one of nation 2.
+	# A round of world cards. That of nation 2 lands while the game goes on, and the player's waits.
 	var deck: WGDeck = ui._deck
 	var number := 0
 	me.boons = {"picks": 1.0}
-	for n in range(1, 60, 2):
+	for n in range(1, 60):
 		if number == 0 and "weeping_cap" in t.makes.deal(deck, n)[0].cards:
 			number = n
 	ui._hud.reading_seconds = 0.01
 	ui._deck_tools._scenes.button_pressed = false
 	var plays_before := deck.plays.size()
+	ui._campaign.ballots = number
 	ui._campaign.cards_due.emit(number)
-	for i in 5:
-		await process_frame
+	await process_frame
+	await process_frame
 	var table: WGVoteHud = ui._vote_hud
-	ok(table.visible and hud.busy.call() and table._cards.size() == 3 and table._hands[0].own and not table._hands[1].own, "the game waits while the cards of both players lie on the table")
+	var stopped := false
+	while ui._landing:
+		stopped = stopped or hud.busy.call() or table.visible or ui._hud.visible
+		await process_frame
+	ok(not stopped, "nobody has to wait for the card of nation 2")
+	ok(deck.plays.size() == plays_before + 1 and not ui.can_save() == ui._landing, "it has landed")
+	ok(ui._campaign.waiting.size() == 2 and "weeping_cap" in ui._campaign.waiting, "the player's cards wait")
+	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 3), "every nation is offered the pieces of the first card")
+	ok(WGCampaign.from_dict(bytes_to_var(var_to_bytes(ui._campaign.to_dict())), WGTables.load_default()).waiting == ui._campaign.waiting, "a save keeps the cards that wait")
+	for i in 3:
+		await process_frame
+	ok(hud._card.has_area() and hud._find(hud._card.get_center()).has("card"), "they lie beside the map")
+	hud._grab(hud._card.get_center())
+	for i in 3:
+		await process_frame
+	ok(table.visible and hud.busy.call() and table._cards.size() == 2, "a click opens them, and now the game waits")
 	ok(table._cards.all(func(c): return c.card.rule != deck.cards[c.card.id].rule or c.card.id in ["golden_rain"]), "the cards say what they do to towns")
-	ok(not table.take("angry_goose") and not table.take(table._cards[2].card.id), "only your own cards can be taken")
-	var theirs: String = table._cards[2].card.id
+	table.put_back()
+	while ui._showing:
+		await process_frame
+	ok(ui._campaign.waiting.size() == 2 and not hud.busy.call(), "they can be put back")
+	ui._take_card()
+	for i in 3:
+		await process_frame
+	ok(not table.take("angry_goose"), "only your own cards can be taken")
 	table._time = 5.0
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
@@ -5189,8 +5245,8 @@ func makes_screen() -> void:
 	ui._deck_tools._placed.emit(place)
 	while ui._showing:
 		await process_frame
-	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == theirs and deck.plays[-1].age == deck.plays[-2].age, "then nation 2 plays theirs, and time passes only once")
-	ok(deck.plays.any(func(p): return p.card == "weeping_cap" and p.has("spare")) and deck.spare_starts, "it lands there, and the next omen spares towns again")
+	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == "weeping_cap" and deck.plays[-1].has("spare") and deck.spare_starts, "it lands there, and the next omen spares towns again")
+	ok(ui._campaign.waiting.is_empty(), "and waits no more")
 	ok(t._stands("land", home), "the hearth is dry")
 	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 6), "every nation is offered the pieces of both, to take one")
 	hud.book.page = 3
@@ -5198,18 +5254,14 @@ func makes_screen() -> void:
 	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")
 	# The nation runs itself: nobody asks the player.
 	me.auto = true
+	var before_two := deck.draws
+	ui._campaign.ballots += 1
 	ui._campaign.cards_due.emit(number + 1)
-	for i in 300:
-		if not table.visible:
-			await process_frame
-	ok(table.visible and table._cards.size() == 2 and table._stage == "read", "a nation that runs itself chooses alone")
-	var waited := 0
-	while (ui._showing or not ui._shows.is_empty()) and waited < 6000:
-		if table.visible and table._stage == "read":
-			table._since = 100.0
-		waited += 1
+	await process_frame
+	await process_frame
+	while ui._landing:
 		await process_frame
-	ok(not ui._showing and ui._deck_tools._placing.is_empty(), "and the world goes on without a click")
+	ok(deck.draws == before_two + 2 and ui._campaign.waiting.is_empty() and not table.visible, "a nation that runs itself plays its card alone")
 	ui.queue_free()
 	await process_frame
 	root.size = small
