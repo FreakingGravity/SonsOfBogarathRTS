@@ -430,7 +430,7 @@ func _play_round(number: int) -> void:
 		ages = false
 		if play:
 			_town_hud.world_card(by, play)
-			makes.offer(play.card, round)
+			makes.offer(play.card, round, play, _editor.base)
 	if ages:
 		await _deck_tools.play_quietly("")
 	_landing = false
@@ -464,7 +464,7 @@ func _take_card(unasked := false) -> void:
 	var ids := PackedStringArray(_campaign.waiting)
 	var lessons := {}
 	for id in ids:
-		lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
+		lessons[id] = makes.lessons(me, id)
 	_town_hud.paint_makes()
 	var taken := await _vote_hud.ask([{"player": me, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": true}], lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art, unasked)
 	if taken != "":
@@ -1445,7 +1445,7 @@ func _build_ui() -> void:
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)
 	_deck_tools.show_layer = _show_layer
-	_deck_tools.landed.connect(func(card: String): if _towns.makes: _towns.makes.offer(card, _round))
+	_deck_tools.landed.connect(func(play: Dictionary): if _towns.makes: _towns.makes.offer(play.card, _round, play, _editor.base))
 	_deck_tools.go_to.connect(_go_to)
 	_bogarite_tools.setup(_deck_tools, _edit_tools, _hud)
 	_bogarite_tools.look_at.connect(_look_at)

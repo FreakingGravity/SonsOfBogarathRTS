@@ -5,7 +5,7 @@ extends HFlowContainer
 
 signal go_to(play: Dictionary)
 ## A card has done its work on the map.
-signal landed(card: String)
+signal landed(play: Dictionary)
 ## Somebody used the check box in this bar.
 signal cutscenes_changed(on: bool)
 
@@ -117,7 +117,7 @@ func trigger(caption := "", chooser := "", by_world := false) -> void:
 	if (cutscenes or choose) and _space.is_visible_in_tree():
 		await _show_scenes(result.drawn, result.plays, result.passed, true, choose, caption, chooser)
 		return
-	await _show(result.drawn, result.areas, true, caption)
+	await _show(result.drawn, result.areas, true, caption, result.plays)
 	if not result.plays.is_empty():
 		go_to.emit(result.plays[-1])
 
@@ -132,7 +132,7 @@ func play(id: String) -> void:
 	if (cutscenes or _choose.button_pressed) and _space.is_visible_in_tree():
 		await _show_scenes([deck.cards[id]], [result.play], {}, false, _choose.button_pressed)
 		return
-	await _show([deck.cards[id]], result.areas, false)
+	await _show([deck.cards[id]], result.areas, false, "", [result.play])
 	go_to.emit(result.play)
 
 
@@ -148,7 +148,7 @@ func play_for_world(id: String, caption: String, prepare := Callable()) -> void:
 	if _space.is_visible_in_tree():
 		await _show_scenes([deck.cards[id]], [result.play], {}, false, false, caption)
 	else:
-		await _show([deck.cards[id]], result.areas, false, caption)
+		await _show([deck.cards[id]], result.areas, false, caption, [result.play])
 
 
 ## Plays the world card that the player at the screen picked up: they choose its place and watch it land. prepare gets
@@ -168,7 +168,7 @@ func play_chosen(id: String, chooser: String, prepare := Callable(), suggest := 
 			await _show_scenes([], [play], {}, false, true, "", chooser)
 		else:
 			await _land({}, play)
-			landed.emit(id)
+			landed.emit(play)
 	deck.spare_starts = spared
 
 
@@ -214,7 +214,7 @@ func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool,
 		# Nothing to fly to and nothing to ask, so the map just changes when the cards leave.
 		for p in plays:
 			WGDeck._add_area(passed, p, _editor.world.config.world_meters, _editor.world.size)
-		await _show(cards, passed, shuffle, caption)
+		await _show(cards, passed, shuffle, caption, plays)
 		while not _edits.landed():
 			await get_tree().process_frame
 		return
@@ -257,7 +257,7 @@ func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool,
 	_editor.plays = deck.plays
 	_list()
 	for p in plays:
-		landed.emit(p.card)
+		landed.emit(p)
 	_draw.disabled = false
 	_play.disabled = false
 	if _skip_all and not plays.is_empty():
@@ -325,15 +325,18 @@ func _start_steps(steps: Array[Dictionary]) -> void:
 
 
 ## The map is worked out while the cards are on show, and changes when they leave.
-func _show(cards: Array, areas: Dictionary, shuffle: bool, caption := "") -> void:
+func _show(cards: Array, areas: Dictionary, shuffle: bool, caption := "", plays: Array = []) -> void:
 	_edits.hold = true
 	_finish(areas)
 	_draw.disabled = true
 	_play.disabled = true
 	await _hud.present(cards, shuffle, caption)
 	_edits.hold = false
-	for c in cards:
-		landed.emit(c.id)
+	var on := _editor
+	while not _edits.landed() and _editor == on:
+		await get_tree().process_frame
+	for p in plays if _editor == on else []:
+		landed.emit(p)
 	_draw.disabled = false
 	_play.disabled = false
 

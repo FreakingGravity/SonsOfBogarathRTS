@@ -2636,4 +2636,6 @@ static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGTown
 					v.erase(key)
 			if v.phase == "held":
 				out._begin(t, v)
+	if out.makes:
+		out.makes.tidy()
 	return out

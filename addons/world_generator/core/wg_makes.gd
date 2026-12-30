@@ -4,8 +4,9 @@ extends RefCounted
 ## What a nation lives in, works with and fights with. It works like the creatures: every nation has one base for its
 ## homes, one for its tools and one for its weapons, and pieces that change them. A base says which slots it has.
 ##
-## The world opens the pieces. When a world card lands, every nation may take one of the pieces that answer it, so
-## nations that were hit by different things grow apart. All ages up to the current one add their bases to the pool.
+## The world opens the pieces. When a world card changes the land of a nation, it may take one of the pieces that answer
+## it, so nations that were hit by different things grow apart. Nobody learns from what happened to others, see touched(),
+## or learns what is no use to them, see suits(): under the sea there are no stilts, and who can swim needs no raft. All ages up to the current one add their bases to the pool.
 ##
 ## A world card also brings woes to the land it covers: cold, blight and drought slow the work there, and a flood turns
 ## what stands in it into ruins. Ruins can be rebuilt for a share of the price once the water is gone, and the land right
@@ -17,7 +18,7 @@ extends RefCounted
 ## The war machines work the same way: "ride" is an animal from around the hearth, a buggy or a bike, and "siege" an
 ## engine. A nation has to know the idea that a body "needs". A body is paid for once and kept ("known"), and every gang
 ## remembers the one it was trained with. Their pieces are for sale at any time, and those that answer a world card are
-## there once such a card has landed ("seen"). What a gang gets from all this is rig(). See 82_engines.json.
+## there once such a card has changed their land ("seen"). What a gang gets from all this is rig(). See 82_engines.json.
 
 ## "offer" (a world card brought pieces), "took" (learned a piece), "base" (changed one), "ruin" or "shelled" (id is the building).
 signal happened(player: int, what: String, id: Variant)
@@ -34,6 +35,8 @@ const GIVES := {"home": ["raise"], "tool": ["food", "wood", "stone", "gather", "
 const CREW: PackedStringArray = ["health", "steady"]
 ## Ground that counts as beside water for a weapon, in metres.
 const WET := 150.0
+## Places looked at around every building, to see how much of the land of a nation has changed.
+const SPOTS := 24
 ## This many cards can wait for an answer. After that the oldest is forgotten.
 const OFFERS := 2
 
@@ -133,7 +136,7 @@ func fitted(player: int, kind := "") -> Array[Dictionary]:
 	for k in ALL:
 		if kind == "" or kind == k:
 			for slot: String in m[k].parts:
-				if parts.has(m[k].parts[slot]):
+				if parts.has(m[k].parts[slot]) and _at_home(player, m[k].parts[slot]):
 					out.append(parts[m[k].parts[slot]])
 	return out
 
@@ -283,7 +286,7 @@ func _drive() -> String:
 func shelf(player: int, kind: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for id: String in parts:
-		if parts[id].for == kind and (id in of(player).own or _for_sale(player, id)):
+		if parts[id].for == kind and (id in of(player).own or suits(player, id) and _for_sale(player, id)):
 			out.append(parts[id])
 	return out
 
@@ -352,6 +355,8 @@ func fit_refusal(player: int, id: String) -> String:
 		return "Unavailable."
 	var p: Dictionary = parts[id]
 	var m := of(player)
+	if not id in m.own and not suits(player, id):
+		return "No use to your people."
 	if not id in m.own and not offered(player, id) and not _for_sale(player, id):
 		return "Not discovered yet."
 	if m[p.for].parts.get(p.slot, "") == id:
@@ -385,19 +390,142 @@ func fit(player: int, id: String) -> String:
 	return ""
 
 
-## A world card has landed: everybody may take one of the pieces that answer it. The cards of one round share one
-## offer, even when they land minutes apart, so that nobody learns everything. round counts from 1 over all islands, and
-## is 0 for a card outside the rounds, such as an omen.
-func offer(card: String, round := 0) -> void:
+# --- Learning ------------------------------------------------------------------------------
+
+## Whether a piece makes sense where a nation lives.
+func _at_home(player: int, id: String) -> bool:
+	return _t(player).home in parts[id].get("homes", [_t(player).home])
+
+
+## Whether a piece is of any use to a nation, for where it lives and for how its people get around.
+func suits(player: int, id: String) -> bool:
+	var ways: Array = _towns.get_ref().nature(player).get("ways", [])
+	return _at_home(player, id) and not parts[id].get("unless", []).any(func(way): return way in ways)
+
+
+## Whether a world card can ever change the place where a nation lives. Rain and snow mean nothing on the seabed, and
+## the sea never runs dry, but it can freeze. Weather doesn't get into the caves.
+func can_reach(player: int, card: String) -> bool:
+	var c: Dictionary = {}
+	for one in _tables.cards:
+		if one.id == card:
+			c = one
+	var home: String = _t(player).home
+	if (c.get("where", "land") in ["cave", "flooded_cave"]) != (home == "deep"):
+		return false
+	var wet := func(id: String) -> bool: return id in ["ocean", "deep_ocean"] or _tables.biomes.any(func(b): return b.id == id and b.zone in ["ocean", "deep_ocean"])
+	return home != "sea" or c.get("effects", []).any(func(e): return e.do != "water" and (e.do != "turn" or e.biomes.keys().any(wet)))
+
+
+## The pieces that a world card can teach a nation.
+func lessons(player: int, card: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not can_reach(player, card):
+		return out
+	for id: String in parts:
+		if card in parts[id].from and suits(player, id):
+			out.append(parts[id])
+	return out
+
+
+## Whether a card has changed the land of a nation: one of its buildings, or more than a sliver of the rest. Call this
+## once the card is on the map. base is the world without any cards.
+func touched(player: int, play: Dictionary, base: WGWorld) -> bool:
+	var towns: WGTowns = _towns.get_ref()
+	var t := _t(player)
+	if play.layer != WGWorld.layer_of(t.home):
+		return false
+	var before := base.ground(t.home)
+	var now := towns._world.ground(t.home)
+	var m := now.cell_meters()
+	var at: Vector2 = play.at * now.size
+	# The edge of a card is ragged.
+	var reach := WGEffects.reach(play) * 1.18 / m
+	for b: Dictionary in t.buildings:
+		if b.at.distance_to(at) < reach and _changed(play, before, now, b.at, t.home):
+			return true
+	var need := maxf(t.buildings.size() * SPOTS * float(rules.get("touch_share", 0.05)), 1.0)
+	var hit := 0
+	for b: Dictionary in t.buildings:
+		var wide := float(towns.kinds[b.kind].get("border", 1.0)) / m
+		if b.done < 1.0 or b.at.distance_to(at) > reach + wide:
+			continue
+		for i in SPOTS:
+			var cell: Vector2 = b.at + Vector2.from_angle(i * 2.4) * wide * sqrt((i + 0.5) / SPOTS)
+			if cell.distance_to(at) < reach and _changed(play, before, now, cell, t.home) and towns.owner_at(cell, t.home) == player:
+				hit += 1
+				if hit >= need:
+					return true
+	return false
+
+
+## Whether a card has changed a place where the people of a home live. For those in the sea that is only the sea.
+func _changed(play: Dictionary, before: WGWorld, now: WGWorld, cell: Vector2, home: String) -> bool:
+	var c := Vector2i(cell.floor())
+	if not Rect2i(0, 0, now.size, now.size).has_point(c):
+		return false
+	var i := now.index(c)
+	if (before.water[i] == WGWorld.Water.OCEAN) != (home == "sea"):
+		return false
+	var was_dry := before.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]
+	var dry := now.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]
+	for e: Dictionary in play.effects:
+		match str(e.do):
+			"water":
+				if was_dry != dry and dry == (float(e.metres) < 0.0):
+					return true
+			"freeze":
+				if not now.ice.is_empty() and now.ice[i]:
+					return true
+			"biome", "turn":
+				var is_now: String = now.biomes[now.biome[i]].id
+				if is_now != before.biomes[before.biome[i]].id and (is_now == e.get("biome", "") or is_now in e.get("biomes", {}).values()):
+					return true
+			_:
+				if absf(now.height[i] - before.height[i]) > 0.5:
+					return true
+	return false
+
+
+## Takes away what an older save has learned and makes no sense where its people live, and gives back what it cost.
+func tidy() -> void:
 	if not exists():
 		return
 	for t: Dictionary in _towns.get_ref().towns:
+		if not t.has("makes"):
+			continue
+		var m := of(t.player)
+		for id: String in m.own.duplicate():
+			if not parts.has(id) or _at_home(t.player, id):
+				continue
+			m.own.erase(id)
+			var mine: Dictionary = m[parts[id].for].parts
+			if mine.get(parts[id].slot, "") == id:
+				mine.erase(parts[id].slot)
+			for good: String in parts[id].cost:
+				t.goods[good] = t.goods.get(good, 0.0) + float(parts[id].cost[good])
+		for o: Dictionary in m.offers.duplicate():
+			o.parts = o.parts.filter(func(id): return parts.has(id) and _at_home(t.player, id))
+			if o.parts.is_empty():
+				m.offers.erase(o)
+
+
+## A world card has landed: every nation whose land it changed may take one of the pieces that answer it. The cards of
+## one round share one offer, even when they land minutes apart, so that nobody learns everything. round counts from 1
+## over all islands, and is 0 for a card outside the rounds, such as an omen. Without a play and the world before it, the
+## card counts as having reached everybody.
+func offer(card: String, round := 0, play := {}, base: WGWorld = null) -> void:
+	if not exists():
+		return
+	for t: Dictionary in _towns.get_ref().towns:
+		if play and base and not touched(t.player, play, base):
+			continue
 		var m := of(t.player)
 		if not card in m.seen:
 			m.seen.append(card)
 		if round > 0 and m.get("had", 0) == round:
 			continue
-		var some: Array = parts.keys().filter(func(id): return card in parts[id].from and not id in m.own and not parts[id].for in MACHINES)
+		var some: Array = parts.keys().filter(func(id): return card in parts[id].from and not id in m.own and not parts[id].for in MACHINES and suits(t.player, id))
 		if some.is_empty() or m.offers.any(func(o): return some.any(func(id): return id in o.parts)):
 			continue
 		var now: float = _towns.get_ref().clock
@@ -730,7 +858,8 @@ func choice(player: int, cards: PackedStringArray, number: int) -> String:
 		var worth := WGHash.unit(_salt(player), 9711, number, id.hash())
 		for p in fitted(player):
 			worth += 0.15 if id in p.from else 0.0
-		worth += 0.6 if not parts.keys().any(func(k): return id in parts[k].from and k in m.own) else 0.0
+		var some := lessons(player, id)
+		worth += 0.6 if some and not some.any(func(p): return p.id in m.own) else 0.0
 		if worth > most:
 			most = worth
 			best = id

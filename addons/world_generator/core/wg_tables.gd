@@ -794,6 +794,10 @@ func _check_makes() -> void:
 			errors.append(title + ": from must list known world cards")
 		if not p.get("proof", []).all(func(w): return woes.has(w)):
 			errors.append(title + ": proof must list known woes")
+		if p.has("homes") and (not p.homes is Array or p.homes.is_empty() or not p.homes.all(func(h): return h in ["land", "sea", "deep"])):
+			errors.append(title + ": homes must list land, sea or deep")
+		if not p.get("unless", []) is Array or not p.get("unless", []).all(func(way): return way == "land" or way in WGNature.WAYS):
+			errors.append(title + ": unless must list ways to get around")
 		if not p.get("does", []).all(func(d): return d in WGMakes.DOES):
 			errors.append("%s: does must be some of %s" % [title, ", ".join(WGMakes.DOES)])
 		_check_goods(p.get("cost"), title)

@@ -46,7 +46,7 @@ func refit() -> void:
 
 
 ## Shows the cards of both players, and returns the id of the one the player picked up, or "" if none of the hands is
-## "own". hands are in the order they are played. lessons are the pieces every card brings, and own those the player has.
+## "own". hands are in the order they are played. lessons are the pieces every card can teach the player, and own those the player has.
 ## With unasked, only Esc puts the cards back.
 func ask(hands: Array, lessons: Dictionary, own: Array, player: int, colors: Array[Color], art: WGMakeArt, unasked := false) -> String:
 	_unasked = unasked
@@ -185,7 +185,7 @@ func _draw() -> void:
 		_draw_owner(i, s)
 	if _stage == "choose" and _time > DEAL:
 		var many: bool = _hands.any(func(h): return h.own and h.cards.size() > 1)
-		WGStone.line(self, Vector2(0, size.y - 34.0), ("The game waits for you. " if _unasked else "") + ("Choose one of your cards" if many else "Take your card") + ", then choose where it lands. "
+		WGStone.line(self, Vector2(0, size.y - 34.0), ("The game waits for you. " if _unasked else "") + ("Choose one of your cards" if many else "Take your card") + ", then choose where it lands. It teaches you only if it changes your land. "
 			+ ("Esc to decide later" if _unasked else "Click beside %s to decide later" % ("them" if many else "it")), 20, WGStone.TEXT, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if _mouse != Vector2.INF:
 		WGTownHud.paint_hand(self, _mouse, _stage == "leave" and _taken != "", over >= 0)
@@ -207,7 +207,10 @@ func _draw_owner(hand: int, s: float) -> void:
 ## What this card teaches, so that nobody is surprised by what they become.
 func _draw_lessons(card: String, box: Rect2, s: float) -> void:
 	var some: Array = _lessons.get(card, [])
-	var each := box.size.x / maxf(some.size(), 1.0)
+	if some.is_empty():
+		WGStone.line(self, Vector2(box.position.x, box.position.y + 17.0), "Your people learn nothing from it", 15, WGStone.MUTED, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	var each := box.size.x / some.size()
 	for i in some.size():
 		var p: Dictionary = some[i]
 		var at := Rect2(box.position + Vector2(i * each + 2.0, 0), Vector2(each - 4.0, 25.0 * s))
