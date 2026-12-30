@@ -333,6 +333,12 @@ has to stand to dig, how many `hands` work on a line, and the widest gap (`choke
 
 ### Research, bogarite and warships
 
+`charge` of an idea is the bogarite it uses up while it is studied, and `uncharged` in `research` is the pace without any. What
+a tower draws waits in its vat (`vat` in the `match` numbers of `bogarite`) until goblins haul it to a hearth, `haul_liquid` (in
+`town`) at a time. `roads` in `town` are the steps of `WGTowns.pave(player, building)`: `pace` for the sledges and `cost` for
+every 100 m. `cut_seconds` and `rob_every` in `army` say how long a raid closes a line, and how often the nations that run
+themselves raid the same nation.
+
 `tables/88_research.json` has the research tree, the bogarite buildings and the warships. An idea in any file finds its own
 place in the tree: `branch` is `tech`, `evolution` or `bogarite`, `needs` is one idea or a list, `last` puts it at the end of
 the tree, just before the next age, and `icon` names a building or good to show while there is no picture in `cards/`. A

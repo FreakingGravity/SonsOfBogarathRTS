@@ -410,6 +410,15 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		for key in ["topple", "sight", "slow_reach", "guard_reach", "firm", "slow", "guard", "settlers", "much", "slim"]:
 			if b.has(key):
 				_check_number(b, key, title, 0.0)
+	if not town.get("roads", []) is Array:
+		errors.append("Town: roads must be a list")
+	else:
+		for r in town.get("roads", []):
+			if not r is Dictionary or str(r.get("name", "")) == "":
+				errors.append("Town: every road needs a name")
+				continue
+			_check_number(r, "pace", "Road " + r.name, 0.1)
+			_check_goods(r.get("cost"), "Road " + r.name)
 	if not town.get("stuff", {}) is Dictionary or not town.get("stuff", {}).keys().all(func(k): return k in WGTowns.ALL):
 		errors.append("Town: stuff must be about some of %s" % ", ".join(WGTowns.ALL))
 	if town.has("stuff"):
@@ -635,6 +644,8 @@ func _check_armies() -> void:
 			errors.append(title + " needs a name")
 		_check_goods(i.get("cost"), title, true)
 		_check_number(i, "seconds", title, 1.0)
+		if i.has("charge"):
+			_check_number(i, "charge", title, 0.0)
 		if not i.get("gives") is Dictionary or not i.gives.keys().all(func(k): return k in WGResearch.NUMBERS or k in ["town", "gang"]):
 			errors.append("%s: gives must hold town, gang, %s" % [title, ", ".join(WGResearch.NUMBERS)])
 		else:

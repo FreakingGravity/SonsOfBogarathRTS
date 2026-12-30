@@ -22,7 +22,7 @@ var nations: Array[Dictionary] = []
 ## Extraction towers by the id of their crystal: { player, tier }. Tiers count from 0. See "towers" in the
 ## roll tables.
 var towers := {}
-## Who draws from a crystal with an army on it, by its id. A tower there works for them as well. See WGWorks.
+## Who draws from a crystal with an army on it, by its id. A tower there fills their sacks as well. See WGWorks.
 var holders := {}
 ## True once the towns of a match do the work. Then the numbers under "match" count.
 var matched := false
@@ -78,6 +78,22 @@ func use(world: WGWorld) -> void:
 ## Power a crystal holds now.
 func power_of(id: int) -> float:
 	return float(_crystals[id].power) - _taken.get(id, 0.0) if _crystals.has(id) else 0.0
+
+
+## Takes power out of a crystal that somebody has to carry home first, see WGWorks. Returns how much there was.
+func draw(id: int, amount: float) -> float:
+	var got := clampf(amount, 0.0, power_of(id))
+	if got > 0.0:
+		_taken[id] = _taken.get(id, 0.0) + got
+	return got
+
+
+## Power arrives at the hearth of a nation. Returns how much of it there was room for.
+func deliver(player: int, amount: float) -> float:
+	var n := nations[player]
+	var fits := clampf(amount, 0.0, maxf(float(n.get("cap", INF)) - n.power, 0.0))
+	n.power += fits
+	return fits
 
 
 ## Moves power from a crystal to a nation. Returns how much there was to take.
@@ -165,9 +181,9 @@ func pass_time(seconds: float) -> void:
 			if _taken[id] <= 0.0:
 				_taken.erase(id)
 	for id: int in towers:
-		gather(holders.get(id, towers[id].player), id, tower_rules(id).gather * times("gather") * seconds / 60.0)
-	for id: int in holders:
-		gather(holders[id], id, float(rules.match.siphon) * seconds / 60.0)
+		# What the towers of a town draw is hauled home, see WGWorks.
+		if not towers[id].get("town", false):
+			gather(towers[id].player, id, tower_rules(id).gather * times("gather") * seconds / 60.0)
 	for n in nations:
 		if n.distilling > 0.0:
 			n.distilling = maxf(n.distilling - seconds, 0.0)

@@ -668,6 +668,12 @@ static func bundle(good: String, people := WGPeople.new(), hauled := false) -> A
 			m.limb(at + Vector3(-0.25, 0.02, 0.03), at + Vector3(0.25, 0.06, 0.03), 0.045, HIDE_DARK, 5)
 		"flint", "hides", "bone":
 			WGLandMeshes.pack(m, good, at)
+		"bogarite":
+			# Two jars of light in a crate.
+			for x: float in [-0.12, 0.12]:
+				m.cone(at + Vector3(x, -0.12, 0.05), 0.10, 0.12, 0.24, Color("#a45fe0"), 8, 0.03)
+				m.cone(at + Vector3(x, 0.13, 0.05), 0.06, 0.06, 0.05, WOOD_DARK, 7)
+			m.limb(at + Vector3(-0.27, -0.02, 0.05), at + Vector3(0.27, -0.02, 0.05), 0.035, STRAW.darkened(0.1), 5)
 		_:
 			m.cone(at + Vector3(0, -0.17, 0.05), 0.13, 0.20, 0.30, STRAW.darkened(0.1), 9, 0.04)
 			m.cone(at + Vector3(0, 0.11, 0.05), 0.215, 0.215, 0.04, WOOD_DARK, 9)

@@ -9,6 +9,9 @@ extends RefCounted
 ## needs everything in "ends" of the "research" rules, and one that gives an "age" needs those marked "last" as well.
 ## Buildings and gangs with "idea" or "age" wait for them, see missing().
 ##
+## "charge" is how much bogarite an idea uses up while it is studied, a bit at a time. It comes from the stock at the hearth, so it
+## has to be hauled there first, see WGWorks. Without any, a study only creeps along at "uncharged" of its usual pace.
+##
 ## What an idea "gives":
 ## - "slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil": numbers that add up, see WGArmies.gained()
 ## - "town" and "gang": factors for the town and its gangs, with the names of WGCampaign.TOWN and GANG
@@ -203,13 +206,45 @@ func step(t: Dictionary) -> void:
 			all -= 1
 			if all < 0 or (of != "" and used[of] > halls(t.player, of).size()):
 				continue
-			t.war.ideas[id] = minf(t.war.ideas[id] + WGTowns.STEP * towns.boon(t.player, "study") * towns.tempo(t.player, "ideas") / float(i.seconds), 1.0)
+			var part := WGTowns.STEP * towns.boon(t.player, "study") * towns.tempo(t.player, "ideas") / float(i.seconds)
+			t.war.ideas[id] = minf(t.war.ideas[id] + part * _charge(t.player, i, part), 1.0)
 			if t.war.ideas[id] >= 1.0:
 				t.war.studies.erase(id)
 				_learn(t, i)
 	var soil := int(t.war.gains.get("soil", 0))
 	if soil > 0 and fposmod(towns.clock + t.player * 0.4, float(rules.get("soil_seconds", 60))) < WGTowns.STEP:
 		towns.refill(t.player, soil)
+
+
+## How much bogarite an idea uses up in all.
+func charge_of(i: Dictionary) -> float:
+	return float(i.get("charge", 0.0)) if towns.bogarite else 0.0
+
+
+## Uses up the bogarite for a part of an idea. Returns how fast it goes on, 1 with all it needs.
+func _charge(player: int, i: Dictionary, part: float) -> float:
+	var need := charge_of(i) * part
+	if need <= 0.0:
+		return 1.0
+	var n := towns.bogarite.nations[player]
+	var got := minf(n.power, need)
+	n.power -= got
+	return lerpf(float(rules.get("uncharged", 0.2)), 1.0, got / need)
+
+
+## Whether a study creeps along because there is no bogarite left for it.
+func starves(player: int, id: String) -> bool:
+	return id in towns.towns[player].war.studies and charge_of(idea(id)) > 0.0 and towns.has(player, "bogarite") < 0.05
+
+
+## How much bogarite all studies of a nation use up in a minute at full pace.
+func appetite(player: int) -> float:
+	var out := 0.0
+	for id: String in towns.towns[player].war.studies:
+		var i := idea(id)
+		if i:
+			out += charge_of(i) * towns.boon(player, "study") * 60.0 / float(i.seconds)
+	return out
 
 
 func _learn(t: Dictionary, i: Dictionary) -> void:

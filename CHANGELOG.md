@@ -18,6 +18,16 @@
   `70_towns.json`; without them, every nation grows as fast as it can, as before.
 - **No nation stays without an army.** Two of the six ways to build an army could get stuck for a whole match, waiting for
   hides that the nation could already pay with.
+- **Supply lines charge your research.** An Extraction Tower now fills a vat, and goblins haul the bogarite to a hearth.
+  Only there does it count. The builder of a tower stays as its first hauler, and you can drop more goblins on it. Studies use
+  up bogarite bit by bit instead of costing it at once, and most ideas need some. Without any, a study creeps along at a
+  fifth of its pace.
+- **Roads.** Click a tower or a camp twice to build a Packed Road, then a Stone Road. Sledges on them are faster.
+- **Raids cut lines.** Whoever wins an ambush takes the sledges and the vat, and the line stays closed for 45 seconds. Nations
+  that run themselves guard their lines, improve them and raid others, but together they raid each nation at most once every 8 minutes.
+- **Armies carry bogarite home.** An army on a crystal fills its sacks and unloads them at home. Whoever beats it takes them.
+- Bogarite roads are purple in the world and on the war map, and red while raiders block them. Saved campaigns still load, but
+  towers in them need a goblin to haul.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as

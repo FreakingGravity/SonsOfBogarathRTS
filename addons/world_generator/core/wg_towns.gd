@@ -24,6 +24,8 @@ const GOODS: PackedStringArray = ["food", "wood", "stone"]
 const RARE: PackedStringArray = ["flint", "hides", "bone"]
 ## Everything a nation can have in stock, and every key a price can have.
 const ALL: PackedStringArray = ["food", "wood", "stone", "flint", "hides", "bone"]
+## What the vats of the Extraction Towers hold. It is no good like the others: it counts for research, see WGBogarite.
+const LIQUID := "bogarite"
 ## Seconds in one step.
 const STEP := 0.2
 ## How far from the hearth a town can reach, in metres.
@@ -59,7 +61,8 @@ var lines := {}
 ## What goblins are called: "first" and "last".
 var names := {}
 ## One per nation: { player, home ("land", "sea" or "deep"), auto, goods, grown (seconds towards the next villager), hungry, folk,
-## buildings, next }. A building is { id, kind, at, turn, done (0 to 1), store }. A villager is { id, at,
+## buildings, next }. A building is { id, kind, at, turn, done (0 to 1), store }. One with a supply line also has road (how good
+## it is, from 0) and cut (until when nobody can pass) once there is something to say about it. A villager is { id, at,
 ## was, yaw, gone, job, then, phase, wait, load, path, who, trips }. trips is how much it brings, see _note_trip(). A job is { do, node or id }. who is the goblin itself, see
 ## person(), and goes along when it joins an army. A nation that split off has "rebel", the nation it came from.
 var towns: Array[Dictionary] = []
@@ -851,7 +854,8 @@ func _on_edge(player: int, close: Array, spot: Vector2) -> bool:
 	return owner_at(spot, towns[player].home) == player
 
 
-## The supply lines of a nation: { id (of the camp), path (cells from the camp to the nearest hearth), haulers }.
+## The supply lines of a nation, from its camps and Extraction Towers: { id (of the building), path (cells from there to the
+## nearest hearth), haulers, liquid (whether it brings bogarite), road (0 for a trodden path), cut (whether raiders block it) }.
 func supply_lines(player: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for b: Dictionary in towns[player].buildings:
@@ -859,8 +863,89 @@ func supply_lines(player: int) -> Array[Dictionary]:
 			# Paths are for feet. Only where none leads home, the line goes through the air.
 			var to: Vector2 = nearest_hearth(player, b.at).at
 			var way := _on_foot(player, b.at, to, towns[player].home)
-			out.append({"id": b.id, "path": way if not way.is_empty() else route(player, b.at, to), "haulers": workers(player, b.id)})
+			out.append({"id": b.id, "path": way if not way.is_empty() else route(player, b.at, to), "haulers": workers(player, b.id),
+				"liquid": carries_liquid(b), "road": int(b.get("road", 0)), "cut": is_cut(b)})
 	return out
+
+
+## Whether this is where a supply line of bogarite begins.
+func carries_liquid(b: Dictionary) -> bool:
+	return kinds[b.kind].get("line", false) and kinds[b.kind].get("liquid", "") != ""
+
+
+## Whether raiders have closed the supply line of a building for now.
+func is_cut(b: Dictionary) -> bool:
+	return float(b.get("cut", 0.0)) > clock
+
+
+## Raiders have taken a supply line. Nobody sets out on it for a while, and whatever was on its way is lost. Returns that load.
+func cut(player: int, id: int, seconds: float) -> Dictionary:
+	var out := {}
+	var b := building(player, id)
+	if b.is_empty():
+		return out
+	b.cut = clock + seconds
+	for v: Dictionary in towns[player].folk:
+		if v.job.get("do", "") == "haul" and v.job.id == id and v.phase == "back":
+			for good: String in v.load:
+				out[good] = out.get(good, 0.0) + v.load[good]
+			v.load = {}
+			_new_trip(v)
+			_begin(towns[player], v)
+	return out
+
+
+## The steps a road can take, from the roll tables: { name, pace, cost (for 100 metres) }.
+func roads() -> Array:
+	return rules.get("roads", [])
+
+
+## How much faster sledges are on the road of a building.
+func road_pace(b: Dictionary) -> float:
+	var step := mini(int(b.get("road", 0)), roads().size())
+	return float(roads()[step - 1].pace) if step > 0 else 1.0
+
+
+## What the next step of the road from a building to its hearth costs, or {} if there is none.
+func road_cost(player: int, b: Dictionary) -> Dictionary:
+	var step := int(b.get("road", 0))
+	if step >= roads().size():
+		return {}
+	var out := {}
+	# By the straight way, so that it is the same whoever asks and whenever.
+	var parts := maxf(b.at.distance_to(nearest_hearth(player, b.at).at) * _world.cell_meters() / 100.0, 1.0)
+	for good: String in roads()[step].cost:
+		out[good] = ceilf(float(roads()[step].cost[good]) * parts)
+	return out
+
+
+## Why a nation can't improve the road from a building, or "".
+func pave_refusal(player: int, id: int) -> String:
+	var b := building(player, id)
+	if b.is_empty() or b.done < 1.0 or not kinds[b.kind].get("line", false):
+		return "No supply line begins here."
+	if int(b.get("road", 0)) >= roads().size():
+		return "This road can't get any better."
+	if is_cut(b):
+		return "Raiders block this supply line."
+	return short_of(player, road_cost(player, b))
+
+
+## Improves the road from a camp or an Extraction Tower to the hearth, so that its sledges are faster. Returns why not, or "".
+func pave(player: int, id: int) -> String:
+	var why := pave_refusal(player, id)
+	if why != "":
+		return why
+	var b := building(player, id)
+	pay(player, road_cost(player, b))
+	b.road = int(b.get("road", 0)) + 1
+	happened.emit(player, "paved", id)
+	return ""
+
+
+## Whether there is room at the hearth for more bogarite.
+func _wants_liquid(player: int) -> bool:
+	return bogarite != null and player < bogarite.nations.size() and bogarite.nations[player].power < float(bogarite.nations[player].get("cap", INF))
 
 
 # --- Orders --------------------------------------------------------------------------------
@@ -1302,10 +1387,12 @@ func flow(player: int) -> Dictionary:
 	for v: Dictionary in t.folk:
 		var some := brings(v)
 		for good: String in some:
-			out[good].income += some[good]
+			if out.has(good):
+				out[good].income += some[good]
 	for b: Dictionary in t.buildings:
 		for good: String in b.store:
-			out[good].camps += b.store[good]
+			if out.has(good):
+				out[good].camps += b.store[good]
 	out.food.eaten = people(player) * float(rules.eat)
 	if _growing(t):
 		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") * gift(player, "grow") * makes.growth(player) / float(rules.birth_seconds)
@@ -1369,7 +1456,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 	_rise(v)
 	var pace := 0.5 if t.hungry else 1.0
 	if not v.path.is_empty():
-		var reach := float(rules.walk) * STEP * pace * speed(t, v) * (float(trade.rules.pace) if v.has("deal") or v.phase == "back" and v.job.get("do", "") == "trade" else 1.0) / _world.cell_meters()
+		var reach := float(rules.walk) * STEP * pace * speed(t, v) * (float(trade.rules.pace) if v.has("deal") or v.phase == "back" and v.job.get("do", "") == "trade" else 1.0) * (road_pace(building(t.player, v.job.id)) if v.job.get("do", "") == "haul" else 1.0) / _world.cell_meters()
 		while reach > 0.0 and not v.path.is_empty():
 			var way: Vector2 = v.path[0] - v.at
 			var far := way.length()
@@ -1410,7 +1497,17 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 			# Waits beside the camp until there is something worth the walk.
 			var b := building(t.player, v.job.id)
 			v.wait -= STEP * pace
-			if v.wait <= 0.0 and _total(b.store) >= float(rules.carry):
+			if v.wait > 0.0 or is_cut(b):
+				pass
+			elif carries_liquid(b):
+				var much := float(b.store.get(LIQUID, 0.0))
+				# Glass jars are heavy, so there are fewer on a sledge than there would be sacks.
+				var fits := float(rules.get("haul_liquid", rules.carry)) * gift(t.player, "carry")
+				if much >= fits * 0.6 and _wants_liquid(t.player):
+					v.load = {LIQUID: minf(much, fits)}
+					b.store[LIQUID] = much - v.load[LIQUID]
+					_begin(t, v)
+			elif _total(b.store) >= float(rules.carry):
 				var room := float(rules.haul) * gift(t.player, "carry")
 				# What the town has least of goes first.
 				var order: Array = Array(ALL)
@@ -1451,6 +1548,14 @@ func finish(t: Dictionary, b: Dictionary) -> void:
 			# Whoever built it stays and mans it.
 			v.job = {"do": "man", "id": b.id}
 			v.then = {}
+			continue
+		if carries_liquid(b) and workers(t.player, b.id) == 1:
+			# The same goes for the first hauler of a tower.
+			v.job = {"do": "haul", "id": b.id}
+			v.then = {}
+			v.phase = "work"
+			v.wait = 2.0
+			_new_trip(v)
 			continue
 		if b.has("row") and WGDefense.go_on(self, t, v, b):
 			continue
@@ -1591,6 +1696,10 @@ func _arrive(t: Dictionary, v: Dictionary) -> void:
 		var b := _drop_for(t, v)
 		var into: Dictionary = t.goods if is_heart(b) else b.store
 		for good: String in v.load:
+			if good == LIQUID:
+				if bogarite:
+					bogarite.deliver(t.player, v.load[good])
+				continue
 			into[good] = into.get(good, 0.0) + v.load[good]
 		_note_trip(t, v, is_heart(b))
 		v.load = {}
@@ -1609,7 +1718,7 @@ func _arrive(t: Dictionary, v: Dictionary) -> void:
 
 ## Where a villager brings its load. Haulers and traders go all the way to a hearth.
 func _drop_for(t: Dictionary, v: Dictionary) -> Dictionary:
-	return nearest_hearth(t.player, v.at) if v.job.get("do", "") in ["haul", "trade"] else _nearest_drop(t, v.at)
+	return nearest_hearth(t.player, v.at) if v.job.get("do", "") in ["haul", "trade"] or v.load.has(LIQUID) else _nearest_drop(t, v.at)
 
 
 ## The drop with the shortest way to it. The hearth if there is no way to any.
@@ -1667,6 +1776,8 @@ func _think(t: Dictionary) -> void:
 				_call_builder(t, b)
 		elif kinds[b.kind].has("on"):
 			_staff(t, b)
+		elif carries_liquid(b):
+			_strengthen(t, b)
 		elif kinds[b.kind].get("line", false) and workers(t.player, b.id) < mini(ceili(_total(b.store) / 120.0), 3) and _total(b.store) >= float(rules.carry):
 			for v: Dictionary in t.folk:
 				if v.job.get("do", "") == "gather":
@@ -1717,6 +1828,20 @@ func _staff(t: Dictionary, b: Dictionary) -> void:
 				best = v
 		if best:
 			assign(t.player, best.id, {"id": b.id})
+
+
+## Sends another hauler to a tower whose vat fills up faster than it is emptied. Once there are enough, the road gets better.
+func _strengthen(t: Dictionary, b: Dictionary) -> void:
+	var hands := workers(t.player, b.id)
+	if hands > 0 and (is_cut(b) or not _wants_liquid(t.player) or float(b.store.get(LIQUID, 0.0)) < float(bogarite.rules.match.get("vat", 40)) * 0.8):
+		return
+	if hands >= 2 and pave_refusal(t.player, b.id) == "" and can_spare(t.player, road_cost(t.player, b), 2.0):
+		pave(t.player, b.id)
+	elif hands < mini(1 + t.folk.size() / 10, 3):
+		for v: Dictionary in t.folk:
+			if v.job.get("do", "") == "gather" and v.load.is_empty():
+				assign(t.player, v.id, {"id": b.id})
+				break
 
 
 ## Something a nation that runs itself builds beyond its plan: on a deposit it owns, a city where it needs one, and what

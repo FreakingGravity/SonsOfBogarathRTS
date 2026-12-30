@@ -297,15 +297,18 @@ func _draw_list(font: Font) -> void:
 	_pen.draw_rect(box.grow(-0.0055 * DOTS), WGWarMapArt.INK, false, 0.0007 * DOTS)
 	var letters := int(0.0205 * DOTS)
 	WGWarMapArt.words(_pen, font, box.position + Vector2(box.size.x * 0.5, 0.034 * DOTS), "Legend", int(0.024 * DOTS), WGWarMapArt.RED, WGWarMapArt.PALE)
-	var rows := [["town", "Town"], ["army", "Army"], ["march", "Army route"], ["crystal", "Bogarite node"], ["cave", "Cave entrance"], ["whirl", "Flooded cave"]]
+	var rows := [["town", "Town"], ["army", "Army"], ["march", "Army route"], ["crystal", "Bogarite node"], ["line", "Bogarite road"], ["cave", "Cave entrance"], ["whirl", "Flooded cave"]]
 	var gray := Color("#8f978a")
 	for i in rows.size():
-		var at := box.position + Vector2(0.034, 0.066 + i * 0.0305) * DOTS
+		var at := box.position + Vector2(0.034, 0.064 + i * 0.0262) * DOTS
 		match rows[i][0]:
 			"town": WGWarMapArt.town(_pen, at + Vector2(-0.002, 0.004) * DOTS, 0.0125 * DOTS, gray, 1)
 			"army": WGWarMapArt.army(_pen, at, 0.0165 * DOTS, gray, 0, 1.0, false)
 			"march": WGWarMapArt.march(_pen, PackedVector2Array([at - Vector2(0.021, 0) * DOTS, at + Vector2(0.016, 0) * DOTS]), 0.013 * DOTS, gray)
 			"crystal": WGWarMapArt.crystal(_pen, at, 0.0085 * DOTS, 0.0)
+			"line":
+				_pen.draw_line(at - Vector2(0.018, 0) * DOTS, at + Vector2(0.018, 0) * DOTS, WGWarMapArt.INK, 0.0062 * DOTS)
+				_pen.draw_line(at - Vector2(0.017, 0) * DOTS, at + Vector2(0.017, 0) * DOTS, Color("#a45fe0"), 0.0034 * DOTS)
 			"cave": WGWarMapArt.cave(_pen, at + Vector2(0, 0.005) * DOTS, 0.0115 * DOTS)
 			"whirl": WGWarMapArt.whirl(_pen, at, 0.0105 * DOTS)
 		_pen.draw_string(WGDeckHud.text_font(), at + Vector2(0.031, 0.006) * DOTS, rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, letters, WGWarMapArt.INK)
@@ -361,6 +364,7 @@ func _draw_marks() -> void:
 				var p := spot(b.at)
 				if p != Vector2.INF:
 					WGWarMapArt.town(_marks, p, s * 0.72, _color(t.player), 2, t.home == "sea", view.towns.flags.get(t.player))
+		_draw_lines(s)
 	_draw_armies(s)
 	for w in homes:
 		var p := spot(Vector2(w.pos) + middle)
@@ -405,6 +409,28 @@ func _armies() -> Array[Dictionary]:
 				home += 1
 			out.append({"player": t.player, "army": a.id, "at": p, "of": a, "gangs": gangs})
 	return out
+
+
+## The ways on which bogarite is hauled home, red where raiders block them.
+func _draw_lines(s: float) -> void:
+	var towns := view.towns.towns
+	for t in towns.towns:
+		if t.home == "deep":
+			continue
+		for line: Dictionary in view.towns.lines_of(t.player):
+			var from := towns.building(t.player, line.id)
+			if not line.liquid or from.is_empty():
+				continue
+			var way := PackedVector2Array()
+			for cell: Vector2 in line.path:
+				var p := spot(cell)
+				if p != Vector2.INF:
+					way.append(p)
+			if way.size() < 2:
+				continue
+			var wide := s * (0.10 + 0.05 * int(from.get("road", 0)))
+			_marks.draw_polyline(way, WGWarMapArt.INK, wide + s * 0.10)
+			_marks.draw_polyline(way, WGWarMapArt.RED if towns.is_cut(from) else Color("#a45fe0"), wide)
 
 
 func _draw_armies(s: float) -> void:
