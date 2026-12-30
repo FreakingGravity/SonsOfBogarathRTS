@@ -185,12 +185,7 @@ func use(world: WGWorld, ready := {}) -> void:
 
 ## The grids that are in use now. Give them to prepare().
 func maps() -> Array:
-	var out := _grids.keys().filter(func(key): return key is String)
-	# Armies walk through the caves on every island, and into the sea once they have learned how.
-	for key: String in ["rough land", "rough deep", "rough land+sea"]:
-		if not key in out:
-			out.append(key)
-	return out
+	return _grids.keys().filter(func(key): return key is String)
 
 
 ## Where the towns stand. Give them to prepare() too.
