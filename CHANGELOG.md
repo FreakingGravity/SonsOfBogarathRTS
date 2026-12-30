@@ -9,9 +9,14 @@
 - **Bogarite in matches.** The ready-made bogarite buildings are gone from the map. Research Tapping the Crystals, then
   build an Extraction Tower on a crystal. Bogarite pays for research and warships. An Orb Assembly turns it into spheres,
   and three spheres in a World Shrine let you play a world card. The shelf has a third tab for all of this.
-- **Warships.** In the next age a Shipyard builds one kind of ship for each people: airship, burrower, warboat or
-  submarine. An army with a ship can reach nations on land, under water and underground. The numbers of all of this are
-  in `88_research.json`.
+- **Warships.** In the next age a Shipyard builds four kinds of ship: airship, burrower, warboat and submarine. Every
+  nation chooses freely, one ship for each army. An army with a ship reaches nations on land, under water and underground.
+  The numbers of all of this are in `88_research.json`.
+- **Armies walk between the land and the caves.** From the start they go through the cave entrances, slowly and where
+  everybody can attack them. An army dropped on an entrance holds it. Diving Bells, a new idea in the Tech branch, let
+  armies walk between the land and the sea. Nations that run themselves use these ways too.
+- **The ladder.** A plate beside Runs itself, or L, switches between the caves and the surface. The hand now works on both,
+  and an army held over the ladder comes along. Before, a nation in the caves could not send armies to the surface at all.
 - **Check the game with one click.** `check_my_pc.bat` plays a short match, runs all tests and leaves a report with frame
   rates, errors and pictures in `check_reports`. `tests/run_fast.gd` runs several test groups at once and picks those that
   a change can break. The game itself is unchanged.

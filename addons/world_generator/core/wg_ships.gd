@@ -14,9 +14,9 @@ extends RefCounted
 ## How fast an army on foot is on ground that is not its own, under water with Diving Bells, and in the mouth of a cave.
 const STRANGE := 0.65
 const DIVING := 0.45
-const MOUTH := 0.2
+const MOUTH := 0.16
 ## How far the mouth of a cave reaches, in metres.
-const MOUTH_REACH := 22.0
+const MOUTH_REACH := 45.0
 
 var towns: WGTowns
 var kinds := {}

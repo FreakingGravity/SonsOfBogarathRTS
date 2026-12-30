@@ -131,6 +131,7 @@ func _init() -> void:
 		_add("ground_" + good, WGLandMeshes.ground(good), _look)
 	for kind in ["new_hearth", "watch_fire", "war_camp"]:
 		_add("cloth_" + kind, WGLandMeshes.cloth(kind), _look)
+	_add("cave_mouth", WGLandMeshes.cave_mouth(), _look)
 	_add("site", WGTownMeshes.site(), _look)
 	_add("scaffold", WGTownMeshes.scaffold(), _look)
 	_add("stone", WGTownMeshes.border_stone(), _look)
@@ -138,6 +139,7 @@ func _init() -> void:
 	_add("pebble", WGTownMeshes.pebble(), _look)
 	_add("make_ruin", WGMakeMeshes.ruin(), _look)
 	_add("make_raft", WGMakeMeshes.raft(), _look)
+	_add("make_bell", WGShipMeshes.bell(), _look)
 	for ship: String in SHIPS:
 		_add("ship_" + ship, WGShipMeshes.hull(ship), _look)
 		_add("shipcloth_" + ship, WGShipMeshes.cloth(ship), _look)
@@ -396,7 +398,7 @@ func _put_places(eye: Vector3) -> void:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
-		if not key in ["glow", "pole", "cloth", "flag", "make_raft"] and not key.begins_with("ship") and not key in FLYING and not "@" in key:
+		if not key in ["glow", "pole", "cloth", "flag", "make_raft", "make_bell"] and not key.begins_with("ship") and not key in FLYING and not "@" in key:
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		if towns.layer_at(cell) != terrain.relief.layer:
@@ -416,6 +418,12 @@ func _put_places(eye: Vector3) -> void:
 		# They are what everybody marches for, so they can be seen from far away.
 		if far < GONE * 2.0 and towns.layer_at(g.at) == terrain.relief.layer and _here().any(func(t): return t.home == g.home) and towns.works_on(g).is_empty():
 			_put(rows["ground_" + g.good], at, Vector3.ZERO, clampf(far / NEAR, 1.4, MOST * 1.5), WGHash.unit(99, int(g.at.x), int(g.at.y)) * TAU)
+	if terrain.relief.layer <= 0:
+		for e in towns._world.entrances:
+			var at := _ground(Vector2(e.pos) + Vector2(0.5, 0.5))
+			var far := eye.distance_to(at)
+			if far < GONE * 1.5:
+				_put(rows.cave_mouth, at, Vector3.ZERO, clampf(far / NEAR, 1.0, MOST) * {"small": 1.25, "medium": 1.5, "huge": 1.9}[e.size], 0.0)
 	_draw_up_borders()
 	for t in _here():
 		var color: Color = colors[t.player % colors.size()]
@@ -866,7 +874,7 @@ func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
 	for key: String in _many:
-		if key in ["glow", "pole", "cloth", "flag", "make_raft"] or key.begins_with("ship") or key in FLYING or "@" in key:
+		if key in ["glow", "pole", "cloth", "flag", "make_raft", "make_bell"] or key.begins_with("ship") or key in FLYING or "@" in key:
 			rows[key] = PackedFloat32Array()
 	var turn := WGBattleMeshes.facing(terrain.camera)
 	_put_armies(rows, eye, turn)
@@ -1009,6 +1017,9 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 			if arms != "" and not folk.meshes.has("arms_" + arms):
 				folk.meshes["arms_" + arms] = WGCreatureMesh.mesh_of(WGTownMeshes.club(folk, towns.makes.of(t.player).weapon))
 			var afloat := armies.afloat(t, a)
+			# People of the land under the sea, or the other way round.
+			var ground: String = armies.ships.ground(t, a)
+			var bells: bool = ground != t.home and (ground == "sea" or t.home == "sea")
 			if afloat:
 				at.y = terrain.surface_height(Vector2(at.x, at.z))
 				_put(rows.make_raft, at, Vector3(0, at.y - terrain.surface_height(Vector2(at.x, at.z), true), 0), 50.0 * grow, a.yaw)
@@ -1037,6 +1048,8 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 						spot = seat
 						yaw = a.yaw
 						size *= 0.82
+				if bells:
+					_put(rows.make_bell, spot, Vector3(0, spot.y - _under_foot(spot) + size * 0.62, 0), size * 0.62, -yaw)
 				var c := cos(yaw) * size
 				var n := sin(yaw) * size
 				var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, size, 0.0, spot.y, -n, 0.0, c, spot.z, 1.0, 1.0, 1.0, 1.0,

@@ -32,7 +32,7 @@
 		{"id": "fourth_name", "branch": "tech"},
 		{"id": "talking_drums", "branch": "tech"},
 		{"id": "spare_hat", "branch": "tech", "seconds": 120},
-		{"id": "diving_bells", "branch": "tech", "icon": "storage", "name": "Diving Bells", "text": "A pot, a rope and a promise. Those from the sea fill theirs with water.", "rule": "Armies can walk between the land and the sea without a warship, slowly and where everybody can attack them.", "needs": "fourth_name", "cost": {"food": 30, "wood": 60, "stone": 50}, "seconds": 90, "gives": {"crossing": 1}},
+		{"id": "diving_bells", "branch": "tech", "icon": "diving_bell", "name": "Diving Bells", "text": "A pot, a rope and a promise. Those from the sea fill theirs with water.", "rule": "Armies can walk between the land and the sea without a warship, slowly and where everybody can attack them.", "needs": "fourth_name", "cost": {"food": 30, "wood": 60, "stone": 50}, "seconds": 90, "gives": {"crossing": 1}},
 		{"id": "fifth_finger", "branch": "tech", "seconds": 120},
 		{"id": "second_circle", "branch": "tech", "icon": "rock", "name": "The Second Circle", "text": "One circle of the wise is never enough. They began to disagree.", "rule": "You can build one more of each research building. Every building studies on its own.", "needs": "tapping", "cost": {"food": 40, "wood": 60, "stone": 60}, "seconds": 100, "gives": {"halls": 1}},
 		{"id": "thick_skin", "branch": "evolution", "icon": "hides", "name": "Thick Skin", "text": "The young are born with hides that turn a blunt edge.", "rule": "All gangs have 12% more health.", "cost": {"food": 90}, "seconds": 75, "gives": {"gang": {"health": 1.12}}},

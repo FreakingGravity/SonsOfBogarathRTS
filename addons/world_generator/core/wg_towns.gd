@@ -215,8 +215,16 @@ static func prepare(world: WGWorld, wanted: Array, stand: Array[Dictionary] = []
 static func _lands_of(world: WGWorld) -> Dictionary:
 	var out := {}
 	for home: String in ["land", "sea", "deep"]:
-		out[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
+		out[home] = world.ground(home) if home != "deep" or not world.underground.is_empty() else world
 	return out
+
+
+## Takes over the maps that prepare() made for the same world, as far as there are none yet.
+func adopt(ready: Dictionary) -> void:
+	if ready.get("world") != _world:
+		return
+	for part: Array in [[_grids, ready.grids], [_pieces, ready.pieces], [_opens, ready.opens]]:
+		part[0].merge(part[1])
 
 
 ## The layer that counts at a place of the map: that of the nation starting closest to it. Starts are far

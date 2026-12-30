@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, research_screen, warships, card_photos, land, defenses. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, research_screen, warships, crossings, card_photos, land, defenses. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "research_screen", "warships", "card_photos", "machines", "machines_screen", "land", "defenses"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -5944,9 +5944,8 @@ func warships() -> void:
 		var kind := a.ships.kind_of(me)
 		ok("Shipyard" in a.recruit_refusal(me, one.id, kind), "%s: a warship needs a shipyard" % home)
 		t._add_building(t.towns[me], "shipyard", t._choose_spot(t.towns[me], "yard"), 1.0)
-		for wrong: String in ["airship", "burrower", "longboat", "submarine"]:
-			if wrong != kind:
-				ok(a.recruit_refusal(me, one.id, wrong) != "", "%s: no %s" % [home, wrong])
+		for any: String in ["airship", "burrower", "longboat", "submarine"]:
+			ok(a.offers(me, any) and a.recruit_refusal(me, one.id, any) == "", "%s: may choose the %s: %s" % [home, any, a.recruit_refusal(me, one.id, any)])
 		ok(a.recruit(me, one.id, kind) == "" and "One warship" in a.recruit_refusal(me, one.id, kind), "%s: one %s for an army: %s" % [home, kind, a.recruit_refusal(me, one.id, kind)])
 		ok(a.recruit(me, one.id, "clubs") == "", "%s: clubs go along" % home)
 		for c in one.cards:
@@ -5993,7 +5992,7 @@ func warships() -> void:
 			a.pass_time(1.0)
 			guard += 1
 		ok(a.is_home(me, one) and not one.has("on") and t._stands("land", one.at), "they are back home after %d seconds" % guard)
-	# Without the ship nobody goes anywhere, and whoever loses it abroad still gets home.
+	# Without the ship nobody gets into the sea, and whoever loses it abroad still gets home.
 	a.order(me, one.id, {"player": by_home.sea, "town": true})
 	for i in 60:
 		a.pass_time(1.0)
@@ -6003,6 +6002,9 @@ func warships() -> void:
 		a.pass_time(1.0)
 	ok(a.is_home(me, one) and not one.has("on"), "an army without its ship finds its way back")
 	ok("warship" in a.order_refusal(me, one.id, {"player": by_home.sea, "town": true}), "on foot nobody gets into the sea")
+	# Those who live in the caves are not helped by a submarine, whatever else they can do.
+	t.natures[by_home.deep] = {"ways": ["sea", "climb"], "pace": 1.0, "swim": 1.0, "fight": {}}
+	ok(a.ships.kind_of(by_home.deep) == "burrower", "a nation in the caves digs")
 	# How they fight.
 	var f := WGBattleField.cut(w, t.hearth(me).at, "land", Vector2.RIGHT, [], 0.0)
 	for kind: String in ["airship", "burrower", "longboat", "submarine"]:
@@ -6027,6 +6029,134 @@ func warships() -> void:
 	b.ready(0)
 	b.ready(1)
 	ok(b.groups[0].flies and b.refusal(1, b.groups.filter(func(g): return g.side == 1)[0].id, "hit", 0) != "", "clubs can't reach an airship")
+
+
+## Armies on foot between the land, the caves and the sea.
+func crossings() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5, "homes": ["land", "sea", "deep", "land"]})
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, WGBogarite.new(w, tables))
+	a.ages = tables.ages.map(func(x): return x.battle)
+	var natures: Array = []
+	for n in t.towns:
+		n.auto = false
+		natures.append({})
+	t.natures = natures
+	var by_home := {}
+	for n in t.towns:
+		if not by_home.has(n.home):
+			by_home[n.home] = n.player
+	var ready := func(me: int) -> Dictionary:
+		_rich(t, a, me)
+		var one: Dictionary = a.armies(me)[0]
+		one.cards.clear()
+		for i in 2:
+			a.recruit(me, one.id, "clubs")
+		for c in one.cards:
+			c.done = 1.0
+		return one
+	var due: Array = []
+	a.battle_due.connect(func(war): due.append(war))
+	# From the start: down through a cave entrance, and up again.
+	for pair: Array in [["land", "deep"], ["deep", "land"]]:
+		due.clear()
+		var me: int = by_home[pair[0]]
+		var them: int = by_home[pair[1]]
+		var one: Dictionary = ready.call(me)
+		ok(a.order_refusal(me, one.id, {"player": by_home.sea, "town": true}) in ["", "Requires Diving Bells or a warship."] and (pair[0] == "deep" or a.order_refusal(me, one.id, {"player": by_home.sea, "town": true}) != ""), "%s: the sea is out of reach" % pair[0])
+		ok(a.order(me, one.id, {"player": them, "town": true}) == "" and one.get("afoot", false), "%s: an army sets out on foot to the %s" % pair)
+		var guard := 0
+		var hidden := 0
+		var passed := INF
+		var slowest := INF
+		while due.is_empty() and guard < 3000:
+			var before: Vector2 = one.at
+			a.pass_time(1.0)
+			guard += 1
+			hidden += int(a.away(t.towns[me], one))
+			for e in w.entrances:
+				passed = minf(passed, (Vector2(e.pos) + Vector2(0.5, 0.5)).distance_to(one.at) * w.cell_meters())
+			if one.path:
+				slowest = minf(slowest, before.distance_to(one.at))
+		ok(due.size() == 1 and due[0].type == "town" and due[0].home == pair[1], "%s: it takes %d seconds to storm a town in the %s" % [pair[0], guard, pair[1]])
+		if due.is_empty():
+			return
+		ok(passed < 25.0 and slowest < 0.4, "%s: through a cave entrance, one behind the other (%.0f m)" % [pair[0], passed])
+		ok(hidden < guard * 0.1, "%s: in the open for all but %d of %d seconds" % [pair[0], hidden, guard])
+		var b := a.begin(due[0])
+		b.play_out()
+		one.cards.map(func(c): c.left = 1.0)
+		a.settle(due[0], {"winner": 0, "best": {}, "fates": []})
+		guard = 0
+		while not a.is_home(me, one) and guard < 3000:
+			a.pass_time(1.0)
+			guard += 1
+		ok(a.is_home(me, one) and not one.has("on") and not one.has("afoot") and t._stands(pair[0], one.at) and guard > 60, "%s: they walk home in %d seconds" % [pair[0], guard])
+	# Somebody in the mouth of a cave stops whoever comes through, above and below.
+	for on: String in ["land", "deep"]:
+		due.clear()
+		var me: int = by_home.land
+		var them: int = by_home.deep
+		var one: Dictionary = ready.call(me)
+		var guard_of: Dictionary = ready.call(them)
+		var goal := a._open_spot(t.towns[them], t.hearth(them).at, 46.0, "deep")
+		var legs := a.ships.walk(me, one.at, "land", goal, "deep")
+		ok(legs.size() == 2 and legs[0].on == "land" and legs[1].on == "deep", "one leg above and one below")
+		var gate: Vector2 = legs[1].path[0]
+		ok(a.ships.gate_near(gate + Vector2(1, 0), 60.0) == gate, "the entrance is found")
+		ok(a.order(them, guard_of.id, {"cell": gate, "on": on}) == "", "a guard goes to the entrance, on the side of the %s: %s" % [on, a.order_refusal(them, guard_of.id, {"cell": gate, "on": on})])
+		for i in 3000:
+			if guard_of.path.is_empty():
+				break
+			a.pass_time(1.0)
+		ok(a.ships.ground(t.towns[them], guard_of) == on and guard_of.at.distance_to(gate) < 1.0, "and stands there")
+		ok(a.order(me, one.id, {"player": them, "town": true}) == "", "the others come")
+		for i in 3000:
+			if due:
+				break
+			a.pass_time(1.0)
+		ok(due.size() == 1 and due[0].type == "kingdom" and due[0].home == on and due[0].at.distance_to(gate) * w.cell_meters() < 150.0, "and are stopped at the entrance")
+		if due:
+			a.settle(due[0], {"winner": 1, "best": {}, "fates": []})
+		a.order(them, guard_of.id, {"home": true})
+		for i in 3000:
+			if a.is_home(me, one) and a.is_home(them, guard_of):
+				break
+			a.pass_time(1.0)
+	# Diving Bells lead into the sea and out of it.
+	ok(tables.ideas.any(func(i): return i.id == "diving_bells" and i.gives.crossing == 1), "there are Diving Bells")
+	for pair: Array in [["land", "sea"], ["sea", "land"], ["sea", "deep"]]:
+		due.clear()
+		var me: int = by_home[pair[0]]
+		var them: int = by_home[pair[1]]
+		var one: Dictionary = ready.call(me)
+		t.towns[me].war.ideas.erase("diving_bells")
+		a.research.refresh(t.towns[me])
+		if pair[1] != "deep":
+			ok("Diving Bells" in a.order_refusal(me, one.id, {"player": them, "town": true}), "%s to %s: not without bells" % pair)
+		t.towns[me].war.ideas.diving_bells = 1.0
+		a.research.refresh(t.towns[me])
+		var why := a.order(me, one.id, {"player": them, "town": true})
+		ok(why == "", "%s to %s: with bells: %s" % (pair + [why]))
+		var guard := 0
+		while due.is_empty() and guard < 4000:
+			a.pass_time(1.0)
+			guard += 1
+		ok(due.size() == 1 and due[0].home == pair[1], "%s to %s: there after %d seconds" % (pair + [guard]))
+		if due:
+			a.settle(due[0], {"winner": 0, "best": {}, "fates": []})
+		for i in 4000:
+			if a.is_home(me, one):
+				break
+			a.pass_time(1.0)
+		ok(a.is_home(me, one) and not one.has("on"), "%s to %s: and home again" % pair)
+	# Nations that run themselves send armies through the caves too.
+	var me: int = by_home.deep
+	t.towns[me].auto = true
+	var one: Dictionary = ready.call(me)
+	a._go_to_war(t.towns[me], one)
+	ok(one.job.do != "home" and one.job.get("player", -1) in [by_home.land, 3, by_home.sea] and one.get("afoot", false), "a nation that runs itself uses the entrances: %s" % one.job)
 
 
 ## Walls, towers, nets, trenches and mines, on the map and in battles.

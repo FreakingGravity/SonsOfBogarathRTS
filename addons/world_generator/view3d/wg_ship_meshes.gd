@@ -45,6 +45,22 @@ static func cloth(ship: String) -> ArrayMesh:
 	return m.mesh()
 
 
+## A diving bell for one head: a copper pot, upside down, with a window. One metre wide, open below, over the origin.
+static func bell() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	var copper := WGBuildingMeshes.COPPER
+	m.cone(Vector3(0, 0.05, 0), 0.50, 0.40, 0.50, copper, 12)
+	m.blob(Vector3(0, 0.55, 0), Vector3(0.40, 0.30, 0.40), copper.lightened(0.12), 0.02, 12, 6)
+	m.cone(Vector3(0, 0.0, 0), 0.54, 0.54, 0.10, WGBuildingMeshes.BRASS_DARK, 12)
+	m.cone(Vector3(0, 0.50, 0), 0.43, 0.43, 0.06, WGBuildingMeshes.BRASS, 12)
+	m.blob(Vector3(0, 0.33, -0.42), Vector3(0.20, 0.20, 0.09), WGBuildingMeshes.BRASS, 0.0, 10, 5)
+	m.blob(Vector3(0, 0.33, -0.47), Vector3(0.145, 0.145, 0.08), Color("#cfe3e8"), 0.0, 10, 5)
+	# The rope by which somebody ought to be holding it.
+	m.limb(Vector3(0, 0.82, 0), Vector3(0.05, 1.10, 0.04), 0.045, ROPE, 5)
+	m.limb(Vector3(0.05, 1.08, 0.04), Vector3(0.20, 1.02, 0.12), 0.045, ROPE.darkened(0.1), 5)
+	return m.mesh()
+
+
 ## A pointed cloth that flies back from its pole.
 static func _flag(m: WGPropMeshes, at: Vector3, long: float, high: float) -> void:
 	var a := at + Vector3(0, high * 0.5, 0)

@@ -332,6 +332,10 @@ building with `study` and `branch` studies that branch. Buildings and gangs with
 `age_in_match` decides whether The Next Age takes effect during a match, and `stir_every` after how many ideas of all
 nations together the world stirs.
 
+An idea that gives `crossing` lets armies walk between the land and the sea. How fast armies are away from their own ground,
+under water and in the mouth of a cave is at the top of `core/wg_ships.gd`, which also finds their ways. `kind_of` there
+picks the warship of a nation that runs itself.
+
 ## Change trade
 
 Everything is in `72_trade.json`. `worth` says what goods are swapped for (what is missing counts as 1), `load` how much

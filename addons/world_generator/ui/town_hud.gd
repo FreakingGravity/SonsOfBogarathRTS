@@ -40,6 +40,8 @@ signal watch_wanted(war: Dictionary)
 signal guild_wanted(id: int)
 ## The player opens the research tree. at is a branch or an idea to look at first, or "".
 signal research_wanted(at: String)
+## The player wants to look at the surface (-1) or into the caves (0), at a cell or wherever the view is (INF).
+signal layer_wanted(layer: int, cell: Vector2)
 ## The player wants to see their market.
 signal market_wanted
 
@@ -87,6 +89,9 @@ var _chart := Rect2()
 var _stock := Rect2()
 ## The switch that lets the nation run itself.
 var _switch := Rect2()
+## The ladder to the other layer, and how long an army has been held over it.
+var _ladder := Rect2()
+var _climbing := 0.0
 ## The world card that waits to be placed.
 var _card := Rect2()
 ## Battles that can be watched: { box, war }.
@@ -251,6 +256,12 @@ func _process(delta: float) -> void:
 	if _held_id >= 0 or _held_kind != "" or _held:
 		_carry()
 		# Held against the edge of the view, the hand pulls the land along.
+		if _held.has("army") and not _held.has("card") and _ladder.has_point(_mouse):
+			_climbing += delta
+			if _climbing > 0.45 and _climbing - delta <= 0.45:
+				layer_wanted.emit(-1 if shown_layer() >= 0 else 0, Vector2.INF)
+		else:
+			_climbing = 0.0
 		var push := Vector2(float(_mouse.x > size.x - 26.0) - float(_mouse.x < 26.0), float(_mouse.y > size.y - 14.0) - float(_mouse.y < 26.0))
 		if push != Vector2.ZERO and not _shelf.any(func(s): return s.box.has_point(_mouse)) and book.find(_mouse).is_empty():
 			view.push(push, delta)
@@ -279,11 +290,17 @@ func _on_clash(who: int, them: int, what: String, at: Vector2) -> void:
 
 
 ## Marks a place where something happens. One mark for one place.
-func _alarm(at: Vector2, bad: bool) -> void:
+func _alarm(at: Vector2, bad: bool, layer := -9) -> void:
+	# An army of the player that is there knows better which layer it is.
+	if layer == -9:
+		layer = towns.layer_of(player)
+		for a: Dictionary in armies.armies(player) if armies and armies.exists() else []:
+			if a.has("on") and a.at.distance_to(at) * towns._world.cell_meters() < 300.0:
+				layer = WGWorld.layer_of(a.on)
 	for a in _alarms.duplicate():
 		if a.at.distance_to(at) * towns._world.cell_meters() < 300.0:
 			_alarms.erase(a)
-	_alarms.append({"at": at, "left": 12.0, "bad": bad})
+	_alarms.append({"at": at, "left": 12.0, "bad": bad, "layer": layer})
 
 
 func _on_happened(who: int, what: String, id: int) -> void:
@@ -502,9 +519,41 @@ func tell(text: String) -> void:
 
 # --- Where the town starts -----------------------------------------------------------------
 
+## The layer on show: -1 for the surface, 0 for the caves.
+func shown_layer() -> int:
+	return view.terrain.relief.layer if view.terrain.relief else -1
+
+
+## Whether the layer on show is the one the player's town lies on. The hand reaches the other one too, but only for armies.
+func at_home() -> bool:
+	return towns.layer_of(player) == shown_layer()
+
+
+## Whether there are caves to look into, or a surface to look at.
+func _has_ladder() -> bool:
+	return towns._world != null and not towns._world.underground.is_empty() and not towns._world.entrances.is_empty()
+
+
+func _climb() -> void:
+	_climbing = 0.0
+	layer_wanted.emit(-1 if shown_layer() >= 0 else 0, Vector2.INF)
+
+
+## Looks at a place on the layer of the player's town.
+func _go(cell: Vector2, distance: float) -> void:
+	_visit(towns.layer_of(player), cell, distance)
+
+
+func _visit(layer: int, cell: Vector2, distance: float) -> void:
+	if layer == shown_layer():
+		view.look_at_cell(cell, distance)
+	else:
+		layer_wanted.emit(layer, cell)
+
+
 ## Whether the hearth is in the hand.
 func settling() -> bool:
-	return _on and unsettled()
+	return _on and unsettled() and at_home()
 
 
 ## Whether the hearth still has to be set down. The world waits for it, also while another layer is on show.
@@ -582,10 +631,10 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if not _pressed:
 			_over = _find(_mouse)
-			if settling() and not (_over.has("book") or _over.has("switch") or _over.has("chart") or _over.has("stock") or _over.has("kind") or _over.has("board") or _over.has("tab")):
+			if settling() and not (_over.has("book") or _over.has("switch") or _over.has("ladder") or _over.has("chart") or _over.has("stock") or _over.has("kind") or _over.has("board") or _over.has("tab")):
 				_over = {}
 			# The land stays put under the book, the switch and the battles to watch.
-			view.aiming = _over.has("book") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.has("board")
+			view.aiming = _over.has("book") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.has("board") or _over.has("ladder")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = event.position
@@ -625,6 +674,8 @@ func _on_input(event: InputEvent) -> void:
 			_drop()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_let_go()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_L and _has_ladder() and not settling():
+		_climb()
 
 
 ## What the hand is over: { kind (on the shelf) }, { villager }, { id (building) }, { node } or
@@ -632,13 +683,15 @@ func _on_input(event: InputEvent) -> void:
 func _find(at: Vector2) -> Dictionary:
 	for a in _alarms:
 		if at.distance_to(_alarm_spot(a)) < 20.0:
-			return {"alarm": a.at}
+			return {"alarm": a.at, "layer": a.layer}
 	if _chart.has_point(at):
 		return {"chart": true}
 	if _card.has_point(at):
 		return {"card": true}
 	if _switch.has_point(at):
 		return {"switch": true}
+	if _ladder.has_point(at):
+		return {"ladder": true}
 	var step := board.find(at)
 	if step:
 		return {"board": step}
@@ -704,7 +757,10 @@ func _place_at(at: Vector2) -> Dictionary:
 	var m: float = towns._world.cell_meters()
 	var best := {}
 	var reach := 1.0
+	var layer := shown_layer()
 	for t in towns.towns:
+		if WGWorld.layer_of(t.home) != layer:
+			continue
 		for b: Dictionary in t.buildings:
 			if t.player != player and towns.kinds[b.kind].get("works", "") == "mine":
 				# Nobody can see the mines of others.
@@ -719,14 +775,14 @@ func _place_at(at: Vector2) -> Dictionary:
 	for y in range(-wide, wide + 1):
 		for x in range(-wide, wide + 1):
 			var c := here + Vector2i(x, y)
-			if towns.node(c).get("left", 0) <= 0:
+			if towns.node(c).get("left", 0) <= 0 or towns.layer_at(c) != layer:
 				continue
 			var middle := Vector2(c) + Vector2(0.5, 0.5)
 			var off := minf(cell.distance_to(middle) * m / 24.0, _screen_far(middle, 10.0, at) / 26.0)
 			if off < reach:
 				reach = off
 				best = {"node": c}
-	if best.is_empty():
+	if best.is_empty() and at_home():
 		for i in towns.grounds.size():
 			var g := towns.grounds[i]
 			if g.home == towns.towns[player].home and cell.distance_to(g.at) * m < WGTowns.GROUND_ROOM and towns.works_on(g).is_empty():
@@ -748,7 +804,9 @@ func _on_screen(p: Vector3) -> Vector2:
 func _grab(at: Vector2) -> void:
 	var on := _find(at)
 	if on.has("alarm"):
-		view.look_at_cell(on.alarm, 430.0)
+		_visit(on.layer, on.alarm, 430.0)
+	elif on.has("ladder"):
+		_climb()
 	elif on.has("chart"):
 		chart_wanted.emit()
 	elif on.has("tab"):
@@ -772,6 +830,9 @@ func _grab(at: Vector2) -> void:
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief") or on.get("book", {}).has("raise"):
 		if armies and armies.guild.exists():
 			_click = {"at": at, "id": -1}
+	elif _is_docks(on):
+		book.page = 0
+		tell("Choose a warship from Units and drop it on an army.")
 	elif _is_yard(on):
 		_click = {"at": at, "id": YARD}
 	elif on.has("book"):
@@ -868,10 +929,10 @@ func _open_goal(on: Dictionary) -> void:
 		elif show.begins_with("page:"):
 			book.page = maxi(WGWarBook.PAGES.find(show.trim_prefix("page:")), 0)
 		elif show == "hall" and armies and not armies.guild.hall(player).is_empty():
-			view.look_at_cell(armies.guild.hall(player).at, 430.0)
+			_go(armies.guild.hall(player).at, 430.0)
 		var at := board.goals.place(g, player)
 		if at != WGGoals.NOWHERE:
-			view.look_at_cell(at, 600.0)
+			_go(at, 600.0)
 
 
 ## Lets the nation decide for itself, like the others do, or takes it back.
@@ -916,6 +977,14 @@ func _is_yard(on: Dictionary) -> bool:
 		return false
 	var b := towns.building(player, on.id)
 	return b.get("done", 0.0) >= 1.0 and not b.get("ruin", false) and towns.kinds[b.kind].get("walls", false)
+
+
+## Whether this is the finished Shipyard of the player.
+func _is_docks(on: Dictionary) -> bool:
+	if armies == null or not on.has("id") or on.get("player", -1) != player:
+		return false
+	var b := towns.building(player, on.id)
+	return b.get("done", 0.0) >= 1.0 and not b.get("ruin", false) and towns.kinds[b.kind].get("ships", false)
 
 
 func _raise_wall() -> void:
@@ -987,7 +1056,7 @@ func _carry_held(cell: Vector2) -> void:
 	elif _held.has("spy"):
 		if part.is_empty() and cell != Vector2.INF:
 			view.towns.held = {"player": player, "spy": player, "cell": cell}
-			_target = _spy_target(cell)
+			_target = _spy_target(cell) if at_home() else {}
 			if not _target.has("leave"):
 				_why = armies.spies.order_refusal(player, _target)
 	elif _held.has("item"):
@@ -1063,9 +1132,21 @@ func _army_target(cell: Vector2) -> Dictionary:
 		return {"cell": armies._open_spot(towns.towns[player], g.at, 55.0), "ground": chip}
 	for c in towns._world.crystals:
 		var spot := Vector2(c.pos) + Vector2(0.5, 0.5)
-		if c.layer == towns.layer_of(player) and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
+		if c.layer == shown_layer() and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
 			return {"crystal": c.id}
-	return {"cell": cell}
+	var out := {"cell": cell, "on": "deep"}
+	if shown_layer() < 0:
+		var a := armies.army(player, _held.get("army", -1))
+		var here: String = armies.ships.ground(towns.towns[player], a) if a else "land"
+		out.on = here if here != "deep" and towns._stands(here, cell) else armies.ships.surface(cell)
+		if out.on == "":
+			out.on = "land" if here == "deep" else here
+	# Whoever stands in the mouth of a cave stands in the way of everybody.
+	var gate := armies.ships.gate_near(cell, 60.0)
+	if gate != Vector2.INF and towns._stands(out.on, gate):
+		out.cell = gate
+		out.gate = true
+	return out
 
 
 func _drop_held() -> void:
@@ -1142,11 +1223,19 @@ func _held_text() -> String:
 		return "Shell the town of nation %d. The hearth storms it" % (_target.player + 1)
 	if _target.has("town"):
 		return ("Capture this city of nation %d" if _target.has("city") else "Storm the town of nation %d") % (_target.player + 1)
-	return "March here"
+	if _target.has("gate"):
+		return "Hold this cave entrance"
+	return "March here" if _target.get("on", "") == armies.ships.ground(towns.towns[player], armies.army(player, _held.army)) else {"land": "March here, to the land", "sea": "March here, into the sea", "deep": "March here, into the caves"}[_target.on]
 
 
 ## Shows what would happen if the hand opened now.
 func _carry() -> void:
+	if not at_home() and _held.is_empty() and book.find(_mouse).is_empty():
+		_target = {}
+		_why = "Your town lies %s." % ("in the caves" if shown_layer() < 0 else "on the surface")
+		view.towns.ghost = {}
+		view.towns.held = {}
+		return
 	var cell := view.cell_under(_mouse) if _mouse != Vector2.INF else Vector2.INF
 	var shelf := _shelf.any(func(s): return s.box.has_point(_mouse)) or _tabs.any(func(s): return s.box.has_point(_mouse)) or not book.find(_mouse).is_empty()
 	if _held:
@@ -1296,6 +1385,8 @@ func _draw_models() -> void:
 	for good in WGTowns.ALL:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])
+	_order.append("diving_bell")
+	some.append([WGShipMeshes.bell(), 0.72])
 	_models = SubViewport.new()
 	_models.own_world_3d = true
 	_models.size = Vector2i(_art * some.size(), _art)
@@ -1421,6 +1512,7 @@ func _draw() -> void:
 	_draw_stock()
 	_draw_chart()
 	_draw_switch()
+	_draw_ladder()
 	board.paint(self, _switch.end.y + 12.0, _over.get("board", {}), _settling)
 	_draw_waiting()
 	_draw_shelf()
@@ -1620,6 +1712,28 @@ func _draw_switch() -> void:
 	draw_rect(knob, AMBER if on else WGStone.MUTED)
 
 
+## The plate beside the switch, with a ladder that leads to the other layer of the island.
+func _draw_ladder() -> void:
+	_ladder = Rect2()
+	if not _has_ladder() or settling():
+		return
+	_ladder = Rect2(_switch.end.x + 10, _switch.position.y, 52, 40)
+	var over: bool = _over.has("ladder") or _held.has("army") and _ladder.has_point(_mouse)
+	WGStone.plate(self, _ladder, over, not at_home())
+	var down := shown_layer() < 0
+	var middle := _ladder.get_center() + Vector2(0, (2.0 if down else -2.0) if over else 0.0)
+	# A hole in the ground, dark below and bright above.
+	draw_rect(Rect2(middle + Vector2(-19, -14), Vector2(38, 28)), INK)
+	draw_rect(Rect2(middle + Vector2(-17, -12), Vector2(34, 24)), Color("#2a2233") if down else Color("#cfe3b0"))
+	draw_rect(Rect2(middle + Vector2(-17, -12 if down else 6), Vector2(34, 6)), Color("#8fae4a") if down else Color("#4a4f4a"))
+	for x: float in [-7.0, 5.0]:
+		draw_rect(Rect2(middle + Vector2(x - 1, -15), Vector2(5, 30)), INK)
+		draw_rect(Rect2(middle + Vector2(x, -14), Vector2(3, 28)), WOOD)
+	for y: float in [-8.0, -1.0, 6.0]:
+		draw_rect(Rect2(middle + Vector2(-8, y - 1), Vector2(17, 4)), INK)
+		draw_rect(Rect2(middle + Vector2(-7, y), Vector2(15, 2)), WOOD.lightened(0.25))
+
+
 ## The parts of the shelf, in the order in which the tables name them. Every building says with "shelf" where it lies.
 func shelves() -> PackedStringArray:
 	var out: PackedStringArray = ["town"]
@@ -1704,7 +1818,7 @@ func world_card(by: int, play: Dictionary) -> void:
 	var cell: Vector2 = play.at * towns._world.size
 	var hits: bool = play.layer < 0 and towns.towns[player].home == "land" and towns.hearth(player).at.distance_to(cell) * towns._world.cell_meters() < play.radius
 	if play.layer < 0:
-		_alarm(cell, hits)
+		_alarm(cell, hits, -1)
 	announce("%s played %s%s." % ["Your nation" if by == player else "Nation %d" % (by + 1), name, " on your land" if hits else ""])
 
 
@@ -1997,6 +2111,9 @@ func _draw_tag() -> void:
 		text = describe_ground(_over.ground)
 	elif _over.has("switch"):
 		text = "Take control of your nation" if towns.towns[player].auto else "Let your nation gather, build and fight on its own"
+	elif _over.has("ladder"):
+		text = "Climb down and look into the caves" if shown_layer() < 0 else "Climb up and look at the surface"
+		text += ". Hold an army here to take it along"
 	elif _over.has("board"):
 		_draw_goal(board.tell(_over.board))
 		return
@@ -2141,6 +2258,8 @@ func describe_building(who: int, id: int) -> String:
 		text += ", crew of %d" % towns.workers(who, id) if towns.workers(who, id) else ". Without a crew it can't shoot"
 		if who == player and towns.workers(who, id) < int(k.crew):
 			text += ". Drop a goblin on it"
+	elif k.get("ships", false) and who == player:
+		text += ". Click it to choose a warship"
 	elif k.get("muster", false) and who == player:
 		text += ". Click it to see your commanders"
 	elif k.has("farm"):
@@ -2176,7 +2295,7 @@ func _works_text(who: int, b: Dictionary) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed or (_settling and not _place.is_empty())
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _is_yard(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _is_yard(_over) or _is_docks(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("ladder") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var one := {} if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card)
 		if _held.has("unit") or one:

@@ -211,7 +211,9 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array, voyage: WGCamp
 		made.campaign = kept[7]
 		editor.apply_all()
 	var images := _draw_images(editor.world) if editor else {}
-	_finish.call_deferred(editor, images, (Time.get_ticks_msec() - t) / 1000.0)
+	# The first army that walks into a cave or the sea would hold up the game for a moment without these.
+	var charted := WGTowns.prepare(editor.world, ["rough land", "rough deep", "rough land+sea"] if editor.world.underground else []) if editor else {}
+	_finish.call_deferred(editor, images, charted, (Time.get_ticks_msec() - t) / 1000.0)
 
 
 ## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
@@ -230,7 +232,7 @@ func _draw_images(w: WGWorld) -> Dictionary:
 	return images
 
 
-func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
+func _finish(editor: WGEditor, images: Dictionary, charted: Dictionary, seconds: float) -> void:
 	await _cards_done()
 	_thread.wait_to_finish()
 	_set_busy(false)
@@ -240,6 +242,7 @@ func _finish(editor: WGEditor, images: Dictionary, seconds: float) -> void:
 		return
 	var made := editor.world
 	show_world(editor, images)
+	_towns.adopt(charted)
 	if _sails:
 		_sails = false
 		_show_settings(made.config)
@@ -666,7 +669,7 @@ func _refresh_view() -> void:
 	_town_tools.running = _in_3d.button_pressed and _show_town.button_pressed
 	_town_tools.visible = dev and _town_tools.running
 	_space.herds.settled = _town_tools.running
-	_town_hud.show_hand(_town_tools.running and _layer() == _town_tools.layer() and not _space.driving)
+	_town_hud.show_hand(_town_tools.running and (_layer() == _town_tools.layer() or not _town_hud.unsettled()) and not _space.driving)
 	_help.text = HELP_DRIVE if _space.driving else (HELP_EDIT if _edit.button_pressed else HELP_FLY)
 	_map.queue_redraw()
 	if world == null or not _in_3d.button_pressed:
@@ -1393,6 +1396,11 @@ func _build_ui() -> void:
 	_town_hud.research_wanted.connect(func(at: String):
 		_town_hud._let_go()
 		_research_tree.open(_armies, _town_hud.player, _space.towns.people(_town_hud.player), at))
+	_town_hud.layer_wanted.connect(func(layer: int, cell: Vector2):
+		if cell == Vector2.INF:
+			_show_layer(layer)
+		else:
+			_look_at(layer, cell, 430.0))
 	_town_hud.market_wanted.connect(func(): _market_hud.open(_towns, _town_hud.player, _space.towns.colors))
 	_guild_hud.look_at.connect(func(cell: Vector2): _space.look_at_cell(cell, 900.0))
 	_town_hud.guild_wanted.connect(func(id: int): _town_hud._let_go(); _guild_hud.open(_armies, _town_hud.player, _space.towns.colors, id))

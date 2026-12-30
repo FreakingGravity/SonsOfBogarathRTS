@@ -227,7 +227,9 @@
 			"When an enemy storms your town or ambushes your sledges, your strongest army nearby defends. If all your armies are away, only the townsfolk defend the town. **Keep one army at home** when others are out.",
 			"## Losses",
 			"A gang that is wiped out is lost for good. One that fled returns home wounded. Wounded gangs only recover at home, in at most {army.heal_seconds} seconds. The bar under a card shows how much of the gang is left, and yellow dots count its victories.",
-			"Nations on land and nations under water can't reach each other."
+			"## Land, caves and sea",
+			"The land, the caves below it and the sea are three grounds. The **ladder** beside the Runs itself plate, or L, shows the caves or the surface. Hold an army over the ladder to take it along, then drop it where it should go.",
+			"- **Cave entrances** let every army walk between the land and the caves from the start. The way is slow, slowest in the mouth of the cave, and everybody can attack them there. An army dropped on an entrance holds it, and stops whoever comes through.\n- **Diving Bells**, an idea of the Tech branch, let armies walk between the land and the sea.\n- **Warships** are the fast way to anywhere. The Shipyard of the next age builds four kinds, and you choose: the airship and the burrower go straight to any nation, the warboat and the submarine are fast in water and slow on dry ground. An army holds one warship."
 		]},
 		{"id": "commanders", "group": "Fighting", "title": "Commanders and loyalty", "text": [
 			"A commander is a goblin of your own town, and appointing one raises an army. The commander takes no card slot. You can have as many commanders in the field as armies: {army.armies}, one more with the right research, and one more for every city you found or capture.",

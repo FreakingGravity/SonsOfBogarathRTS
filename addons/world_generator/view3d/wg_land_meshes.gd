@@ -362,3 +362,29 @@ static func pack(m: WGPropMeshes, good: String, at: Vector3) -> void:
 				m.limb(from, to, 0.045, BONE if i % 2 else BONE.darkened(0.08), 5)
 				m.blob(from, Vector3.ONE * 0.075, BONE, 0.1, 5, 3)
 				m.blob(to, Vector3.ONE * 0.075, BONE, 0.1, 5, 3)
+
+
+## The mouth of a cave: rough stones around a dark hole, about 34 metres wide, open to every side it is walked into from.
+static func cave_mouth() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	var dark := WGTownMeshes.HOLE
+	m.shadow(17.0, 14.0)
+	# The hole, and the steps that lead into it.
+	m.cone(Vector3(0, -0.6, 1.0), 9.6, 9.0, 1.0, dark, 11)
+	for i in 3:
+		m.cone(Vector3(0, -0.3 + i * 0.35, 6.4 + i * 2.2), 4.6 + i * 0.5, 4.3 + i * 0.5, 0.45, WGTownMeshes.STONE_DARK.lightened(0.05 * i), 8, 0.12)
+	# An arch of boulders at the back, and lumps around the rest.
+	for i in 9:
+		var turn := PI + PI * i / 8.0
+		var high := 5.0 + 6.5 * sin(PI * i / 8.0)
+		var at := Vector3(cos(turn) * 11.0, high * 0.42, sin(turn) * 7.5 + 1.0)
+		m.blob(at, Vector3(3.7, high * 0.62, 3.6), [WGTownMeshes.STONE_MID, WGTownMeshes.STONE, WGTownMeshes.STONE_DARK][i % 3], 0.16, 7, 5)
+	m.blob(Vector3(0, 11.2, -4.6), Vector3(7.4, 3.0, 4.0), WGTownMeshes.STONE, 0.14, 8, 5)
+	m.blob(Vector3(0, 5.2, -5.0), Vector3(6.2, 5.4, 2.4), dark, 0.04, 9, 6)
+	for side: float in [-1.0, 1.0]:
+		m.blob(Vector3(side * 12.4, 1.4, 6.6), Vector3(2.6, 2.4, 2.4), WGTownMeshes.STONE_MID, 0.2, 7, 4)
+		# A post with a rag, so that nobody falls in.
+		m.limb(Vector3(side * 8.8, 0, 10.6), Vector3(side * 9.2, 9.0, 10.6), 0.5, WGTownMeshes.WOOD_DARK, 5)
+	m.limb(Vector3(-9.2, 8.0, 10.6), Vector3(0, 6.6, 10.6), 0.22, WGShipMeshes.ROPE, 4)
+	m.limb(Vector3(0, 6.6, 10.6), Vector3(9.2, 8.0, 10.6), 0.22, WGShipMeshes.ROPE, 4)
+	return m.mesh()
