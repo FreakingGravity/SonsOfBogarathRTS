@@ -28,6 +28,8 @@
 				"pounce": ["Kneel!", "For the crown!"],
 				"gasp": ["A moment, my liege.", "We must catch our breath."],
 				"stones": ["Our stones are spent, my liege!"],
+				"breach": ["Their gates yield to the crown!", "Through the breach, in the king's name!"],
+				"broken": ["They have breached the king's walls!", "The wall is lost, my liege!"],
 				"chief": ["The king has fallen!"],
 				"win": ["The day is ours, my liege!", "Long live the crown!"],
 				"lose": ["The crown will be avenged.", "We are defeated, my liege."]
@@ -60,6 +62,8 @@
 				"pounce": ["Supper's over!", "Got you!"],
 				"gasp": ["Need some air!", "Give us a moment!"],
 				"stones": ["No stones left to throw!"],
+				"breach": ["The wall's down! In we go!", "The way is open!"],
+				"broken": ["They're in the camp!", "They've broken the wall!"],
 				"chief": ["We've lost the chief!"],
 				"win": ["Tonight, we feast!", "Victory! Light the fires!"],
 				"lose": ["No feast tonight.", "They were too many."]
@@ -92,6 +96,8 @@
 				"pounce": ["You did not foresee this!", "From the shadows!"],
 				"gasp": ["The glow grows dim.", "The light... is fading."],
 				"stones": ["Our stones are spent!"],
+				"breach": ["The wall falls, as foretold!", "The orb has opened the way!"],
+				"broken": ["I saw this wall fall in a dream!", "The orb could not hold the wall!"],
 				"chief": ["The chief's light has gone out!"],
 				"win": ["As it was foretold!", "The orb has given us victory!"],
 				"lose": ["The omens were true.", "The orb has turned from us."]
@@ -124,6 +130,8 @@
 				"pounce": ["Now!", "Got you!"],
 				"gasp": ["Tired.", "Wait."],
 				"stones": ["No stones."],
+				"breach": ["Through!", "Wall's down."],
+				"broken": ["They're in!", "Wall's gone!"],
 				"chief": ["Chief!"],
 				"win": ["Won.", "Victory."],
 				"lose": ["Lost.", "Next time."]

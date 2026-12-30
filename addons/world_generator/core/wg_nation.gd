@@ -39,6 +39,7 @@ const MOMENTS: Array[Array] = [
 	["battle", "back", "Battle: ordered to fall back"], ["battle", "free", "Battle: released from orders"], ["battle", "misheard", "Battle: misheard an order"],
 	["battle", "deaf", "Battle: refuses an order"], ["battle", "flee", "Battle: flees"], ["battle", "rally", "Battle: rallies"],
 	["battle", "pounce", "Battle: springs an ambush"], ["battle", "gasp", "Battle: out of breath"], ["battle", "stones", "Battle: out of stones"],
+	["battle", "breach", "Battle: breaks through a wall"], ["battle", "broken", "Battle: your wall is broken"],
 	["battle", "chief", "Battle: your chief is down"], ["battle", "win", "After a won battle"], ["battle", "lose", "After a lost battle"]]
 ## So that a line fits into a speech bubble, and a file by hand cannot be endless.
 const LONGEST := 70
