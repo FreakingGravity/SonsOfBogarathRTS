@@ -108,8 +108,12 @@ func _init() -> void:
 	_light.shader = preload("res://addons/world_generator/view3d/glow.gdshader")
 	for id in ["food", "wood", "stone", "kelp", "coral"]:
 		_add("node_" + id, WGTownMeshes.source(id), _look)
-	for good in WGTowns.GOODS:
+	for good in WGTowns.ALL:
 		_add("heap_" + good, WGTownMeshes.heap(good), _look)
+	for good in WGTowns.RARE:
+		_add("ground_" + good, WGLandMeshes.ground(good), _look)
+	for kind in ["new_hearth", "watch_fire", "war_camp"]:
+		_add("cloth_" + kind, WGLandMeshes.cloth(kind), _look)
 	_add("site", WGTownMeshes.site(), _look)
 	_add("scaffold", WGTownMeshes.scaffold(), _look)
 	_add("stone", WGTownMeshes.border_stone(), _look)
@@ -226,6 +230,10 @@ func people(player: int) -> WGPeople:
 	if _kinds.size() != towns.towns.size():
 		dress_up()
 	return _kinds[player]
+
+
+func everybody_ready() -> bool:
+	return not _kinds.is_empty() and _kinds.all(func(p): return p.ready)
 
 
 ## One kind after the other in a thread, the player's own first.
@@ -373,6 +381,12 @@ func _put_places(eye: Vector3) -> void:
 			continue
 		var s: float = NODE * clampf(far / NEAR, 1.0, 1.5) * (0.6 + 0.4 * n.left / maxf(n.amount, 1.0))
 		_put(rows["node_" + (n.id if rows.has("node_" + n.id) else "food")], at, Vector3.ZERO, s, WGHash.unit(93, cell.x, cell.y) * 1.2 - 0.6)
+	for g in towns.grounds:
+		var at := _ground(g.at)
+		var far := eye.distance_to(at)
+		# They are what everybody marches for, so they can be seen from far away.
+		if far < GONE * 2.0 and towns.layer_at(g.at) == terrain.relief.layer and _here().any(func(t): return t.home == g.home) and towns.works_on(g).is_empty():
+			_put(rows["ground_" + g.good], at, Vector3.ZERO, clampf(far / NEAR, 1.4, MOST * 1.5), WGHash.unit(99, int(g.at.x), int(g.at.y)) * TAU)
 	_draw_up_borders()
 	for t in _here():
 		var color: Color = colors[t.player % colors.size()]
@@ -398,16 +412,23 @@ func _put_places(eye: Vector3) -> void:
 					_put(rows.scaffold, at, up, r * 0.95 * s, b.turn, Color.WHITE, high * 1.04 / (r * 0.95))
 				var cost := towns.cost_of(t.player, b.kind)
 				for i in 2:
+					if b.get("army", false):
+						break
 					if cost.get(WGTowns.GOODS[i + 1], 0) > 0:
 						var beside := Vector3(r * 1.12, 0.3, (i * 1.5 - 0.6) * 11.0).rotated(Vector3.UP, -b.turn)
 						_put(rows["heap_" + WGTowns.GOODS[i + 1]], at, beside * s, lerpf(6.2, 1.8, b.done) * s, 0.8 + i)
 				continue
+			if b.has("fall"):
+				# It leans and sinks while they pull at it.
+				up.y -= _high(house) * 0.55 * clampf(b.fall, 0.0, 1.0) * s
 			_put(rows[house], at, up, s, b.turn)
+			if rows.has("cloth_" + b.kind):
+				_put(rows["cloth_" + b.kind], at, up, s, b.turn, color)
 			if b.kind == "hut":
 				for p in towns.makes.fitted(t.player, "home"):
 					if p.id != "stilt_feet" and rows.has("make_" + p.id):
 						_put(rows["make_" + p.id], at, up, s, b.turn)
-			if b.kind == "totem" or b == t.buildings[0]:
+			if b.kind == "totem" or towns.is_heart(b):
 				var side := Vector3(-r * 0.86, 0, r * 0.3) * s
 				_put(rows.stone, at + side, Vector3.ZERO, 24.0 * s, 0.0)
 				_put(rows.rag, at + side, Vector3.ZERO, 24.0 * s, 0.0, color)
@@ -702,11 +723,14 @@ func _drawn_ground(cell: Vector2) -> Vector3:
 	return at
 
 
-## Borders and supply lines only change when a building is finished.
+## Borders and supply lines only change when a building is finished, falls or changes hands.
 func _draw_up_borders() -> void:
 	var stood := 0
 	for t in towns.towns:
-		stood += t.buildings.filter(func(b): return b.done >= 1.0).size()
+		for b: Dictionary in t.buildings:
+			if b.done >= 1.0:
+				# Buildings can change hands, so counting them is not enough.
+				stood = hash([stood, t.player, b.id])
 	if stood == _stood and _edges.size() == towns.towns.size():
 		return
 	_stood = stood
@@ -717,7 +741,7 @@ func _draw_up_borders() -> void:
 
 ## What lies at a camp or at the hearth, in heaps that grow with it.
 func _put_heaps(rows: Dictionary, at: Vector3, s: float, b: Dictionary, t: Dictionary) -> void:
-	var first: bool = b == t.buildings[0]
+	var first: bool = towns.is_heart(b)
 	if not first and not towns.kinds[b.kind].get("drop", false):
 		return
 	for i in 3:
@@ -727,6 +751,11 @@ func _put_heaps(rows: Dictionary, at: Vector3, s: float, b: Dictionary, t: Dicti
 			continue
 		var spot := Vector3(-19.0 + 9.5 * i, 1.8, 16.0 + 4.0 * float(i == 1)) if first else Vector3(-6.6 + 6.6 * i, 0.8, 1.0)
 		_put(rows["heap_" + good], at, spot * s, lerpf(2.4, 6.4 if first else 4.6, clampf(sqrt(much / 300.0), 0.0, 1.0)) * s, 0.3 * i)
+	for i in 3:
+		var good := WGTowns.RARE[i]
+		var much := float(t.goods.get(good, 0.0) if first else b.store.get(good, 0.0))
+		if much >= 1.0:
+			_put(rows["heap_" + good], at, (Vector3(10.0 + 6.0 * i, 1.8, 17.0 - 5.0 * i) if first else Vector3(-6.6 + 6.6 * i, 0.8, 7.0)) * s, lerpf(1.8, 4.4 if first else 3.2, clampf(sqrt(much / 90.0), 0.0, 1.0)) * s, 0.4 * i)
 
 
 ## Flat stones along both sides of a trodden path.

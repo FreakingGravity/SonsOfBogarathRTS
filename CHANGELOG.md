@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Your creature is on the cards.** The game takes the pictures itself. In the lobby, every card shows your creature
+  as it would be with that card, and changes when you play one. In the game, your creature stands in the pictures
+  of world cards, battle cards, research, relics and ages. New cards get a picture without anybody drawing one.
+- **Found new cities.** The New Hearth is built on free land, far from every other hearth. Three goblins walk there and
+  settle. Each city gives room for one more army and 15 more goblins, and armies can live there. An enemy who storms it
+  takes the city with everything around it. A first hearth can't be taken.
+- **Scarce goods.** Flint, hides and bone come only from a few deposits, which the map marks. Shields, sneaks, ragers,
+  drums, tuskers and many bases and pieces need them. Every nation has one deposit nearby, and more lie toward its
+  neighbors. They are worked from a Flint Pit, a Hunting Lodge or a Bone Dig, and can be traded on the Market.
+- **Claim and take land.** An army on free land can build a Border Totem, a Watch Fire, a Thorn Fence or a War Camp.
+  An army that is dropped on such a building of an enemy pulls it down, and puts up a totem of its own where one fell.
+  An Ancestor Mound makes the buildings around it harder to pull down. The other nations play by the same rules.
+- The shelf has two tabs, **Town** and **Land**, and there are three new steps in What to do next. Saved campaigns still
+  load, and their islands get deposits too.
 - **Cutscenes can be turned off** in Settings, from the main menu or the pause menu. Cards still land and change the
   island, but the camera stays where it is. The choice is remembered.
 - **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a

@@ -387,8 +387,21 @@ func _check_towns(resource_ids: Dictionary) -> void:
 			_check_number(b, key, title, 1.0)
 		if not b.get("start", false):
 			_check_number(b, "seconds", title, 1.0)
-		if b.has("farm") and not b.farm in WGTowns.GOODS:
-			errors.append("%s: farm must be one of %s" % [title, ", ".join(WGTowns.GOODS)])
+		if b.has("farm") and not b.farm in WGTowns.ALL:
+			errors.append("%s: farm must be one of %s" % [title, ", ".join(WGTowns.ALL)])
+		if b.has("on") and not b.on in WGTowns.RARE:
+			errors.append("%s: on must be one of %s" % [title, ", ".join(WGTowns.RARE)])
+		for key in ["topple", "sight", "slow_reach", "guard_reach", "firm", "slow", "guard", "settlers", "much"]:
+			if b.has(key):
+				_check_number(b, key, title, 0.0)
+	if not town.get("stuff", {}) is Dictionary or not town.get("stuff", {}).keys().all(func(k): return k in WGTowns.ALL):
+		errors.append("Town: stuff must be about some of %s" % ", ".join(WGTowns.ALL))
+	if town.has("stuff"):
+		for key in ["city_apart", "city_folk", "found_folk", "found_most", "found_far", "rare_plenty"]:
+			_check_number(town, key, "Town", 1.0)
+		for key in ["ground_near", "ground_out"]:
+			if not _is_range(town.get(key)):
+				errors.append("Town: %s must be [low, high]" % key)
 	if town_buildings.filter(func(b): return b.get("start", false) and b.get("drop", false)).size() != 1:
 		errors.append("Exactly one town building must have \"start\" and \"drop\"")
 	if not town.get("plan") is Array or not town.plan.all(func(id): return known.has(id)):
@@ -758,8 +771,8 @@ func _check_goods(goods: Variant, title: String) -> void:
 		errors.append(title + ": goods and costs must be objects")
 		return
 	for good in goods:
-		if not good in WGTowns.GOODS or not (goods[good] is float or goods[good] is int):
-			errors.append("%s: goods must be numbers for %s" % [title, ", ".join(WGTowns.GOODS)])
+		if not good in WGTowns.ALL or not (goods[good] is float or goods[good] is int):
+			errors.append("%s: goods must be numbers for %s" % [title, ", ".join(WGTowns.ALL)])
 
 
 func _check_part(p: Variant, title: String) -> void:

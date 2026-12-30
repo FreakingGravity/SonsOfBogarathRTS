@@ -34,6 +34,8 @@ const LEAVE := 0.45
 static var _title_font: Font
 static var _text_font: Font
 static var _pictures := {}
+## The pictures that come from world_cards/.
+static var _replaced := {}
 
 var _cards: Array = []
 var _shuffles := true
@@ -413,8 +415,18 @@ static func _font(file: String) -> Font:
 	return f
 
 
-## The picture of a card: world_cards/<id>.png in the game, or the built-in one. Null if there is none.
+## The picture of a card: world_cards/<id>.png in the game, or one with the player's creature, see WGCardPhotos,
+## or the built-in one. Null if there is none.
 static func picture(id: String) -> Texture2D:
+	var own := drawn(id)
+	if _replaced.has(id):
+		return own
+	var photo := WGCardPhotos.picture(id)
+	return photo if photo else own
+
+
+## The same without the player's creature.
+static func drawn(id: String) -> Texture2D:
 	if not _pictures.has(id):
 		_pictures[id] = null
 		for folder: String in ["res://world_cards/", FOLDER + "cards/"]:
@@ -426,5 +438,7 @@ static func picture(id: String) -> Texture2D:
 			elif not OS.has_feature("editor") and ResourceLoader.exists(path):
 				_pictures[id] = load(path)
 			if _pictures[id]:
+				if folder == "res://world_cards/":
+					_replaced[id] = true
 				break
 	return _pictures[id]
