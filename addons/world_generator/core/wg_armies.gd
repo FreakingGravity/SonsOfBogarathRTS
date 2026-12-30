@@ -1138,7 +1138,7 @@ func _claim(t: Dictionary) -> bool:
 	if t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
 		return false
 	# Every other time it goes to war instead.
-	if int(t.war.get("claims", 0)) % 3 == 2 and towns.clock > float(rules.attack_after) * float(temper(p).get("after", 1.0)):
+	if int(t.war.get("claims", 0)) % 2 == 1 and towns.clock > float(rules.attack_after) * float(temper(p).get("after", 1.0)):
 		t.war.claims = t.war.get("claims", 0) + 1
 		return false
 	var a: Dictionary = {}
