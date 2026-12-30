@@ -370,7 +370,8 @@ func _rally(t: Dictionary, a: Dictionary) -> Vector2:
 	var i: int = a.get("n", 0)
 	for k in 12:
 		var spot := home + Vector2.from_angle(0.9 + i * 1.5 + k * 0.5) * (74.0 + k * 3.0) / _world.cell_meters()
-		if towns._stands(t.home, spot):
+		# Beside a cliff there are places nobody gets out of.
+		if towns._stands(t.home, spot) and not towns.route(t.player, home, spot).is_empty():
 			return spot
 	return home
 
@@ -475,7 +476,7 @@ func _goal(t: Dictionary, a: Dictionary, job: Dictionary) -> Vector2:
 			return _open_spot(t, _stormed(job).at, 46.0)
 		"raze":
 			var b := towns.building(job.player, job.id)
-			return _open_spot(t, b.at, float(towns.kinds[b.kind].radius) + 14.0) if b else Vector2.INF
+			return _spot_beside(t, a, b.at, float(towns.kinds[b.kind].radius) + 14.0) if b else Vector2.INF
 		"hunt":
 			var o := army(job.player, job.id)
 			return o.at if o and not fit(o).is_empty() else Vector2.INF
@@ -491,6 +492,15 @@ func _goal(t: Dictionary, a: Dictionary, job: Dictionary) -> Vector2:
 			# Those who fly or swim home pass over places where nobody can lie in wait.
 			return spot if towns._stands(t.home, spot) else _open_spot(t, spot, 0.0)
 	return Vector2.INF
+
+
+## An open spot this army can walk to. Next to a cliff the first one may lie on the wrong side of it.
+func _spot_beside(t: Dictionary, a: Dictionary, at: Vector2, meters: float) -> Vector2:
+	for i in 8:
+		var spot := _open_spot(t, at + Vector2.from_angle(i * 0.8) * meters / _world.cell_meters() if i else at, 0.0 if i else meters)
+		if at.distance_to(spot) * _world.cell_meters() < WGTowns.HANDS * 0.8 and not towns.march(t.player, a.at, spot).is_empty():
+			return spot
+	return _open_spot(t, at, meters)
 
 
 func _open_spot(t: Dictionary, at: Vector2, meters: float) -> Vector2:
@@ -1075,12 +1085,17 @@ func _think(t: Dictionary) -> void:
 				break
 	if _defend(t) or _claim(t):
 		return
-	if towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)) or t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
+	if towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)) or t.war.rest > 0.0 or _out(t) >= towns.hearths(p).size():
 		return
 	for a: Dictionary in t.war.armies:
 		if is_home(p, a) and fit(a).size() == a.cards.size() and not a.cards.is_empty() and _next_card(p, a, plan) == "" and strength(a) > 0.8:
 			_go_to_war(t, a)
 			return
+
+
+## How many armies are on their way or in a fight. A nation that runs itself sends out one for every city it has.
+func _out(t: Dictionary) -> int:
+	return t.war.armies.filter(func(a): return not is_home(t.player, a) and a.job.do != "hold").size()
 
 
 ## The next card of a plan that still fits into an army, or "" if it is full.
@@ -1136,7 +1151,7 @@ func _claim(t: Dictionary) -> bool:
 					return true
 			if not t.buildings.any(func(b): return b.has("army") and b.done < 1.0):
 				_send_home(t, a)
-	if t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
+	if t.war.rest > 0.0 or _out(t) >= towns.hearths(p).size():
 		return false
 	# Every other time it goes to war instead.
 	if int(t.war.get("claims", 0)) % 2 == 1 and towns.clock > float(rules.attack_after) * float(temper(p).get("after", 1.0)):
