@@ -17,7 +17,9 @@ const FILE := FOLDER + "handbook.json"
 ## The sheets of small pictures: size of one, and what is on it in this order.
 const SHEETS := {
 	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy"]],
-	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]]}
+	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]],
+	# More of the same. Pictures that are missing in "models" are looked for here.
+	"defenses": [Vector2(56, 56), ["mason", "turret", "net_cage", "trench", "mine"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
 const SENSES := {"eyes": "True sight", "nose": "Scents spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
@@ -392,6 +394,8 @@ static func picture(file: String) -> Texture2D:
 
 ## Draws a small picture from one of the sheets into a box. False if it isn't there.
 static func small(on: CanvasItem, sheet: String, id: String, box: Rect2) -> bool:
+	if sheet == "models" and SHEETS.defenses[1].has(id):
+		sheet = "defenses"
 	var i: int = SHEETS[sheet][1].find(id)
 	var from := picture(sheet + ".png")
 	if i < 0 or from == null:

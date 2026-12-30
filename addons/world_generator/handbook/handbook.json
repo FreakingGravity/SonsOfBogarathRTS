@@ -283,6 +283,21 @@
 			"- **Fords**: all units move slowly.",
 			"- **Attacks from behind**: they can't be blocked or parried."
 		]},
+		{"id": "defenses", "group": "Fighting", "title": "Walls, towers and traps", "text": [
+			"Goblins on foot can't walk through a wall. Attackers must **break a gate or a stretch of wall** before they reach your hearth. The gates open only for your own gangs.",
+			"## The wall",
+			"Build a **{buildings.mason.name}**. Its masons put up a palisade around your first town. Click the yard to build the wall higher: a Stone Wall, then a Great Wall. A higher wall takes far longer to break.",
+			"- Most gangs are slow at breaking walls. **{gangs.tuskers.name}** are fast.",
+			"- Climbers go over the wall, diggers go under it, and those with wings fly across.",
+			"- After a battle, the masons repair the wall by themselves.",
+			"## Towers and traps",
+			"- A **{buildings.turret.name}** shoots at enemy armies that come close, on the map and in battle. It needs a crew, so drop one or two goblins on it. Whoever built it stays as the first.",
+			"- A **{buildings.net_cage.name}** pulls flying armies and spies to the ground. It takes about {defense.net_cage.every} seconds to load another net.",
+			"- A **{buildings.trench.name}** slows down enemies that cross it. Your own gangs are harder to hit while they stand in it.",
+			"- A **{buildings.mine.name}** goes off under the first enemies who walk over it, and is gone afterwards. Others can't see your mines, and you can't see theirs.",
+			"Towers and traps wear an army down on its way, but never finish it off. For that you still need gangs.",
+			"> The other nations build all of this too."
+		]},
 		{"id": "battle_cards", "group": "Fighting", "title": "Battle cards", "text": [
 			"You start a battle with {battle.hand} cards and draw another every {battle.card_seconds} seconds, up to {battle.most_cards} in your hand. Drop a card on the field where it should work. After that you wait {battle.card_rest} seconds for the next.",
 			"The ring shows whom it will reach. Cards that affect **all gangs** hit your own too.",
