@@ -107,7 +107,8 @@ func exists() -> bool:
 
 
 ## Call this after the world changed. Villagers look for a new way.
-func use(world: WGWorld) -> void:
+## ready comes from prepare() for the same world, and saves the game from standing still for a moment.
+func use(world: WGWorld, ready := {}) -> void:
 	_world = world
 	_nodes.clear()
 	_grids.clear()
@@ -117,9 +118,14 @@ func use(world: WGWorld) -> void:
 	_opens.clear()
 	_blocked.clear()
 	_lands.clear()
-	world.forget_ground()
-	for home: String in ["land", "sea", "deep"]:
-		_lands[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
+	if ready.get("world") == world:
+		_lands = ready.lands
+		_grids = ready.grids
+		_pieces = ready.pieces
+		_opens = ready.opens
+	else:
+		world.forget_ground()
+		_lands = _lands_of(world)
 	_templates.clear()
 	_lays.clear()
 	for r in world.resources:
@@ -137,6 +143,31 @@ func use(world: WGWorld) -> void:
 	for t in towns:
 		for v: Dictionary in t.folk:
 			_begin(t, v)
+
+
+## The grids that are in use now. Give them to prepare().
+func maps() -> Array:
+	return _grids.keys().filter(func(key): return key is String)
+
+
+## Works out the slow part of use() for a world nobody else has yet. It touches no towns, so it can run on a thread.
+static func prepare(world: WGWorld, wanted: Array) -> Dictionary:
+	var some := WGTowns.new()
+	some._world = world
+	some._lands = _lands_of(world)
+	for key: String in wanted:
+		if key.begins_with("rough "):
+			some._rough(key.trim_prefix("rough "))
+		else:
+			some._wide_grid(key)
+	return {"world": world, "lands": some._lands, "grids": some._grids, "pieces": some._pieces, "opens": some._opens}
+
+
+static func _lands_of(world: WGWorld) -> Dictionary:
+	var out := {}
+	for home: String in ["land", "sea", "deep"]:
+		out[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
+	return out
 
 
 ## The layer that counts at a place of the map: that of the nation starting closest to it. Starts are far
@@ -1548,9 +1579,7 @@ func _road(a: int, b: int) -> Array[Vector2i]:
 		return _roads[key]
 	var home: String = towns[a].home
 	var f := maxi(_world.size / 256, 1)
-	if not _grids.has("rough " + home):
-		_grids["rough " + home] = _rough_grid(home, f)
-	var g: AStarGrid2D = _grids["rough " + home]
+	var g := _rough(home)
 	var ends: Array[Vector2i] = []
 	for p in [a, b]:
 		var at := Vector2i(hearth(p).at.floor())
@@ -1570,6 +1599,13 @@ func _road(a: int, b: int) -> Array[Vector2i]:
 		out = _grids[home].get_id_path(_free_cell(_grids[home], Vector2i(hearth(a).at.floor())), _free_cell(_grids[home], Vector2i(hearth(b).at.floor())))
 	_roads[key] = out
 	return out
+
+
+func _rough(home: String) -> AStarGrid2D:
+	if not _grids.has("rough " + home):
+		_wide_grid(home)
+		_grids["rough " + home] = _rough_grid(home, maxi(_world.size / 256, 1))
+	return _grids["rough " + home]
 
 
 ## The map in blocks of some cells. A block is open when all of it is.

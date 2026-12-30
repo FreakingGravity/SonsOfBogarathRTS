@@ -16,6 +16,9 @@ const GROUP := &"bogarath_pixels"
 const FINE := 800.0
 ## Art pixels across the view in the Sons of Bogarath look.
 const ART_PIXELS := 370
+## A camera that flies far in a cutscene passes new herds and towns all the time. They are sorted out in turns, this
+## many milliseconds apart, so no frame has to do everything.
+const TURN_MSEC := 90
 const FLY_KEYS := {KEY_W: Vector2(0, -1), KEY_UP: Vector2(0, -1), KEY_S: Vector2(0, 1), KEY_DOWN: Vector2(0, 1),
 	KEY_A: Vector2(-1, 0), KEY_LEFT: Vector2(-1, 0), KEY_D: Vector2(1, 0), KEY_RIGHT: Vector2(1, 0)}
 const CAR_KEYS := {KEY_1: WGCar.Mode.WHEELS, KEY_2: WGCar.Mode.WINGS, KEY_3: WGCar.Mode.FLOATIES, KEY_4: WGCar.Mode.SUBMARINE}
@@ -72,6 +75,10 @@ var directed := false:
 		if on and not directed:
 			_put_map_away()
 		directed = on
+		_share_out()
+		if not on:
+			herds.dirty = true
+			towns.dirty = true
 
 var _holder: SubViewportContainer
 var _viewport: SubViewport
@@ -96,6 +103,8 @@ var _chase_yaw := 0.0
 var _flattened := false
 ## Something new stands in the picture, and does not know yet how wide strokes are.
 var _new_parts := false
+var _turn := 0
+var _next_turn := 0
 
 
 func _init() -> void:
@@ -460,7 +469,19 @@ func _turn_page(delta: float) -> bool:
 	return turning
 
 
+## Says which part of the work gets done in this frame. Outside of cutscenes that is all of it.
+func _share_out() -> void:
+	var due := directed and Time.get_ticks_msec() >= _next_turn
+	if due:
+		_next_turn = Time.get_ticks_msec() + TURN_MSEC
+		_turn = (_turn + 1) % 2
+	herds.may_sort = not directed or due and _turn == 0
+	towns.may_sort = not directed or due and _turn == 1
+	scenery.may_fill = not due
+
+
 func _finish_frame(moving: bool) -> void:
+	_share_out()
 	if _new_parts:
 		_new_parts = false
 		if sketch and not pixelated:

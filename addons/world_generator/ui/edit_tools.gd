@@ -55,6 +55,10 @@ var hold := false
 ## Set while begin_steps() has work that take_step() has not used yet.
 var _steps: Array[Dictionary] = []
 var _steps_left := 0
+## Returns a function that gets a changed world on the thread and returns whatever listeners of world_changed need to
+## work out for it. While world_changed is told, that is in prepared.
+var preparing: Callable
+var prepared := {}
 
 
 func setup(space: WGView3D) -> void:
@@ -172,6 +176,15 @@ func busy() -> bool:
 	return _pressed or _thread != null or not _pending.is_empty() or _steps_left > 0 or _survey_thread != null or _survey_due >= 0.0
 
 
+## True once every change that was asked for is on the map. Resources and scores may still follow.
+func landed() -> bool:
+	return _thread == null and _pending.is_empty() and _steps_left <= 0
+
+
+func _preparation() -> Callable:
+	return preparing.call() if preparing.is_valid() else func(_w: WGWorld) -> Dictionary: return {}
+
+
 func radius_cells() -> float:
 	var metres := 30.0 * pow(30.0, _size.value)
 	return maxf(metres / editor.base.config.world_meters * editor.base.size, 0.75)
@@ -197,23 +210,30 @@ func begin_steps(steps: Array[Dictionary]) -> void:
 	while _thread:
 		await get_tree().process_frame
 	_thread = Thread.new()
-	_thread.start(_work_steps.bind(editor, editor.edits.copy(), steps, reliefs.duplicate()))
+	_thread.start(_work_steps.bind(editor, editor.edits.copy(), steps, reliefs.duplicate(), _preparation()))
 
 
-## Waits for the next step: { made, fresh, pictures, bridge, before }.
+## Waits for the next step: { made, fresh, pictures, bridge, before }. A little later, prepared joins them.
 func next_step() -> Dictionary:
 	while _steps.is_empty():
 		await get_tree().process_frame
 	return _steps.pop_front()
 
 
-## Puts a finished step on the map. more is true if another begin_steps() follows right away.
+## Puts a finished step on the map, once the towns and herds are worked out for it as well. more is true if another
+## begin_steps() follows right away.
 func take_step(step: Dictionary, more := false) -> void:
+	while not step.has("prepared"):
+		await get_tree().process_frame
 	_steps_left -= 1
+	if step.made.areas.is_empty():
+		# The land is as it was, so nobody has to look at it again.
+		step.made.world = editor.world
 	editor.accept(step.made)
 	for l: int in step.fresh:
 		reliefs[l] = step.fresh[l]
-	world_changed.emit(editor.world, step.made.areas, step.pictures)
+	if not step.made.areas.is_empty():
+		_tell(step.made.areas, step.pictures, step.prepared)
 	if step.fresh.has(_layer) and _space.terrain.relief != step.fresh[_layer]:
 		_space.terrain.replace_relief(step.fresh[_layer])
 		_space.wake()
@@ -222,7 +242,13 @@ func take_step(step: Dictionary, more := false) -> void:
 		set_process(true)
 
 
-func _work_steps(e: WGEditor, edits: WGEdits, steps: Array[Dictionary], from: Dictionary) -> void:
+func _tell(areas: Dictionary, pictures: Dictionary, ready: Dictionary) -> void:
+	prepared = ready
+	world_changed.emit(editor.world, areas, pictures)
+	prepared = {}
+
+
+func _work_steps(e: WGEditor, edits: WGEdits, steps: Array[Dictionary], from: Dictionary, prepare: Callable) -> void:
 	var state := {"world": e.world, "mix": e._mix}
 	for s in steps:
 		var ready := {}
@@ -240,11 +266,17 @@ func _work_steps(e: WGEditor, edits: WGEdits, steps: Array[Dictionary], from: Di
 		from.merge(ready.fresh, true)
 		state = ready.made
 		_on_step.call_deferred(ready)
+		# The cutscene can begin. This is only needed when it is over.
+		_on_prepared.call_deferred(ready, prepare.call(ready.made.world) if not ready.made.areas.is_empty() else {})
 	_on_steps_done.call_deferred()
 
 
 func _on_step(ready: Dictionary) -> void:
 	_steps.append(ready)
+
+
+func _on_prepared(ready: Dictionary, with: Dictionary) -> void:
+	ready.prepared = with
 
 
 func _on_steps_done() -> void:
@@ -378,21 +410,21 @@ func _process(delta: float) -> void:
 		return
 	if _thread == null and _survey_thread == null and not _pending.is_empty():
 		_thread = Thread.new()
-		_thread.start(_rebuild.bind(editor, editor.edits.copy(), _pending, editor.plays.duplicate(), reliefs.duplicate()))
+		_thread.start(_rebuild.bind(editor, editor.edits.copy(), _pending, editor.plays.duplicate(), reliefs.duplicate(), _preparation()))
 		_pending = {}
 	elif _thread == null and _survey_thread == null and _survey_due >= 0.0:
 		_survey_due -= delta
 		if _survey_due < 0.0:
 			_survey_thread = Thread.new()
-			_survey_thread.start(_survey.bind(editor, editor.world))
+			_survey_thread.start(_survey.bind(editor, editor.world, _preparation()))
 	if not busy():
 		set_process(false)
 
 
-func _rebuild(e: WGEditor, edits: WGEdits, areas: Dictionary, plays: Array[Dictionary], from: Dictionary) -> void:
+func _rebuild(e: WGEditor, edits: WGEdits, areas: Dictionary, plays: Array[Dictionary], from: Dictionary, prepare: Callable) -> void:
 	var made := e.rebuild_all(edits, areas, plays)
 	var drawn := _draw_changes(made, from)
-	_on_rebuilt.call_deferred(e, made, drawn.fresh, drawn.pictures)
+	_on_rebuilt.call_deferred(e, made, drawn.fresh, drawn.pictures, prepare.call(made.world))
 
 
 ## The 3D data and flat maps of what a rebuild changed: { fresh, pictures }.
@@ -410,7 +442,7 @@ func _draw_changes(made: Dictionary, from: Dictionary) -> Dictionary:
 	return {"fresh": fresh, "pictures": pictures}
 
 
-func _on_rebuilt(e: WGEditor, made: Dictionary, fresh: Dictionary, pictures: Dictionary) -> void:
+func _on_rebuilt(e: WGEditor, made: Dictionary, fresh: Dictionary, pictures: Dictionary, ready: Dictionary) -> void:
 	_thread.wait_to_finish()
 	while hold and e == editor:
 		await get_tree().process_frame
@@ -421,7 +453,7 @@ func _on_rebuilt(e: WGEditor, made: Dictionary, fresh: Dictionary, pictures: Dic
 	editor.accept(made)
 	for l: int in fresh:
 		reliefs[l] = fresh[l]
-	world_changed.emit(editor.world, made.areas, pictures)
+	_tell(made.areas, pictures, ready)
 	if not fresh.has(_layer):
 		return
 	# Strokes drawn since the job began are still only a preview.
@@ -439,15 +471,16 @@ func _on_rebuilt(e: WGEditor, made: Dictionary, fresh: Dictionary, pictures: Dic
 	_space.wake()
 
 
-func _survey(e: WGEditor, w: WGWorld) -> void:
-	_on_surveyed.call_deferred(e, w, e.survey(w))
+func _survey(e: WGEditor, w: WGWorld, prepare: Callable) -> void:
+	var result := e.survey(w)
+	_on_surveyed.call_deferred(e, w, result, prepare.call(result.world))
 
 
-func _on_surveyed(e: WGEditor, from: WGWorld, result: Dictionary) -> void:
+func _on_surveyed(e: WGEditor, from: WGWorld, result: Dictionary, ready: Dictionary) -> void:
 	_survey_thread.wait_to_finish()
 	_survey_thread = null
 	if e != editor or from != editor.world:
 		return
 	editor.accept(result)
-	world_changed.emit(editor.world, {}, {})
+	_tell({}, {}, ready)
 	warned.emit(result.warnings)
