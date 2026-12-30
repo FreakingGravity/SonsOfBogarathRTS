@@ -901,10 +901,10 @@ func scenes() -> void:
 	towns.use(tab.world, ready)
 	ok(towns._grids == ready.grids, "the towns take them over")
 	var other := build({"world_seed": 4})
-	# At the very start the deposits are looked for, which takes maps of its own.
-	towns.clock = 1.0
+	var old: Array = ready.grids.values()
 	towns.use(other, ready)
-	ok(towns._world == other and towns.maps().is_empty(), "but not for another world")
+	# It may have looked for deposits already, but on maps of its own.
+	ok(towns._world == other and towns.maps().all(func(key): return not towns._grids[key] in old), "but not for another world")
 	var herds: Array = tab._creatures.herds.duplicate(true)
 	tab._creatures.use(tab.world)
 	ok(tab._creatures.herds == herds, "the herds are the same too")
