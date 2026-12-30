@@ -55,6 +55,12 @@ var _settling := false
 var _place := {}
 var _mouse := Vector2.INF
 var _held_kind := ""
+## Trenches and mines are drawn. Whether the hand is ready to do that, the line so far (in cells) while the button is down, what
+## it would do (see WGDefense.plan), and what is known about the places along it.
+var _draws := false
+var _line_cells := PackedVector2Array()
+var _plan := {}
+var _known := {}
 var _held_id := -1
 ## Where the button went down, on something that a click opens: { at, id (a goblin or -1) }, or {}.
 var _click := {}
@@ -252,7 +258,7 @@ func _process(delta: float) -> void:
 		_carry()
 		# Held against the edge of the view, the hand pulls the land along.
 		var push := Vector2(float(_mouse.x > size.x - 26.0) - float(_mouse.x < 26.0), float(_mouse.y > size.y - 14.0) - float(_mouse.y < 26.0))
-		if push != Vector2.ZERO and not _shelf.any(func(s): return s.box.has_point(_mouse)) and book.find(_mouse).is_empty():
+		if push != Vector2.ZERO and not (_draws and _line_cells.is_empty()) and not _shelf.any(func(s): return s.box.has_point(_mouse)) and book.find(_mouse).is_empty():
 			view.push(push, delta)
 	queue_redraw()
 
@@ -591,6 +597,19 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if event.pressed:
 			_click = {}
+			if _draws:
+				var on := _find(_mouse)
+				if not ["kind", "tab", "book", "switch", "card", "war", "board", "stock", "chart", "alarm"].any(func(key): return on.has(key)):
+					var from := view.cell_under(_mouse)
+					if from != Vector2.INF:
+						_line_cells = PackedVector2Array([from])
+						_carry()
+					return
+				# The shelf or the book takes the shovel out of the hand.
+				var kept := _held_kind
+				_let_go()
+				if on.get("kind", "") == kept:
+					return
 			if settling() and _over.is_empty():
 				# The land can still be pulled along. Only a click sets the hearth down.
 				_click = {"at": _mouse, "settle": true}
@@ -621,6 +640,13 @@ func _on_input(event: InputEvent) -> void:
 				_raise_wall()
 				return
 			guild_wanted.emit(id)
+		elif _draws:
+			if not _line_cells.is_empty():
+				_drop_line()
+		elif _pressed and _is_drawn(_held_kind):
+			# From now on, holding the button draws.
+			_draws = true
+			_carry()
 		elif _pressed:
 			_drop()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -1161,6 +1187,9 @@ func _carry() -> void:
 	if _held_kind != "":
 		if cell == Vector2.INF or shelf:
 			view.towns.ghost = {}
+			_plan = {}
+		elif _is_drawn(_held_kind):
+			_carry_line(cell)
 		else:
 			var plot := _plot_near(cell)
 			var chip := _ground_at(_mouse) if towns.kinds[_held_kind].has("on") else -1
@@ -1189,6 +1218,71 @@ func _carry() -> void:
 			_target = {"cell": cell}
 		if _target.get("player", player) != player:
 			_why = "That belongs to nation %d." % (_target.player + 1)
+
+
+## Whether this is something that is drawn as a line.
+func _is_drawn(kind: String) -> bool:
+	return kind != "" and armies != null and armies.defense.exists() and towns.kinds[kind].has("row")
+
+
+## The line follows the hand. With Shift it is straight.
+func _carry_line(cell: Vector2) -> void:
+	_show_guide()
+	var m: float = towns._world.cell_meters()
+	if not _line_cells.is_empty():
+		if Input.is_key_pressed(KEY_SHIFT):
+			_line_cells = PackedVector2Array([_line_cells[0], cell])
+		elif _line_cells[-1].distance_to(cell) * m > 6.0:
+			_line_cells.append(cell)
+	var line := _line_cells if not _line_cells.is_empty() else PackedVector2Array([cell])
+	var now := Time.get_ticks_msec()
+	if _plan and _plan.end == line[-1] and _plan.count == line.size() and now < _plan.until:
+		return
+	if now > _known.get("until", 0):
+		# Somebody may have built there in the meantime.
+		_known = {"until": now + 1500}
+	_plan = armies.defense.plan(player, _held_kind, line, _known)
+	_plan.end = line[-1]
+	_plan.count = line.size()
+	_plan.until = now + 500
+	view.towns.ghost = {"player": player, "kind": _held_kind, "cell": cell, "fits": _plan.fits > 0, "line": _plan.pieces}
+	view.wake()
+
+
+func _drop_line() -> void:
+	_known = {}
+	_plan = {}
+	_carry()
+	var line := _line_cells
+	_line_cells = PackedVector2Array()
+	if _plan.is_empty():
+		return
+	var why := armies.defense.draw(player, _held_kind, line)
+	_plan = {}
+	_known = {}
+	if why != "":
+		tell(why)
+		return
+	for v: Dictionary in towns.towns[player].folk:
+		if v.job.get("do", "") == "build" and towns.building(player, v.job.id).get("row", -1) == towns.towns[player].buildings[-1].row:
+			say(v.id, "build")
+			break
+	view.towns.guide = {}
+	if towns.lacks(player, _held_kind) != "":
+		_let_go()
+
+
+## What the line in the hand would be and cost.
+func _line_text() -> String:
+	if _plan.is_empty():
+		return "" if _draws else "Let go to start drawing"
+	if _plan.fits == 0:
+		return _plan.why
+	if _line_cells.is_empty():
+		return "Hold the button and draw a line. Shift: straight. Esc: stop" if _draws else "Let go to start drawing"
+	var text := "%d %s for %s" % [_plan.fits, ("mines" if _plan.fits > 1 else "mine") if towns.kinds[_held_kind].works == "mine" else ("stretches" if _plan.fits > 1 else "stretch"), " and ".join(_plan.cost.keys().map(func(g): return "%d %s" % [_plan.cost[g], g]))]
+	var out: Array = _plan.pieces.filter(func(p): return p.why != "")
+	return text if out.is_empty() else "%s. Red parts are left out: %s" % [text, out[0].why.trim_suffix(".").to_lower()]
 
 
 ## Lays the template of the nation's own kind of town on the ground.
@@ -1266,6 +1360,10 @@ func _let_go() -> void:
 		towns.let_go(player, _held_id)
 	_held_kind = ""
 	_held_id = -1
+	_draws = false
+	_line_cells = PackedVector2Array()
+	_plan = {}
+	_known = {}
 	_held = {}
 	_checked = Vector2.INF
 	_pressed = false
@@ -1292,7 +1390,7 @@ func _draw_models() -> void:
 	for kind: String in towns.kinds:
 		if not towns.kinds[kind].get("start", false):
 			_order.append(kind)
-			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, 0.085 if towns.kinds[kind].get("works", "") == "mine" else 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036)])
+			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, {"mine": 0.085, "trench": 0.028, "turret": 0.026, "net_cage": 0.03}.get(towns.kinds[kind].get("works", ""), 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036))])
 	for good in WGTowns.ALL:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])
@@ -1880,6 +1978,8 @@ func advice() -> String:
 			return "%s: %s" % [kind.name, kind.grows]
 	if _held_kind != "" and towns.kinds[_held_kind].get("found", false):
 		return "Found a city far from every hearth. A place near trees, food and a deposit is best."
+	if _is_drawn(_held_kind):
+		return "Hold the button and draw a line across a pass or along your border. Shift: straight. Esc: stop."
 	if _held_kind != "" and towns.kinds[_held_kind].get("field", false):
 		return "Place it inside your border, or beside one of your armies on free land."
 	if t.hungry:
@@ -1973,6 +2073,9 @@ func _draw_tag() -> void:
 	elif _held:
 		text = _why if _why != "" else _held_text()
 		bad = _why != ""
+	elif _is_drawn(_held_kind):
+		text = _line_text()
+		bad = not _plan.is_empty() and _plan.fits == 0
 	elif _held_kind != "":
 		text = _why if _why != "" else (_place_text() if _target else "")
 		bad = _why != ""

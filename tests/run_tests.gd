@@ -2405,6 +2405,46 @@ func town_screen() -> void:
 	press.call(good, false)
 	ok(t.towns[0].buildings.size() == 2 and view.towns.ghost.is_empty(), "and sets it down")
 	ok(Array(view.scenery.keep_clear).any(func(c): return c.is_equal_approx(t.towns[0].buildings[1].at)), "trees make room for it")
+	# A trench, drawn.
+	t.towns[0].goods.wood = 900.0
+	hud.tab = "defense"
+	hud.queue_redraw()
+	await process_frame
+	await process_frame
+	var tool: Rect2 = hud._shelf.filter(func(x): return x.kind == "trench")[0].box
+	press.call(tool.get_center(), true)
+	press.call(tool.get_center(), false)
+	ok(hud._draws and hud._held_kind == "trench", "a click takes the trench into the hand")
+	var pull := func(kind: String) -> Array[Vector2]:
+		for i in 60:
+			var way := Vector2.from_angle(i * TAU / 60.0)
+			var spots: Array[Vector2] = []
+			for k in 9:
+				spots.append(hud._on_screen(view.terrain.to_world(home + (way * 130.0 + way.orthogonal() * (k - 4) * 26.0) / ui.world.cell_meters(), true)))
+			if spots.all(func(x): return Rect2(Vector2(340, 140), hud.size - Vector2(660, 330)).has_point(x)):
+				if ui._armies.defense.plan(0, kind, PackedVector2Array(spots.map(func(x): return view.cell_under(x)))).fits >= 3:
+					return spots
+		return []
+	var track: Array[Vector2] = pull.call("trench")
+	ok(not track.is_empty(), "there is room for a trench in view")
+	if track:
+		var count: int = t.towns[0].buildings.size()
+		move.call(track[0])
+		press.call(track[0], true)
+		for spot in track:
+			move.call(spot)
+			await process_frame
+		ok(view.towns.ghost.get("line", []).size() >= 3 and hud._line_text().contains("wood"), "the line shows where it would run, and its price: %s" % hud._line_text())
+		press.call(track[-1], false)
+		ok(t.towns[0].buildings.size() >= count + 3 and t.towns[0].buildings[-1].kind == "trench" and hud._draws, "letting go builds it, and the next one can be drawn")
+		t.towns[0].buildings.resize(count)
+		for v: Dictionary in t.towns[0].folk:
+			if v.job.get("do", "") == "build":
+				v.job = {}
+	press.call(tool.get_center(), true)
+	press.call(tool.get_center(), false)
+	ok(hud._held_kind == "" and not hud._draws and view.towns.ghost.is_empty() and not view.aiming, "a click on the shelf puts it away")
+	hud.tab = "town"
 	# An alarm.
 	t.clash.emit(0, 1, "army", home)
 	await process_frame
@@ -6104,6 +6144,48 @@ func defenses() -> void:
 	d.step()
 	ok(one.goes == "" and d.drag(foe, one) == 0.0, "a net pulls flyers down and holds them")
 	one.erase("held")
+	# Lines.
+	var heart: Vector2 = t.hearth(mine.player).at
+	var m := w.cell_meters()
+	var ask := func(kind: String, line: PackedVector2Array) -> int: return d.plan(mine.player, kind, line).fits
+	var line := PackedVector2Array()
+	for i in 72:
+		var way := Vector2.from_angle(i * TAU / 72.0)
+		var row := PackedVector2Array([heart + (way * 250.0 + way.orthogonal() * 120.0) / m, heart + (way * 250.0 - way.orthogonal() * 120.0) / m])
+		if line.is_empty() or ask.call("trench", row) > ask.call("trench", line):
+			line = row
+	mine.goods.wood = 900.0
+	var idea := d.plan(mine.player, "trench", line)
+	ok(idea.fits >= 4 and idea.cost.wood == idea.fits * 12, "a drawn line becomes stretches of trench, for their price: %d" % idea.fits)
+	var along := (line[1] - line[0]).normalized()
+	ok(idea.pieces.all(func(x): return absf(Vector2.from_angle(x.turn).dot(along)) > 0.99 and Vector2(sin(x.turn), -cos(x.turn)).dot(x.at - heart) > 0.0), "that lie along it and face away from home")
+	mine.goods.wood = 30.0
+	ok(ask.call("trench", line) == 2, "the line ends where the wood does")
+	mine.goods.wood = 900.0
+	for n: Dictionary in mine.folk:
+		n.job = {}
+		n.then = {}
+		n.load = {}
+	ok(d.draw(mine.player, "trench", line) == "" and mine.goods.wood == 900.0 - idea.fits * 12, "it is paid at once")
+	var stretches: Array = mine.buildings.filter(func(b): return b.has("row"))
+	ok(stretches.size() == idea.fits and mine.folk.filter(func(n): return n.job.get("do", "") == "build").size() in [2, 3], "and a few goblins go and dig")
+	ok(ask.call("trench", line) == 0, "nothing fits there twice")
+	for i in 900:
+		t.pass_time(1.0)
+		if stretches.all(func(b): return b.done >= 1.0):
+			break
+	ok(stretches.all(func(b): return b.done >= 1.0), "they go on until the whole line is dug")
+	ok(mine.folk.all(func(n): return n.job.get("do", "") != "build"), "then they are free again")
+	var middle: Dictionary = stretches[stretches.size() / 2]
+	one.at = middle.at
+	one.path = PackedVector2Array([one.at + Vector2(5, 0)])
+	one.erase("held")
+	ok(d.drag(foe, one) < 1.0 and t.owner_at(heart + (middle.at - heart) * 20.0, mine.home) != mine.player, "enemies are slow in it")
+	ok(t.border(mine.player).size() > 0 and not d.spots(t, mine.player, "mine", 12).is_empty(), "there is a line to recommend")
+	for b: Dictionary in stretches:
+		mine.buildings.erase(b)
+	var far := PackedVector2Array([heart + Vector2(3000, 0) / m, heart + Vector2(3000, 200) / m])
+	ok(d.draw(mine.player, "mine", far) != "" and d.draw(mine.player, "hut", line) != "" and d.draw(mine.player, "mine", PackedVector2Array()) != "", "not far from home, not with huts, and not without a line")
 	# In the field.
 	var scouts: Dictionary = _first(a, mine.player)
 	scouts.cards.clear()

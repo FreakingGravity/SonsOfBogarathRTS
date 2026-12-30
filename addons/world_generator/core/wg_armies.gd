@@ -1198,8 +1198,12 @@ func _look_out() -> void:
 
 ## Armies put up what they were told to build where they stand.
 func _raise(t: Dictionary) -> void:
+	var rows := {}
 	for b: Dictionary in t.buildings:
-		if b.has("army") and b.done < 1.0 and towns._army_at(t.player, b.at):
+		if b.has("army") and b.done < 1.0 and not rows.has(b.get("row", -1)) and towns._army_at(t.player, b.at, towns.hands_of(b.kind)):
+			if b.has("row"):
+				# One stretch of a line after the other.
+				rows[b.row] = true
 			b.done = minf(b.done + WGTowns.STEP * towns.boon(t.player, "build") / float(towns.kinds[b.kind].seconds), 1.0)
 			if b.done >= 1.0:
 				towns.finish(t, b)
@@ -1277,7 +1281,7 @@ func capture(from: int, city: int, by: int) -> int:
 	for b: Dictionary in some:
 		towns.leave(them, b.id)
 		b.id = WGTowns.take_id(t)
-		for key in ["plot", "army", "fall", "fell"]:
+		for key in ["plot", "army", "fall", "fell", "row"]:
 			b.erase(key)
 		t.buildings.append(b)
 	for v: Dictionary in them.folk:

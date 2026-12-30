@@ -37,6 +37,7 @@ func _init(of: WGArmies, tables: WGTables) -> void:
 	_armies = weakref(of)
 	towns = of.towns
 	rules = tables.defense if tables else {}
+	towns.line_rules = rules.get("line", {})
 
 
 ## False when the tables have no defenses.
@@ -161,14 +162,14 @@ func _build_wall(t: Dictionary) -> void:
 
 
 ## Armies of others within so many metres of a place who have no business there: { t, a }.
-func _foes(t: Dictionary, at: Vector2, meters: float) -> Array[Dictionary]:
+func _foes(t: Dictionary, at: Vector2, meters: float, anywhere := false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var reach := meters / towns._world.cell_meters()
 	for o in towns.towns:
 		if o.player == t.player or o.home != t.home:
 			continue
 		for a: Dictionary in o.war.armies:
-			if a.busy < 0 and not a.runs and a.at.distance_to(at) < reach and (a.job.get("player", -1) == t.player or towns.owner_at(a.at, t.home) == t.player) and not armies.fit(a).is_empty():
+			if a.busy < 0 and not a.runs and a.at.distance_to(at) < reach and (anywhere or a.job.get("player", -1) == t.player or towns.owner_at(a.at, t.home) == t.player) and not armies.fit(a).is_empty():
 				out.append({"t": o, "a": a})
 	return out
 
@@ -229,7 +230,7 @@ func _cast(t: Dictionary, b: Dictionary) -> void:
 func _wait_for_a_foot(t: Dictionary, b: Dictionary) -> void:
 	if not ready_for(b, "mine"):
 		return
-	var some := _foes(t, b.at, float(rules.mine.reach)).filter(func(f): return f.a.get("goes", "") != "fly")
+	var some := _foes(t, b.at, float(rules.mine.reach), true).filter(func(f): return f.a.get("goes", "") != "fly")
 	if some.is_empty():
 		return
 	for f: Dictionary in some:
@@ -312,8 +313,8 @@ func after(result: Dictionary) -> void:
 
 # --- Where they belong ---------------------------------------------------------------------
 
-## Good places for a work of a nation, the best first, like WGTowns.places(): towers just inside the wall, trenches and
-## mines on the roads that others come by, and cages next to the hearth.
+## Good places for a work of a nation, the best first, like WGTowns.places(): towers just inside the wall, cages next to
+## the hearth, and lines of trenches and mines where the ways that others come by are narrowest.
 static func spots(of: WGTowns, player: int, kind: String, most: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var t := of.towns[player]
@@ -329,8 +330,13 @@ static func spots(of: WGTowns, player: int, kind: String, most: int) -> Array[Di
 			ways.append(way)
 	if ways.is_empty():
 		ways.append(PackedVector2Array([home, home + Vector2(300.0 / m, 0)]))
-	var tries: Array = {"turret": [[118.0, 26.0], [118.0, -26.0], [165.0, 30.0], [165.0, -34.0], [80.0, 40.0]], "net_cage": [[62.0, 45.0], [62.0, -45.0], [110.0, 60.0]],
-		"trench": [[205.0, 0.0], [255.0, 8.0], [160.0, 0.0], [300.0, 0.0]], "mine": [[230.0, 0.0], [180.0, 6.0], [280.0, 0.0], [325.0, -4.0], [140.0, 0.0]]}.get(what, [])
+	if of.kinds[kind].has("row"):
+		for way in ways:
+			var some := _across(of, player, kind, way).filter(func(p): return out.all(func(o): return o.at.distance_to(p.at) * m > 30.0))
+			if out.is_empty() or out.size() + some.size() <= most:
+				out.append_array(some.slice(0, most))
+		return out
+	var tries: Array = {"turret": [[118.0, 26.0], [118.0, -26.0], [165.0, 30.0], [165.0, -34.0], [80.0, 40.0]], "net_cage": [[62.0, 45.0], [62.0, -45.0], [110.0, 60.0]]}.get(what, [])
 	for one: Array in tries:
 		for way in ways:
 			if out.size() >= most:
@@ -352,6 +358,166 @@ static func _along(way: PackedVector2Array, far: float) -> Dictionary:
 			return {"at": way[i].lerp(way[i + 1], far / long), "way": (way[i + 1] - way[i]) / long}
 		far -= long
 	return {}
+
+
+## A line across a way, where the land beside it leaves the least room.
+static func _across(of: WGTowns, player: int, kind: String, way: PackedVector2Array) -> Array[Dictionary]:
+	var m := of._world.cell_meters()
+	var home: String = of.towns[player].home
+	var best := PackedVector2Array()
+	var least := INF
+	# Mines lie a little further out than trenches.
+	var from := 190.0 if of.kinds[kind].works == "trench" else 235.0
+	for i in 8:
+		var p := _along(way, (from + i * 30.0) / m)
+		if p.is_empty():
+			break
+		if of.towns[player].buildings.any(func(b): return b.kind == kind and b.at.distance_to(p.at) * m < 60.0):
+			# There is a line already.
+			continue
+		var ends := PackedVector2Array()
+		for side: float in [-1.0, 1.0]:
+			var far := 0.0
+			while far < float(of.line_rules.choke) * 0.5 and of._stands(home, p.at + p.way.orthogonal() * side * (far + 8.0) / m):
+				far += 8.0
+			ends.append(p.at + p.way.orthogonal() * side * far / m)
+		# Closer to home is better if it makes no difference.
+		var long := ends[0].distance_to(ends[1]) * m + i * 6.0
+		if long < least and of._stands(home, p.at):
+			least = long
+			best = ends
+	var out: Array[Dictionary] = []
+	if best:
+		for p in pieces(of, player, kind, best):
+			if p.why == "":
+				out.append({"at": p.at, "turn": p.turn, "role": "guard"})
+	return out
+
+
+# --- Lines ---------------------------------------------------------------------------------
+
+## The stretches of a trench or a minefield along a line that somebody drew, in cells: { at, turn, why ("" if it fits) }. Where
+## something is in the way they move a little to the side. known keeps what was found out while the line is still growing.
+static func pieces(of: WGTowns, player: int, kind: String, line: PackedVector2Array, known := {}) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if line.is_empty():
+		return out
+	var m := of._world.cell_meters()
+	var every := float(of.kinds[kind].row) / m
+	var long := 0.0
+	for i in line.size() - 1:
+		long += line[i].distance_to(line[i + 1])
+	var home: Vector2 = of.hearth(player).at
+	for i in clampi(roundi(long / every), 1, int(of.line_rules.longest)):
+		var at := line[0]
+		var turn := of.turn_at(player, kind, at)
+		if long > every * 0.5:
+			var a := _on_line(line, i * every)
+			var b := _on_line(line, minf((i + 1) * every, long))
+			at = (a + b) * 0.5
+			turn = (b - a).angle()
+			# The stakes point away from home.
+			if Vector2(sin(turn), -cos(turn)).dot(at - home) < 0.0:
+				turn += PI
+		var key := Vector2i((at * 8.0).round())
+		if not known.has(key):
+			var found := {"at": at, "why": of.place_refusal(player, kind, at)}
+			for off: float in [8.0, -8.0, 15.0, -15.0]:
+				if found.why == "" or long <= every * 0.5:
+					break
+				var spot := at + Vector2(-sin(turn), cos(turn)) * off / m
+				if of.place_refusal(player, kind, spot) == "":
+					found = {"at": spot, "why": ""}
+			known[key] = found
+		var one: Dictionary = known[key]
+		var why: String = one.why
+		if why == "" and out.any(func(o): return o.why == "" and o.at.distance_to(one.at) < every * 0.6):
+			why = "The line crosses itself."
+		out.append({"at": one.at, "turn": turn, "why": why})
+	return out
+
+
+static func _on_line(line: PackedVector2Array, far: float) -> Vector2:
+	var p := _along(line, far)
+	return p.at if p else line[-1]
+
+
+## What drawing a line would do now: { pieces, fits (how many would be built), cost, why (nothing can be built, or "") }.
+func plan(player: int, kind: String, line: PackedVector2Array, known := {}) -> Dictionary:
+	var some := pieces(towns, player, kind, line, known)
+	var price := towns.cost_of(player, kind)
+	var short := towns.lacks(player, kind)
+	var most := towns.most_of(player, kind)
+	var left := 0
+	if short == "":
+		left = most - towns.towns[player].buildings.filter(func(b): return b.kind == kind).size() if most >= 0 else some.size()
+		for good: String in price:
+			if float(price[good]) > 0.0:
+				left = mini(left, int(towns.has(player, good) / float(price[good])))
+	var out := {"pieces": some, "fits": 0, "cost": {}, "why": short}
+	for p in some:
+		if p.why != "":
+			if out.why == "":
+				out.why = p.why
+			continue
+		if out.fits >= left:
+			p.why = short if short != "" else "Not enough resources for the whole line."
+			continue
+		out.fits += 1
+	for good: String in price:
+		out.cost[good] = int(price[good]) * out.fits
+	if out.fits > 0:
+		out.why = ""
+	return out
+
+
+## Builds a trench or a minefield along a line. Returns why not, or "".
+func draw(player: int, kind: String, line: PackedVector2Array) -> String:
+	if not towns.kinds.get(kind, {}).has("row"):
+		return "Unavailable."
+	var p := plan(player, kind, line)
+	if p.fits == 0:
+		return p.why if p.why != "" else "Draw the line on the ground."
+	return _lay(player, kind, p.pieces.filter(func(one): return one.why == ""))
+
+
+## Puts up what plan() or spots() found. A few goblins or an army nearby build one stretch after the other.
+func _lay(player: int, kind: String, some: Array) -> String:
+	var t := towns.towns[player]
+	var row := -1
+	var calls: Array[Dictionary] = []
+	for p: Dictionary in some:
+		if towns.lacks(player, kind) != "":
+			break
+		towns.pay(player, towns.cost_of(player, kind))
+		var b := towns._add_building(t, kind, p.at, 0.0)
+		b.turn = p.turn
+		row = b.id if row < 0 else row
+		b.row = row
+		towns.happened.emit(player, "placed", b.id)
+		if towns.kinds[kind].get("field", false) and towns._army_at(player, p.at, towns.hands_of(kind)):
+			b.army = true
+		else:
+			calls.append(b)
+	if row < 0:
+		return towns.lacks(player, kind)
+	var hands := mini(ceili(calls.size() / 3.0), int(rules.line.hands))
+	for i in hands:
+		towns._call_builder(t, calls[i * calls.size() / hands])
+	return ""
+
+
+## Whoever finished a stretch of a line goes on with the next one that nobody builds. Returns false if there is none.
+static func go_on(of: WGTowns, t: Dictionary, v: Dictionary, last: Dictionary) -> bool:
+	var best := {}
+	for b: Dictionary in t.buildings:
+		if b.done < 1.0 and b.get("row", -1) == last.row and not b.has("army") and not b.get("ruin", false):
+			if (best.is_empty() or b.at.distance_squared_to(last.at) < best.at.distance_squared_to(last.at)) and t.folk.all(func(o): return o.job.get("id", -1) != b.id):
+				best = b
+	if best:
+		v.job = {"do": "build", "id": best.id}
+		of._begin(t, v)
+	return not best.is_empty()
 
 
 # --- Nations that run themselves -----------------------------------------------------------
@@ -376,6 +542,15 @@ func _think(t: Dictionary) -> void:
 	var next := wants(t.player)
 	if next == "" or towns.lacks(t.player, next) != "" or not _can_spare(t, towns.cost_of(t.player, next)):
 		return
+	if towns.kinds[next].has("row"):
+		# A line across the way that is still open, if there is enough for all of it.
+		var line := towns.places(t.player, next, 12)
+		var price := {}
+		for good: String in towns.cost_of(t.player, next):
+			price[good] = towns.cost_of(t.player, next)[good] * line.size()
+		if not line.is_empty() and _can_spare(t, price):
+			_lay(t.player, next, line)
+		return
 	var plots := towns.places(t.player, next, 3)
 	for p in plots:
 		if towns.build(t.player, next, p.at, p) == "":
@@ -389,7 +564,11 @@ func _can_spare(t: Dictionary, cost: Dictionary) -> bool:
 ## The next defense that a nation that runs itself would build, or "". Nets are only for those with winged neighbors.
 func wants(player: int) -> String:
 	var t := towns.towns[player]
-	var have: Array = t.buildings.map(func(b): return b.kind)
+	# A line counts once, however long it is.
+	var rows := {}
+	for b: Dictionary in t.buildings:
+		rows[int(b.get("row", b.id))] = b.kind
+	var have: Array = rows.values()
 	for kind: String in rules.plan:
 		if kind in have:
 			have.erase(kind)

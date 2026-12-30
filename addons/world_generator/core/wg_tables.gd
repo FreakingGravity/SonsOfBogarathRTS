@@ -397,7 +397,7 @@ func _check_towns(resource_ids: Dictionary) -> void:
 			errors.append("%s: on must be one of %s" % [title, ", ".join(WGTowns.RARE)])
 		if b.has("works") and (not b.works in WGDefense.WORKS or defense.is_empty()):
 			errors.append("%s: works must be one of %s, with their numbers in \"defense\"" % [title, ", ".join(WGDefense.WORKS)])
-		for key in ["topple", "sight", "slow_reach", "guard_reach", "firm", "slow", "guard", "settlers", "much"]:
+		for key in ["topple", "sight", "slow_reach", "guard_reach", "firm", "slow", "guard", "settlers", "much", "slim"]:
 			if b.has(key):
 				_check_number(b, key, title, 0.0)
 	if not town.get("stuff", {}) is Dictionary or not town.get("stuff", {}).keys().all(func(k): return k in WGTowns.ALL):
@@ -423,6 +423,11 @@ func _check_towns(resource_ids: Dictionary) -> void:
 func _check_defense(known: Dictionary) -> void:
 	for key in ["stretch", "mend_seconds"]:
 		_check_number(defense, key, "Defense", 1.0)
+	for key in ["longest", "out", "army", "hands", "choke"]:
+		_check_number(defense.get("line", {}), key, "Defense line", 1.0)
+	for b in town_buildings:
+		if b.has("row"):
+			_check_number(b, "row", "Building \"%s\"" % b.id, 10.0)
 	for key in ["breaks", "cover", "gate_share", "least", "from_folk"]:
 		_check_number(defense, key, "Defense", 0.0)
 	for pair: Array in [["turret", ["health", "reach", "every", "hurt", "range", "fire_every", "luck", "damage", "through"]],
