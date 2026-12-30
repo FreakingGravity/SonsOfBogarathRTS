@@ -597,7 +597,7 @@ func _house_key(kind: String, player: int, at := Vector2.INF) -> String:
 	if kind != "hut":
 		return _of_age("house_" + kind, player)
 	var base: String = towns.makes.base(player, "home").get("id", "") if towns.makes else ""
-	var key: String = "make_" + base if base in ["hide_tent", "mud_den"] else _of_age("hut_" + towns.habit(player), player)
+	var key: String = "make_" + base if base in ["hide_tent", "mud_den"] else _of_age("hut_" + towns.style(player), player)
 	return "up_" + key if towns.makes and towns.makes.does(player, "floats") else key
 
 
@@ -754,7 +754,7 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 		rows.call(key)
 		out[key].append_array(row)
 	var m := world.cell_meters()
-	var home := "city_home_%s_" % plan.habit
+	var home := "city_home_%s_" % towns.style(t.player)
 	for i in mini(ceili(shown), plan.houses.size()):
 		var h: Dictionary = plan.houses[i]
 		var up := clampf(shown - i, 0.0, 1.0)

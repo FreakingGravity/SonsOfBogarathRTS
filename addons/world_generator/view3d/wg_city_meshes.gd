@@ -23,7 +23,7 @@ const LOOKS := [
 	{"wall": Color("#a5563f"), "frame": Color("#e0cfa8"), "roof": Color("#46504e"), "base": Color("#5a5560"), "show": Color("#c98a3a")}]
 
 
-## A house for a habit and an age. kind is 0 to 2, or 3 for a grand one with a tower.
+## A house for a habit, or "seabed" (see WGTowns.style), and an age. kind is 0 to 2, or 3 for a grand one with a tower.
 static func house(habit: String, age: int, kind: int) -> ArrayMesh:
 	var m := WGPropMeshes.new()
 	var look: Dictionary = LOOKS[clampi(age, 0, LOOKS.size() - 1)]
@@ -32,6 +32,7 @@ static func house(habit: String, age: int, kind: int) -> ArrayMesh:
 		"roost": _tower(m, look, age, kind)
 		"coil": _longhouse(m, look, age, kind)
 		"canal": _stilts(m, look, age, kind)
+		"seabed": _stilts(m, look, age, kind, false)
 		"web": _cell(m, look, age, kind)
 		"burrow": _mound(m, look, age, kind)
 		_: _gabled(m, look, age, kind)
@@ -313,15 +314,16 @@ static func _longhouse(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -
 		_flag(m, neck + Vector3(3.6, 11.4 + age, 0.6), 5.0, look.show)
 
 
-## At home in water: everything stands on legs, just in case.
-static func _stilts(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> void:
-	var lift := 4.2
+## At home in water: everything stands on legs, just in case. Under the sea it sits on the ground, with no use for a boat.
+static func _stilts(m: WGPropMeshes, look: Dictionary, age: int, kind: int, legs := true) -> void:
+	var lift := 4.2 if legs else 0.5
 	var floors: int = [1, 1, 1, 2, 2, 2][age] + (1 if kind == 2 and age > 1 else 0)
 	var high := 4.4 * floors
 	var half := Vector2(5.0, 5.4)
 	m.shadow(6.6, high + 9.0)
 	for x: float in [-4.4, 0.0, 4.4]:
 		for z: float in [-5.0, 5.8]:
+			# The seabed is uneven, so short posts stay below the floor there.
 			m.limb(Vector3(x * 1.08, -5, z), Vector3(x, lift, z), 0.72, look.frame if age == 0 else (WOOD_DARK if age < 3 else look.base), 5)
 	_box(m, Vector3(0, lift, 0.8), Vector3(6.4, 0.45, 7.2), WOOD if age < 5 else look.show.darkened(0.25))
 	_box(m, Vector3(0, lift + 0.4 + high * 0.5, 0), Vector3(half.x, high * 0.5, half.y - 0.6), look.wall)
@@ -334,11 +336,11 @@ static func _stilts(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> v
 		for f in floors:
 			_window(m, Vector3(x, lift + 2.8 + f * 4.4, half.y - 0.6), Vector3.BACK, look.frame, (f + kind) % 2 == 0, 0.8)
 	# A ladder, and a boat tied to it.
-	for side: float in [-0.9, 0.9]:
+	for side: float in [-0.9, 0.9] if legs else []:
 		m.limb(Vector3(side, -1.0, 10.4), Vector3(side, lift + 0.6, 7.9), 0.28, WOOD_DARK, 4)
-	for i in 3:
+	for i in 3 if legs else 0:
 		m.limb(Vector3(-0.9, 0.6 + i * 1.3, 9.7 - i * 0.7), Vector3(0.9, 0.6 + i * 1.3, 9.7 - i * 0.7), 0.24, WOOD, 4)
-	if kind != 1:
+	if legs and kind != 1:
 		m.blob(Vector3(5.4, 0.8, 9.8), Vector3(3.2, 1.1, 1.3), WOOD_DARK, 0.05, 8, 4)
 		m.blob(Vector3(5.4, 1.5, 9.8), Vector3(2.6, 0.5, 0.9), HOLE, 0.0, 8, 4)
 	if age >= 2:

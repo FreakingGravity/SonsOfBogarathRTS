@@ -20,6 +20,8 @@
 - **Nations learn only from what happens to them.** A world card teaches a nation something only if it changed that nation's
   land, and only what is of use to its people. Under water that leaves the cards that freeze the sea, and in the caves none so far. Those
   who swim or fly learn no raft. This counts for all nations, and also for the pieces of mounts and siege engines.
+- **Houses in the sea stand on the seabed.** Nations of swimmers and Claw Brutes built every house on legs, with a ladder and a boat,
+  even under water. They only do so on land now.
 - **Towns under water come back down.** A saved nation that has pieces it can't use where it lives, such as stilts under the
   sea, loses them when the save is loaded, and gets back what it paid.
 - **New ways to win an island.** Control more than half of all bogarite nodes for 90 seconds, or beat every other nation by

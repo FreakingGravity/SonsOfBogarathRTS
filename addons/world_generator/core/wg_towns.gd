@@ -786,6 +786,12 @@ func habit(player: int) -> String:
 	return habit_ids[player] if player < habit_ids.size() else "crowd"
 
 
+## How the houses of a nation look. Who builds for water stands on the ground once there is water all around.
+func style(player: int) -> String:
+	var way := habit(player)
+	return "seabed" if way == "canal" and towns[player].home == "sea" else way
+
+
 ## What a nation grows at a place, such as "grain-dry", or around its hearth without one.
 func crop(player: int, cell := Vector2.INF) -> String:
 	if crops == null or player >= towns.size():

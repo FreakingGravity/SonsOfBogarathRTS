@@ -234,7 +234,7 @@ func paint_makes() -> void:
 	if book.make_art == null:
 		book.make_art = WGMakeArt.new()
 		add_child(book.make_art)
-	book.make_art.paint(towns.makes, player, towns.habit(player), towns.age_of(player))
+	book.make_art.paint(towns.makes, player, towns.style(player), towns.age_of(player))
 
 
 ## Draws the pictures for the unit cards once the people are sculpted.
@@ -1682,7 +1682,7 @@ func _shelf_model(kind: String) -> ArrayMesh:
 
 func _hut_model() -> ArrayMesh:
 	var own := WGMakeMeshes.home(towns.makes.base(player, "home").get("id", ""))
-	return own if own else WGCityMeshes.hut(towns.habit(player), towns.age_of(player))
+	return own if own else WGCityMeshes.hut(towns.style(player), towns.age_of(player))
 
 
 ## Takes the background out of the drawn models, from the edges inward, so they can stand on stone.

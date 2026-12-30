@@ -3850,6 +3850,15 @@ func cities() -> void:
 			for kind in 4:
 				var made := WGCityMeshes.house(habit, age, kind)
 				ok(made.get_surface_count() == 1 and made.get_aabb().size.y > 5.0 and made.get_aabb().size.y < 90.0, "%s: house %d of age %d has walls and a roof" % [habit, kind, age])
+	for age in 6:
+		for kind in 4:
+			var above := WGCityMeshes.house("canal", age, kind).get_aabb()
+			var below := WGCityMeshes.house("seabed", age, kind).get_aabb()
+			ok(below.end.y > 5.0 and is_equal_approx(above.end.y - below.end.y, 3.7), "under the sea, house %d of age %d has no stilts" % [kind, age])
+	var wet := WGTowns.new(w, tables)
+	wet.habit_ids.resize(wet.towns.size())
+	wet.habit_ids.fill("canal")
+	ok(wet.towns.all(func(n): return wet.style(n.player) == ("seabed" if n.home == "sea" else "canal")) and wet.towns.any(func(n): return n.home == "sea"), "only nations in the sea build on the seabed")
 	# Templates: a base that follows one.
 	var plans := {}
 	for habit in WGCity.HABITS:
