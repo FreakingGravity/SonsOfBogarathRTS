@@ -78,6 +78,7 @@ var _dragon_hud: WGDragonHud
 var _towns: WGTowns
 var _town_tools: WGTownTools
 var _town_hud: WGTownHud
+var _photos: WGCardPhotos
 var _armies: WGArmies
 var _battle_hud: WGBattleHud
 var _battles: Array[Dictionary] = []
@@ -292,6 +293,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 		_towns.makes.look(w, editor.plays)
 		_deck.hearths = _towns.makes.hearths()
 	_town_hud.book.hud_cards = _deck.cards
+	_photos.pose(_creatures, 0, tables)
 	if _sails and _runs_on and not _towns.towns.is_empty():
 		_towns.towns[0].auto = true
 	_towns.habit_ids = _creatures.habits(tables.habits)
@@ -1264,6 +1266,11 @@ func _build_ui() -> void:
 	_space.add_child(_town_hud)
 	_town_hud.setup(_space)
 	_town_tools.setup(_space, _town_hud)
+	# Pictures for the cards wait until everybody on the map has been sculpted.
+	_photos = WGCardPhotos.new()
+	_photos.before = func(): return not _space.towns.everybody_ready()
+	add_child(_photos)
+	_space.towns.built.connect(func(): if _creatures and _photos.again.is_valid(): _photos.again.call())
 	_town_tools.look_at.connect(_look_at)
 	_town_tools.grew.connect(_on_town_grew)
 	_space.towns.built.connect(_space.wake)
