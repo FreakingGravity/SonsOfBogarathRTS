@@ -89,6 +89,8 @@ func _play(fast: float) -> void:
 	report.settings = game.settings.duplicate()
 	# Without the wait for the screen, the numbers say how fast the game really is.
 	game.settings.vsync = false
+	if game.settings.has("cutscenes"):
+		game.settings.cutscenes = true
 	game._apply_settings()
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	await _stage("Main menu", 20.0, func(): await _wait(3.0))

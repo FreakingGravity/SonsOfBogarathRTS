@@ -37,7 +37,7 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    Click to place it, press Enter to let the world pick, or Esc to let it pick them all. **Spare home
    bases** keeps cards away from where nations start.
    With **Cutscenes** on, the camera flies to every card and you watch it happen. A click goes on to the
-   next card and Esc skips them all.
+   next card and Esc skips them all. In the game, **Cutscenes** in Settings does the same.
 
 9. Under the deck's bar, pick a nation and press **Build tower**, **Distill sphere** and **Take to
    shrine**. You see the tower draw power from its crystal and the workshop fill the sphere. **Upgrade
@@ -279,11 +279,18 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 
 `tables/70_towns.json` has everything about towns. `town` holds the rules: goods to begin with, seconds to gather,
 walking speed, what a villager eats, how many metres a hearth may be carried at the start (`settle`, 0 for not at all), and the `plan` that nations follow when they run themselves.
-`town_buildings` lists what can be built. `cost` is in food, wood and stone, `border` and `radius` in metres.
+`town_buildings` lists what can be built. `cost` is in any of the six goods, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
 be hauled on) `train` (armies and spies train there) and `muster` (commanders are picked there) say what it does. `plot` says where it belongs on
 the template of a town: `home`, `work`, `store` (near places to gather) or `edge` (by a road out of town). A new building needs a model in `view3d/wg_town_meshes.gd`, or it looks like a
 hut. `town_lines` is what goblins say, unless the player has picked another way of speaking.
+
+Cities and land: `shelf` is the tab a building lies on (`shelves` names them). `found` makes a building the hearth of a
+new city, with `settlers`. `on` is the good whose deposit it stands on, `much` what a worker brings from there. `field`
+lets armies build it on free land, `claims` marks land, and `topple` is how many seconds an army needs to pull it down
+(without it, nobody can). `sight`, `slow`, `base`, `firm` and `guard` are what the watch fire, the fence, the war camp and
+the mound do. In `town`, `stuff` describes the goods, `ground_near` and `ground_out` say how many metres from a hearth
+the deposits lie, `city_apart` how far cities stay from each other and `city_folk` how many goblins each one makes room for.
 
 `tables/75_makes.json` has the homes, tools and weapons. `make_bases` are the bases: what they are `for` (home, tool or
 weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
@@ -293,6 +300,14 @@ which cards and biomes slow down a town and by how much, and `card_seconds` (how
 `card_size` makes them smaller than omens, `card_town_share` is how often the computer aims at a town, `card_wild_metres`
 how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
 of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_makes.gd` for the rules.
+
+`tables/82_engines.json` has what armies ride and shoot with. Its bases are for `ride` or `siege` and carry a `rig`: the
+rules of the gang that uses them, in the same words as `gangs`. `needs` names the research that opens a base, and `age`
+the age. `makes.mount` makes one more base out of every animal, with the pace and health for the slowest and fastest,
+frailest and toughest. Pieces with an empty `from` are always for sale, the others after one of those world cards has
+landed. A `siege` gang shoots as far as `far`, not closer than `near`, hurts everyone within `splash`, and needs `load`
+seconds for each shot. A rig with `shells` can shell towns, see `army.shell`. The models are in
+`view3d/wg_engine_meshes.gd`.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
@@ -538,7 +553,8 @@ func _process(delta):
 Orders are the only thing that changes a town, and time moves in fixed steps without chance. The same orders at
 the same time give the same towns on every computer. `towns.owner_at(cell)` says whose land it is,
 `towns.supply_lines(player)` gives the way from every camp to the hearth. Only armies can rob them, see below.
-`towns.clash` tells when a foreign army is on somebody's land, and where.
+`towns.clash` tells when a foreign army is on somebody's land, and where. `towns.hearths(player)` are the cities of a nation,
+`towns.grounds` the deposits (`works_on(ground)` is the building on one), and `armies.capture(from, city, by)` hands a city over.
 
 ### Armies and battles
 

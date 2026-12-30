@@ -16,8 +16,9 @@ const FOLDER := "res://addons/world_generator/handbook/"
 const FILE := FOLDER + "handbook.json"
 ## The sheets of small pictures: size of one, and what is on it in this order.
 const SHEETS := {
-	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy"]],
-	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]]}
+	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy", "riders", "siege"]],
+	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]],
+	"land": [Vector2(56, 56), ["new_hearth", "flint_pit", "hunting_lodge", "bone_dig", "watch_fire", "thorn_fence", "war_camp", "ancestor_mound", "flint", "hides", "bone"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
 const SENSES := {"eyes": "True sight", "nose": "Scents spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
@@ -401,6 +402,14 @@ static func small(on: CanvasItem, sheet: String, id: String, box: Rect2) -> bool
 	return true
 
 
+## Draws a building or a heap of a good, from whichever sheet has it.
+static func model(on: CanvasItem, id: String, box: Rect2) -> bool:
+	for sheet: String in SHEETS:
+		if SHEETS[sheet][0] == Vector2(56, 56) and id in SHEETS[sheet][1]:
+			return small(on, sheet, id, box)
+	return false
+
+
 func _canvas(wide: Vector2, paint: Callable) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = wide
@@ -438,11 +447,11 @@ func _add_picture(block: Dictionary) -> void:
 
 ## A price as words and small heaps, like on the shelf.
 func _price(cost: Dictionary, after := "") -> Control:
-	var goods: Array = Array(WGTowns.GOODS).filter(func(g): return cost.get(g, 0) > 0)
+	var goods: Array = Array(WGTowns.ALL).filter(func(g): return cost.get(g, 0) > 0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	for good: String in goods:
-		row.add_child(_canvas(Vector2(24, 24), func(on: Control): small(on, "models", good, Rect2(-1, -1, 26, 26))))
+		row.add_child(_canvas(Vector2(24, 24), func(on: Control): model(on, good, Rect2(-1, -1, 26, 26))))
 		row.add_child(_label(number(cost[good]) + "  ", 15))
 	if after != "":
 		var l := _label(after, 14, WGStone.MUTED)
@@ -469,10 +478,15 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					facts.append("one per nation" if b.most == 1 else "%s at most" % number(b.most))
 				var face := _canvas(Vector2(84, 84), func(on: Control):
 					WGStone.plate(on, Rect2(2, 2, 80, 80))
-					small(on, "models", b.id, Rect2(4, 4, 76, 76)))
+					model(on, b.id, Rect2(4, 4, 76, 76)))
 				var rule := str(b.get("rule", "The heart of your town. You begin with it, and all goods are brought here."))
 				_add_row(face, [_name(b.name), _prose(rule), _price(b.get("cost", {}), ", ".join(facts))])
-		"home", "tool", "weapon":
+		"mounts":
+			for b in WGMakes._mounts(t):
+				_add_row(_canvas(Vector2(124, 78), func(on: Control):
+					on.draw_rect(Rect2(0, 0, 124, 78), WGStone.DARK)
+					WGPaper.sign(on, "body_" + str(b.animal), Color(b.color), Rect2(3, 3, 118, 72))), [_name(b.name), _prose(str(b.rule).get_slice(":", 1).get_slice(".", 0).strip_edges() + ".")])
+		"home", "tool", "weapon", "ride", "siege":
 			if _makes == null:
 				_makes = WGMakeArt.new()
 				add_child(_makes)
@@ -483,7 +497,7 @@ func _add_list(id: String, notes: Dictionary) -> void:
 				var from: Array = b.get("from", []).map(func(c): return "\"%s\"" % _title_of(t.cards, c))
 				_add_row(_canvas(Vector2(124, 78), func(on: Control):
 					on.draw_rect(Rect2(0, 0, 124, 78), WGStone.DARK)
-					_makes.draw(on, b.id, Rect2(3, 3, 118, 72))), [_name(b.name), _prose(b.rule), _price(b.cost, "a base" if from.is_empty() else "%s, comes with %s" % [b.slot, " or ".join(from)])])
+					_makes.draw(on, b.id, Rect2(3, 3, 118, 72))), [_name(b.name), _prose(b.rule), _price(b.cost, "a base" if b.has("slots") else b.slot if from.is_empty() else "%s, %s %s" % [b.slot, "for sale after" if b.for in WGMakes.MACHINES else "comes with", " or ".join(from)])])
 		"ranks":
 			for r: Dictionary in t.town.get("ranks", []):
 				_add_row(_plate(r.name), [_prose("From the start" if r.folk == 0 else "Requires %s goblins" % number(r.folk))])

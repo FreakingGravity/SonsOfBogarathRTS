@@ -15,11 +15,12 @@ extends RefCounted
 ## is no card and takes no slot. An army is gone once it has neither a commander nor a gang. With tables that have no
 ## commanders, every nation has all its armies from the start.
 
-## what is "trained" (id is the army), "learned", "home", "stuck", "lost" (a gang is gone) or "left" (an army
-## has set out against somebody).
+## what is "trained" (id is the army), "learned", "home", "stuck", "lost" (a gang is gone), "left" (an army
+## has set out against somebody), "barrage" (an army begins to shell a town) or "shells" (stars fall on this nation, id is
+## who sends them).
 signal happened(player: int, what: String, id: int)
 ## A battle a player takes part in. war is { id, type, seed, at (cell), come (towards the attacker), prize
-## (what it is about: { building } or { crystal }), sides: [{ player, army }, ...] }. army is -1 for none.
+## (what it is about: { building }, { crystal } or { city } for a city that was founded later), sides: [{ player, army }, ...] }. army is -1 for none.
 signal battle_due(war: Dictionary)
 ## What came of any battle: { war, winner, loot, lost (kinds of gangs by side), fallen (their
 ## cards), fates (of every gang, see WGBattle.result()), best }.
@@ -51,11 +52,15 @@ var spies: WGSpies
 var guild: WGGuild
 ## Battles that nobody has settled yet.
 var wars: Array[Dictionary] = []
+## Stars on their way from a Star Mortar to a town: { player, from, to (cells), them, id (of the building), born, due }.
+var shells: Array[Dictionary] = []
 
 static var _turn := Mutex.new()
 
 var _world: WGWorld
 var _tables: WGTables
+## Watch fires, thorn fences and ancestor mounds: { player, at, home, and the numbers of the kind }. Looked up again every second.
+var _posts: Array[Dictionary] = []
 
 
 func _init(with: WGTowns = null, tables: WGTables = null, crystals: WGBogarite = null) -> void:
@@ -157,9 +162,9 @@ func knows(player: int, idea: String) -> bool:
 	return towns.towns[player].war.ideas.get(idea, 0.0) >= 1.0
 
 
-## How many armies a nation can have at once.
+## How many armies a nation can have at once. Every city it founds or takes feeds one more.
 func most_armies(player: int) -> int:
-	return (1 if towns.is_rebel(player) else int(rules.armies)) + gained(player, "armies")
+	return (1 if towns.is_rebel(player) else int(rules.armies)) + gained(player, "armies") + towns.hearths(player).size() - 1
 
 
 func slots(player: int) -> int:
@@ -174,8 +179,30 @@ func talk(player: int) -> int:
 func slots_used(a: Dictionary) -> int:
 	var out := 0
 	for c: Dictionary in a.cards:
-		out += int(kinds[c.kind].slots)
+		out += int(kind_of(c).slots)
 	return out
+
+
+## The rules of the gang behind a card. Riders and siege crews are what the body they were trained with makes of them.
+func kind_of(c: Dictionary) -> Dictionary:
+	return _with_body(kinds[c.kind], c.get("body", ""))
+
+
+## A kind of unit as a nation would train it now.
+func unit(player: int, kind: String) -> Dictionary:
+	return _with_body(kinds[kind], _body(player, kind))
+
+
+func _body(player: int, kind: String) -> String:
+	var on: String = kinds[kind].get("rides", "")
+	return towns.makes.of(player)[on].base if on != "" and towns.makes and towns.makes.exists() else ""
+
+
+func _with_body(k: Dictionary, body: String) -> Dictionary:
+	if body == "" or not towns.makes or not towns.makes.bases.has(body):
+		return k
+	var b: Dictionary = towns.makes.bases[body]
+	return k.merged(b.rig, true).merged({"text": b.text, "rule": b.rule, "body": body, "parts": []}, true)
 
 
 ## The gangs of an army that can fight.
@@ -215,15 +242,18 @@ func recruit_refusal(player: int, id: int, kind: String) -> String:
 	var a := army(player, id)
 	if a.is_empty() or not kinds.has(kind) or not kinds[kind].get("taught", true):
 		return "Unavailable."
+	if kinds[kind].has("rides") and _body(player, kind) == "":
+		return need_of(player, kind)
 	if guild.exists() and a.chief.is_empty():
 		return "Requires a Guild Hall and a commander." if guild.hall(player).is_empty() else "This army needs a commander. Click the Guild Hall."
 	if _house(player, "train").is_empty():
 		return "Requires a Training Ground."
 	if not is_home(player, a):
 		return "That army is not at home."
-	if slots_used(a) + int(kinds[kind].slots) > slots(player):
-		return "Requires %d free slots." % int(kinds[kind].slots) if int(kinds[kind].slots) > 1 else "No free slots in this army."
-	var short := lacks(player, kinds[kind].cost)
+	var k := unit(player, kind)
+	if slots_used(a) + int(k.slots) > slots(player):
+		return "Requires %d free slots." % int(k.slots) if int(k.slots) > 1 else "No free slots in this army."
+	var short := lacks(player, k.cost)
 	if short != "":
 		return short
 	if towns.towns[player].folk.size() <= int(rules.keep_folk) or _volunteer(player).is_empty():
@@ -231,18 +261,20 @@ func recruit_refusal(player: int, id: int, kind: String) -> String:
 	return ""
 
 
+## What riders and siege crews wait for, as long as the nation has nothing for them.
+func need_of(player: int, kind: String) -> String:
+	if kinds[kind].rides == "siege" and towns.makes.pool("siege", player).is_empty():
+		return "Requires a siege engine. Research Siege Craft first."
+	return "Choose %s for them in Crafting first." % ("an animal or a vehicle" if kinds[kind].rides == "ride" else "a siege engine")
+
+
 ## What a nation is short of, or "".
 func lacks(player: int, cost: Dictionary) -> String:
-	for good in WGTowns.GOODS:
-		var missing: float = float(cost.get(good, 0)) - towns.towns[player].goods[good]
-		if missing > 0.0:
-			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
-	return ""
+	return towns.short_of(player, cost)
 
 
 func _pay(player: int, cost: Dictionary) -> void:
-	for good: String in cost:
-		towns.towns[player].goods[good] -= float(cost[good])
+	towns.pay(player, cost)
 
 
 ## The goblin that leads the new gang: one with nothing to do, or else one who gathers. Those the player gave a name
@@ -266,10 +298,12 @@ func recruit(player: int, id: int, kind: String) -> String:
 	var why := recruit_refusal(player, id, kind)
 	if why != "":
 		return why
-	_pay(player, kinds[kind].cost)
+	_pay(player, unit(player, kind).cost)
 	var v := _volunteer(player)
 	towns.towns[player].folk.erase(v)
 	army(player, id).cards.append({"id": towns.towns[player].war.next, "kind": kind, "done": 0.0, "left": 1.0, "kills": 0, "won": 0, "who": v.who, "to": -1, "bond": 0.0})
+	if _body(player, kind) != "":
+		army(player, id).cards[-1].body = _body(player, kind)
 	towns.towns[player].war.next += 1
 	return ""
 
@@ -285,7 +319,7 @@ func move_card(player: int, id: int, card: int, to: int) -> String:
 	var c := _card(a, card)
 	if c.is_empty():
 		return ""
-	if slots_used(b) + int(kinds[c.kind].slots) > slots(player):
+	if slots_used(b) + int(kind_of(c).slots) > slots(player):
 		return "No free slots in that army."
 	a.cards.erase(c)
 	b.cards.append(c)
@@ -353,13 +387,28 @@ func study(player: int, id: String) -> String:
 
 # --- Marching ------------------------------------------------------------------------------
 
-## Where an army stands at home: around the hearth, each on its own side.
+## The building an army calls home: a hearth, or a war camp in the field. The first hearth if it has no other, or lost it.
+func base_of(player: int, a: Dictionary) -> Dictionary:
+	if a.has("base"):
+		var b := towns.building(player, a.base)
+		if b and is_base(b):
+			return b
+	return towns.hearth(player)
+
+
+## Whether armies can live at a building, and rest and train there.
+func is_base(b: Dictionary) -> bool:
+	return towns.is_heart(b) or b.done >= 1.0 and towns.kinds[b.kind].get("base", false)
+
+
+## Where an army stands at home: around its hearth or war camp, each on its own side.
 func _rally(t: Dictionary, a: Dictionary) -> Vector2:
-	var home: Vector2 = towns.hearth(t.player).at
+	var home: Vector2 = base_of(t.player, a).at
 	var i: int = a.get("n", 0)
 	for k in 12:
 		var spot := home + Vector2.from_angle(0.9 + i * 1.5 + k * 0.5) * (74.0 + k * 3.0) / _world.cell_meters()
-		if towns._stands(t.home, spot):
+		# Beside a cliff there are places nobody gets out of.
+		if towns._stands(t.home, spot) and not towns.route(t.player, home, spot).is_empty():
 			return spot
 	return home
 
@@ -375,7 +424,7 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 	if a.runs:
 		return "This army is retreating."
 	if target.get("home", false):
-		return ""
+		return "" if not target.has("base") or is_base(towns.building(player, target.base)) else "Armies can't stay there."
 	if fit(a).is_empty():
 		return "This army has no gangs."
 	if guild.exists() and a.chief.is_empty():
@@ -387,15 +436,21 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 		return "This army is already home."
 	if them >= 0 and towns.towns[them].home != t.home:
 		return "This army can't reach that nation."
+	if target.has("shell") and mortars(a).is_empty():
+		return "Only an army with a Star Mortar can shell a town."
 	if target.has("spy") and not spies.spy(target.spy).get("seen", {}).has(player):
 		return "No visible target there."
+	if target.has("raze") and not can_topple(them, target.raze):
+		return "This can't be pulled down."
 	var goal := _goal(t, a, _job(target))
 	if goal == Vector2.INF or not towns._stands(t.home, goal):
 		return "The army can't stand there."
 	return "No path to that place." if towns.march(player, a.at, goal).is_empty() else ""
 
 
-## Sends an army somewhere. target is { home: true }, { cell }, { crystal: id }, { player, town: true }, { player,
+## Sends an army somewhere. target is { home: true }, also with { base: building } to live somewhere else from now on, { cell }, { player,
+## raze: building } to pull something down, { player, town: true, city: building } for a city other than the first, { crystal: id }, { player, town: true }, { player,
+## shell: true } to shell a town from afar with a Star Mortar, { player,
 ## camp: building } to rob the sledges on their way, { player, army }, or { spy: player } to catch a spy that this
 ## nation has noticed. Returns why not, or "".
 func order(player: int, id: int, target: Dictionary) -> String:
@@ -405,11 +460,30 @@ func order(player: int, id: int, target: Dictionary) -> String:
 	var a := army(player, id)
 	a.job = _job(target)
 	a.known = false
+	a.erase("spotted")
+	if target.has("base"):
+		a.base = target.base
 	_set_out(towns.towns[player], a)
 	return ""
 
 
-static func _job(target: Dictionary) -> Dictionary:
+func towns_first(player: int) -> int:
+	return towns.hearth(player).id
+
+
+## The hearth that an army is about to storm.
+func _stormed(job: Dictionary) -> Dictionary:
+	var b := towns.building(job.player, job.get("id", -1))
+	return b if b and towns.is_heart(b) else towns.hearth(job.player)
+
+
+## Whether an army can pull a building down: what stands out in the land, but not homes and workshops.
+func can_topple(player: int, id: int) -> bool:
+	var b := towns.building(player, id)
+	return not b.is_empty() and float(towns.kinds[b.kind].get("topple", 0.0)) > 0.0
+
+
+func _job(target: Dictionary) -> Dictionary:
 	if target.get("home", false):
 		return {"do": "home"}
 	if target.has("crystal"):
@@ -420,8 +494,12 @@ static func _job(target: Dictionary) -> Dictionary:
 		return {"do": "catch", "spy": target.spy}
 	if target.has("army"):
 		return {"do": "hunt", "player": target.player, "id": target.army}
+	if target.has("shell"):
+		return {"do": "shell", "player": target.player}
 	if target.has("town"):
-		return {"do": "storm", "player": target.player}
+		return {"do": "storm", "player": target.player, "id": target.get("city", towns_first(target.player))}
+	if target.has("raze"):
+		return {"do": "raze", "player": target.player, "id": target.raze}
 	return {"do": "stand", "cell": target.get("cell", Vector2.INF)}
 
 
@@ -437,7 +515,12 @@ func _goal(t: Dictionary, a: Dictionary, job: Dictionary) -> Vector2:
 				if c.id == job.crystal and c.layer == WGWorld.layer_of(t.home):
 					return _open_spot(t, Vector2(c.pos) + Vector2(0.5, 0.5), 34.0)
 		"storm":
-			return _open_spot(t, towns.hearth(job.player).at, 46.0)
+			return _open_spot(t, _stormed(job).at, 46.0)
+		"raze":
+			var b := towns.building(job.player, job.id)
+			return _spot_beside(t, a, b.at, float(towns.kinds[b.kind].radius) + 14.0) if b else Vector2.INF
+		"shell":
+			return _battery(t, a, job.player)
 		"hunt":
 			var o := army(job.player, job.id)
 			return o.at if o and not fit(o).is_empty() else Vector2.INF
@@ -455,6 +538,15 @@ func _goal(t: Dictionary, a: Dictionary, job: Dictionary) -> Vector2:
 	return Vector2.INF
 
 
+## An open spot this army can walk to. Next to a cliff the first one may lie on the wrong side of it.
+func _spot_beside(t: Dictionary, a: Dictionary, at: Vector2, meters: float) -> Vector2:
+	for i in 8:
+		var spot := _open_spot(t, at + Vector2.from_angle(i * 0.8) * meters / _world.cell_meters() if i else at, 0.0 if i else meters)
+		if at.distance_to(spot) * _world.cell_meters() < WGTowns.HANDS * 0.8 and not towns.march(t.player, a.at, spot).is_empty():
+			return spot
+	return _open_spot(t, at, meters)
+
+
 func _open_spot(t: Dictionary, at: Vector2, meters: float) -> Vector2:
 	for i in 40:
 		var spot := at + Vector2.from_angle(i * 2.4) * (meters + i * 1.5) / _world.cell_meters()
@@ -465,7 +557,7 @@ func _open_spot(t: Dictionary, at: Vector2, meters: float) -> Vector2:
 
 ## The middle of the supply line from a camp.
 func _half_way(player: int, camp: Dictionary) -> Vector2:
-	var way := towns.march(player, camp.at, towns.hearth(player).at)
+	var way := towns.march(player, camp.at, towns.nearest_hearth(player, camp.at).at)
 	var left := 0.0
 	for i in way.size() - 1:
 		left += way[i].distance_to(way[i + 1]) * 0.5
@@ -509,16 +601,22 @@ func pass_time(seconds: float) -> void:
 
 
 func _step() -> void:
+	if _posts.is_empty() or fposmod(towns.clock, 1.0) < WGTowns.STEP:
+		_look_out()
 	for t in towns.towns:
+		_raise(t)
 		_train(t)
 		guild.step(t)
 		for a: Dictionary in t.war.armies:
 			_march(t, a)
+			_bombard(t, a)
 		t.war.rest = maxf(t.war.rest - WGTowns.STEP, 0.0)
 		if t.auto and fposmod(towns.clock + t.player * 0.4 + 2.0, THINK) < WGTowns.STEP:
 			_think(t)
+	_fall()
 	spies.step()
 	_meet()
+	_topple()
 	for w in wars.duplicate():
 		if w.has("due") and towns.clock >= w.due:
 			WorkerThreadPool.wait_for_task_completion(w.task)
@@ -535,7 +633,7 @@ func _train(t: Dictionary) -> void:
 				if yard:
 					# One gang at a time.
 					yard = false
-					c.done = minf(c.done + WGTowns.STEP * towns.boon(t.player, "train") / float(kinds[c.kind].seconds), 1.0)
+					c.done = minf(c.done + WGTowns.STEP * towns.boon(t.player, "train") / float(kind_of(c).seconds), 1.0)
 					if c.done >= 1.0:
 						happened.emit(t.player, "trained", a.id)
 			elif home and c.left < 1.0:
@@ -562,7 +660,12 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	if a.path.is_empty():
 		return
 	var m := _world.cell_meters()
-	var reach := float(towns.rules.walk) * float(rules.pace) * towns.speed(t, a) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * WGTowns.STEP / m
+	var reach := float(towns.rules.walk) * float(rules.pace) * towns.speed(t, a) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * march_pace(a) * WGTowns.STEP / m
+	if not a.runs:
+		for p in _posts:
+			if p.slow > 0.0 and p.player != t.player and p.home == t.home and p.at.distance_to(a.at) * m < p.slow_reach:
+				reach *= p.slow
+				break
 	while reach > 0.0 and not a.path.is_empty():
 		var way: Vector2 = a.path[0] - a.at
 		var far := way.length()
@@ -583,6 +686,86 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	if not a.known and a.job.has("player") and towns.owner_at(a.at, t.home) == a.job.player:
 		a.known = true
 		towns.clash.emit(a.job.player, t.player, "army", a.at)
+
+
+## How fast an army marches because of what it rides or drags along. The slowest gang sets the pace.
+func march_pace(a: Dictionary) -> float:
+	var out := INF
+	for c: Dictionary in fit(a):
+		out = minf(out, float(kind_of(c).get("march", 1.0)))
+	return out if out < INF else 1.0
+
+
+# --- Barrages ------------------------------------------------------------------------------
+
+## The gangs of an army that can shell a town from afar.
+func mortars(a: Dictionary) -> Array:
+	return fit(a).filter(func(c): return kind_of(c).get("shells", false))
+
+
+## Where a barrage stands: on the way to the hearth, as far away as a star flies.
+func _battery(t: Dictionary, a: Dictionary, them: int) -> Vector2:
+	var home: Vector2 = towns.hearth(them).at
+	var way: Vector2 = a.at - home
+	var m := _world.cell_meters()
+	var reach := float(rules.shell.reach) * 0.92
+	for ring in 5:
+		for k in 16:
+			var spot := home + way.rotated((k / 2 + k % 2) * (1 if k % 2 else -1) * 0.2).normalized() * reach * (1.0 - ring * 0.1) / m
+			if towns._stands(t.home, spot) and not towns.march(t.player, a.at, spot).is_empty():
+				return spot
+	return Vector2.INF
+
+
+## An army in its place sends one star after the other, and goes home when it has none left.
+func _bombard(t: Dictionary, a: Dictionary) -> void:
+	if a.busy >= 0 or a.job.do != "shell" or not a.path.is_empty():
+		return
+	var them := towns.towns[a.job.player]
+	var some := mortars(a)
+	var far: float = a.at.distance_to(towns.hearth(them.player).at) * _world.cell_meters()
+	if some.is_empty() or far > float(rules.shell.reach):
+		order(t.player, a.id, {"home": true})
+		return
+	if not a.job.has("left"):
+		a.job.left = int(rules.shell.shells) * some.size()
+		a.job.wait = 4.0
+		happened.emit(t.player, "barrage", a.id)
+		happened.emit(them.player, "shells", t.player)
+		_strike_back(them, t.player, a)
+	a.job.wait -= WGTowns.STEP
+	if a.job.wait > 0.0:
+		return
+	var targets: Array = them.buildings.slice(1).filter(func(b): return not b.get("ruin", false) and not shells.any(func(s): return s.them == them.player and s.id == b.id))
+	if a.job.left <= 0 or targets.is_empty():
+		t.war.rest = maxf(t.war.rest, float(rules.rest_seconds))
+		order(t.player, a.id, {"home": true})
+		return
+	a.job.left -= 1
+	a.job.wait = float(rules.shell.every) / some.size()
+	var one: Dictionary = targets[int(WGHash.unit(int(round(towns.clock / WGTowns.STEP)), 9401, t.player, a.id) * targets.size())]
+	shells.append({"player": t.player, "from": a.at, "to": one.at, "them": them.player, "id": one.id, "born": towns.clock, "due": towns.clock + float(rules.shell.flight)})
+
+
+func _fall() -> void:
+	for s in shells.duplicate():
+		if towns.clock < s.due:
+			continue
+		shells.erase(s)
+		if s.them >= towns.towns.size():
+			continue
+		var b := towns.building(s.them, s.id)
+		if not b.is_empty() and not b.get("ruin", false):
+			towns.makes.wreck(s.them, b, "shelled")
+
+
+## A nation that runs itself does not wait until the last roof is gone.
+func _strike_back(them: Dictionary, player: int, a: Dictionary) -> void:
+	if not them.auto:
+		return
+	for o: Dictionary in them.war.armies:
+		if is_home(them.player, o) and strength(o) > 0.5 and order(them.player, o.id, {"player": player, "army": a.id}) == "":
+			return
 
 
 # --- Battles -------------------------------------------------------------------------------
@@ -616,8 +799,15 @@ func _meet() -> void:
 		if a.busy >= 0 or not a.job.has("player") or a.job.do == "hunt":
 			continue
 		var them := towns.towns[a.job.player]
-		if a.job.do == "storm" and a.at.distance_to(towns.hearth(them.player).at) * m < MEET:
-			_declare("town", one, [them, _defender(them, towns.hearth(them.player).at)], towns.hearth(them.player).at, {})
+		if a.job.do == "storm" and a.at.distance_to(_stormed(a.job).at) * m < MEET:
+			var heart := _stormed(a.job)
+			_declare("town", one, [them, _defender(them, heart.at)], heart.at, {} if heart == them.buildings[0] else {"city": heart.id})
+		elif a.job.do == "raze" and a.path.is_empty():
+			# Whoever is close by comes to stop them.
+			var b := towns.building(a.job.player, a.job.id)
+			var d := _defender(them, a.at) if b and b.at.distance_to(a.at) * m < WGTowns.HANDS else {}
+			if d:
+				_declare("kingdom", one, [them, d], a.at, {})
 		elif a.job.do == "rob" and a.path.is_empty() and a.at.distance_to(_goal(one[0], a, a.job)) * m < MEET:
 			_declare("ambush", one, [them, _defender(them, a.at)], a.at, {"building": a.job.id})
 
@@ -721,8 +911,23 @@ func setup_of(war: Dictionary) -> Dictionary:
 			lead.boon = _gifts(lead.boon, own)
 		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": lead,
 			"arms": towns.makes.of(s.player).weapon.duplicate(true) if towns.makes.exists() else {},
-			"gangs": fit(a).map(func(c): return {"kind": c.kind, "card": c.id, "left": c.left, "boon": _gifts(perks.get(c.get("item", ""), {}), arms)}) if a else []})
+			"gangs": fit(a).map(func(c): return _gang(s.player, c, arms, war.get("at", Vector2(-1, -1)))) if a else []})
 	return {"type": war.type, "seed": war.seed, "sides": sides, "age": age}
+
+
+## A card as WGBattle wants it.
+func _gang(player: int, c: Dictionary, arms: Dictionary, at: Vector2) -> Dictionary:
+	var out := {"kind": c.kind, "card": c.id, "left": c.left}
+	if c.get("body", "") != "" and towns.makes:
+		out.rig = towns.makes.rig(player, c.body, towns.makes.grounds_at(at) if towns.towns[player].home == "land" else PackedStringArray())
+		if kinds[c.kind].rides == "siege":
+			# A sharper club doesn't throw a stone any further.
+			arms = arms.duplicate()
+			for what: String in arms.keys():
+				if not what in WGMakes.CREW:
+					arms.erase(what)
+	out.boon = _gifts(perks.get(c.get("item", ""), {}), arms)
+	return out
 
 
 ## What a rare item and the weapons of a nation do for a gang together.
@@ -790,7 +995,7 @@ func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 				report.best = {"side": i, "kind": c.kind, "kills": f.kills}
 		guild.fought(a, result.winner == i, int(result.get("chiefs", [0, 0])[i]))
 		# Winners of a hill or an open field keep it. Everybody else goes home.
-		var stays: bool = result.winner == i and war.type in ["kingdom", "bogarite"] and strength(a) > 0.35
+		var stays: bool = result.winner == i and war.type in ["kingdom", "bogarite"] and strength(a) > 0.35 and not a.job.do == "home"
 		if stays and war.type == "bogarite":
 			a.job = {"do": "hold", "crystal": war.prize.crystal}
 		if not stays and a.job != {"do": "home"}:
@@ -813,14 +1018,22 @@ func _share_out(war: Dictionary, winner: int, report: Dictionary) -> void:
 	match war.type:
 		"town":
 			if winner == 0:
-				for good in WGTowns.GOODS:
-					loot[good] = floorf(minf(them.goods[good] * float(rules.town_share), float(rules.town_most)))
-					them.goods[good] -= loot[good]
+				for good in WGTowns.ALL:
+					loot[good] = floorf(minf(them.goods.get(good, 0.0) * float(rules.town_share), float(rules.town_most)))
+					them.goods[good] = them.goods.get(good, 0.0) - loot[good]
+				if war.prize.has("city"):
+					report.captured = capture(them.player, war.prize.city, mine.player)
+					var a := army(mine.player, war.sides[0].army)
+					if a and report.captured >= 0 and not fit(a).is_empty():
+						# They stay to guard it.
+						a.base = report.captured
+						a.runs = false
+						_set_out(mine, a)
 		"ambush":
 			if winner == 0:
 				var b := towns.building(them.player, war.prize.building)
 				var some: Dictionary = b.store if b else them.goods
-				for good in WGTowns.GOODS:
+				for good in WGTowns.ALL:
 					loot[good] = floorf(minf(some.get(good, 0.0), float(rules.ambush_most)))
 					if loot[good] > 0.0:
 						some[good] -= loot[good]
@@ -833,9 +1046,125 @@ func _share_out(war: Dictionary, winner: int, report: Dictionary) -> void:
 			loot.food = floorf(minf(them.goods.food * 0.2, float(rules.field_food)))
 			them.goods.food -= loot.food
 	for good: String in loot:
-		if mine.goods.has(good):
-			mine.goods[good] += loot[good]
+		if good in WGTowns.ALL:
+			mine.goods[good] = mine.goods.get(good, 0.0) + loot[good]
 	report.loot = loot
+
+
+# --- Land ----------------------------------------------------------------------------------
+
+## Takes note of everything that watches, slows or guards.
+func _look_out() -> void:
+	_posts.clear()
+	var m := _world.cell_meters()
+	for t in towns.towns:
+		for b: Dictionary in t.buildings:
+			var k: Dictionary = towns.kinds[b.kind]
+			if b.done >= 1.0 and (k.has("sight") or k.has("slow") or k.has("guard")):
+				_posts.append({"player": t.player, "home": t.home, "at": b.at, "sight": float(k.get("sight", 0.0)), "slow": float(k.get("slow", 0.0)),
+					"slow_reach": float(k.get("slow_reach", 0.0)), "guard": float(k.get("guard", 0.0)), "guard_reach": float(k.get("guard_reach", 0.0))})
+	for p in _posts:
+		if p.sight <= 0.0:
+			continue
+		for t in towns.towns:
+			if t.player == p.player or t.home != p.home:
+				continue
+			for a: Dictionary in t.war.armies:
+				if not is_home(t.player, a) and not a.runs and not fit(a).is_empty() and a.at.distance_to(p.at) * m < p.sight and not a.get("spotted", {}).has(p.player):
+					a.get_or_add("spotted", {})[p.player] = true
+					towns.clash.emit(p.player, t.player, "sighted", a.at)
+
+
+## Armies put up what they were told to build where they stand.
+func _raise(t: Dictionary) -> void:
+	for b: Dictionary in t.buildings:
+		if b.has("army") and b.done < 1.0 and towns._army_at(t.player, b.at):
+			b.done = minf(b.done + WGTowns.STEP * towns.boon(t.player, "build") / float(towns.kinds[b.kind].seconds), 1.0)
+			if b.done >= 1.0:
+				towns.finish(t, b)
+
+
+## How long an army needs to pull a building down, in seconds.
+func topple_seconds(player: int, b: Dictionary) -> float:
+	var out := float(towns.kinds[b.kind].topple)
+	for p in _posts:
+		if p.guard > 0.0 and p.player == player and p.at.distance_to(b.at) * _world.cell_meters() < p.guard_reach:
+			return out * p.guard
+	return out
+
+
+## Armies that have reached what they came to pull down. "fall" of a building goes from 0 to 1.
+func _topple() -> void:
+	var m := _world.cell_meters()
+	for t in towns.towns:
+		for a: Dictionary in t.war.armies:
+			if a.job.do != "raze" or a.busy >= 0 or a.runs or not a.path.is_empty():
+				continue
+			var b := towns.building(a.job.player, a.job.id)
+			if b.is_empty() or b.at.distance_to(a.at) * m > WGTowns.HANDS:
+				_send_home(t, a)
+				continue
+			if not b.has("fall"):
+				towns.clash.emit(a.job.player, t.player, "raze", b.at)
+			b.fall = b.get("fall", 0.0) + WGTowns.STEP / topple_seconds(a.job.player, b)
+			b.fell = towns.clock
+			if b.fall >= 1.0:
+				_pull_down(t, a, b)
+		for b: Dictionary in t.buildings:
+			if b.has("fall") and towns.clock - b.fell > 5.0:
+				b.erase("fall")
+				b.erase("fell")
+
+
+func _send_home(t: Dictionary, a: Dictionary) -> void:
+	a.job = {"do": "home"}
+	_set_out(t, a)
+
+
+## A building is gone. Half of what it cost goes to whoever pulled it down, and where a totem fell, theirs goes up if the
+## land is free now.
+func _pull_down(t: Dictionary, a: Dictionary, b: Dictionary) -> void:
+	var them := towns.towns[a.job.player]
+	towns.leave(them, b.id)
+	them.buildings.erase(b)
+	_look_out()
+	for good: String in towns.kinds[b.kind].cost:
+		t.goods[good] = t.goods.get(good, 0.0) + floorf(float(towns.kinds[b.kind].cost[good]) * 0.5)
+	towns.clash.emit(them.player, t.player, "toppled", b.at)
+	if towns.kinds[b.kind].get("claims", false) and towns.owner_at(b.at, t.home) in [-1, t.player]:
+		var mine := towns._add_building(t, b.kind, b.at, 0.3)
+		mine.army = true
+		a.job = {"do": "stand", "cell": a.at}
+		towns.clash.emit(them.player, t.player, "claimed", b.at)
+	elif t.auto:
+		_send_home(t, a)
+	else:
+		a.job = {"do": "stand", "cell": a.at}
+
+
+## A city changes hands, with everything around it. Whoever worked there goes back to their own nation. Returns the number of
+## its hearth now, or -1.
+func capture(from: int, city: int, by: int) -> int:
+	var them := towns.towns[from]
+	var t := towns.towns[by]
+	var heart := towns.building(from, city)
+	if heart.is_empty() or heart == them.buildings[0]:
+		return -1
+	var some: Array = them.buildings.filter(func(b): return b == heart or b != them.buildings[0] and towns.nearest_hearth(from, b.at) == heart and b.at.distance_to(heart.at) * _world.cell_meters() < 800.0)
+	for b: Dictionary in some:
+		them.buildings.erase(b)
+	for b: Dictionary in some:
+		towns.leave(them, b.id)
+		b.id = WGTowns.take_id(t)
+		for key in ["plot", "army", "fall", "fell"]:
+			b.erase(key)
+		t.buildings.append(b)
+	for v: Dictionary in them.folk:
+		if v.phase != "held":
+			towns._begin(them, v)
+	_look_out()
+	towns.clash.emit(from, by, "captured", heart.at)
+	return heart.id
 
 
 # --- Nations that run themselves -----------------------------------------------------------
@@ -881,20 +1210,33 @@ func _think(t: Dictionary) -> void:
 			break
 		var next := _next_card(p, a, plan)
 		if next != "":
-			var cost: Dictionary = kinds[next].cost
+			var cost: Dictionary = unit(p, next).cost
 			if soldiers < t.folk.size() / 2 and cost.keys().all(func(good): return t.goods[good] >= float(cost[good]) * 1.7) and recruit(p, a.id, next) == "":
 				return
 			# The first army comes before the second.
 			full = false
 			break
-	if full and guild.exists() and soldiers < t.folk.size() / 2:
-		guild.raise(p, guild.best(p))
-	if towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)) or t.war.rest > 0.0 or t.war.armies.any(func(a): return not is_home(p, a) and a.job.do != "hold"):
+	if full and guild.exists() and soldiers < t.folk.size() / 2 and guild.raise(p, guild.best(p)) == "":
+		# Every city gets an army of its own before the first one gets two.
+		var hearts := towns.hearths(p)
+		for h: Dictionary in hearts:
+			if not t.war.armies.slice(0, -1).any(func(a): return base_of(p, a) == h):
+				t.war.armies[-1].base = h.id
+				_set_out(t, t.war.armies[-1])
+				break
+	if _defend(t) or _claim(t):
+		return
+	if towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)) or t.war.rest > 0.0 or _out(t) >= towns.hearths(p).size():
 		return
 	for a: Dictionary in t.war.armies:
 		if is_home(p, a) and fit(a).size() == a.cards.size() and not a.cards.is_empty() and _next_card(p, a, plan) == "" and strength(a) > 0.8:
 			_go_to_war(t, a)
 			return
+
+
+## How many armies are on their way or in a fight. A nation that runs itself sends out one for every city it has.
+func _out(t: Dictionary) -> int:
+	return t.war.armies.filter(func(a): return not is_home(t.player, a) and a.job.do != "hold").size()
 
 
 ## The next card of a plan that still fits into an army, or "" if it is full.
@@ -904,9 +1246,109 @@ func _next_card(player: int, a: Dictionary, plan: Array) -> String:
 	for kind: String in plan:
 		if kind in have:
 			have.erase(kind)
-		elif int(kinds[kind].slots) <= left:
-			return kind
+		elif kinds[kind].has("rides") and _body(player, kind) == "":
+			continue
+		elif int(unit(player, kind).slots) <= left:
+			# Without the rare goods for it, clubs have to do.
+			return kind if unit(player, kind).cost.keys().all(func(good): return not good in WGTowns.RARE or towns.towns[player].goods.get(good, 0.0) >= float(unit(player, kind).cost[good])) else "clubs"
 	return ""
+
+
+## Sends an army after somebody who is pulling something down.
+func _defend(t: Dictionary) -> bool:
+	for o in towns.towns:
+		for foe: Dictionary in o.war.armies:
+			if o.player == t.player or foe.job.do != "raze" or foe.job.player != t.player or not foe.path.is_empty() or foe.busy >= 0:
+				continue
+			for a: Dictionary in t.war.armies:
+				if is_home(t.player, a) and strength(a) * fit(a).size() >= strength(foe) * fit(foe).size() * 0.8 and order(t.player, a.id, {"player": o.player, "army": foe.id}) == "":
+					happened.emit(t.player, "left", a.id)
+					return true
+	return false
+
+
+## A nation that runs itself claims deposits: it marches to one, puts a totem there, and pulls down the totem of somebody else
+## if there is one. Those it has none of come first. Returns whether an army is busy with that.
+func _claim(t: Dictionary) -> bool:
+	var p: int = t.player
+	var totem := ""
+	for kind: String in towns.kinds:
+		if towns.kinds[kind].get("claims", false) and towns.kinds[kind].get("field", false):
+			totem = kind
+	if totem == "" or towns.grounds.is_empty() or towns.clock < float(rules.claim_after) * float(temper(p).get("after", 1.0)):
+		return false
+	for a: Dictionary in t.war.armies:
+		if a.job.do == "stand" and a.path.is_empty() and a.busy < 0:
+			var g := towns.ground_near(a.at, t.home, WGTowns.HANDS)
+			if g and towns.owner_at(g.at, t.home) == -1:
+				if t.buildings.any(func(b): return b.has("army") and b.at.distance_to(a.at) * _world.cell_meters() < WGTowns.HANDS):
+					return true
+				if towns.lacks(p, totem) == "":
+					for i in 24:
+						var cell: Vector2 = a.at + Vector2.from_angle(i * 2.4) * (8.0 + i * 3.0) / _world.cell_meters()
+						if towns.build(p, totem, cell) == "":
+							return true
+				elif t.war.rest <= 0.0:
+					# They wait for the wood and stone.
+					t.war.rest = 30.0
+					return true
+			if not t.buildings.any(func(b): return b.has("army") and b.done < 1.0):
+				_send_home(t, a)
+	if t.war.rest > 0.0 or _out(t) >= towns.hearths(p).size():
+		return false
+	# Every other time it goes to war instead.
+	if int(t.war.get("claims", 0)) % 2 == 1 and towns.clock > float(rules.attack_after) * float(temper(p).get("after", 1.0)):
+		t.war.claims = t.war.get("claims", 0) + 1
+		return false
+	var a: Dictionary = {}
+	for one: Dictionary in t.war.armies:
+		if is_home(p, one) and fit(one).size() >= 2 and strength(one) > 0.7:
+			a = one
+			break
+	if a.is_empty():
+		return false
+	var best := {}
+	var least := INF
+	for g in towns.grounds:
+		var owner := towns.owner_at(g.at, t.home)
+		if g.home != t.home or owner == p:
+			continue
+		var far: float = a.at.distance_to(g.at) * _world.cell_meters()
+		if far > float(rules.claim_far):
+			continue
+		var target := {"cell": _open_spot(t, g.at, 60.0)}
+		if owner >= 0:
+			var post := _claim_of(owner, g.at)
+			if post.is_empty() or towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)):
+				continue
+			target = {"player": owner, "raze": post.id}
+			far *= 1.5
+		if towns.grounds.any(func(o): return o.good == g.good and o.home == t.home and towns.owner_at(o.at, t.home) == p):
+			far += 3000.0
+		if far < least:
+			least = far
+			best = target
+	if best.is_empty() or best.has("cell") and towns.lacks(p, totem) != "":
+		return false
+	if order(p, a.id, best) != "":
+		return false
+	t.war.claims = t.war.get("claims", 0) + 1
+	t.war.rest = float(rules.rest_seconds) * 0.35 * float(temper(p).get("rest", 1.0))
+	happened.emit(p, "left", a.id)
+	return true
+
+
+## What an army has to pull down to break the claim of a nation on a place, or {} if a hearth or a home holds it.
+func _claim_of(player: int, at: Vector2) -> Dictionary:
+	var best := {}
+	var least := 1.0
+	for b: Dictionary in towns.towns[player].buildings:
+		var k: Dictionary = towns.kinds[b.kind]
+		var share: float = b.at.distance_to(at) * _world.cell_meters() / float(k.get("border", 1.0))
+		if b.done >= 1.0 and share < least:
+			least = share
+			best = b
+	return best if best and can_topple(player, best.id) else {}
 
 
 func _go_to_war(t: Dictionary, a: Dictionary) -> void:
@@ -922,6 +1364,13 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	var robs := float(temper(t.player).get("robs", 0.65))
 	for o in others.slice(0, 2):
 		var target := {"player": o.player, "town": true}
+		if not mortars(a).is_empty() and WGHash.unit(t.player, 9302, int(towns.clock)) < 0.6 and order(t.player, a.id, {"player": o.player, "shell": true}) == "":
+			happened.emit(t.player, "left", a.id)
+			return
+		var cities := towns.hearths(o.player)
+		cities.sort_custom(func(x, y): return a.at.distance_squared_to(x.at) < a.at.distance_squared_to(y.at))
+		if cities[0] != o.buildings[0]:
+			target.city = cities[0].id
 		var camps: Array = o.buildings.filter(func(b): return b.done >= 1.0 and towns.kinds[b.kind].get("line", false))
 		if roll < robs - 0.3 and not camps.is_empty():
 			target = {"player": o.player, "camp": camps[0].id}

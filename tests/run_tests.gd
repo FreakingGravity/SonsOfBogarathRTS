@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, land. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "machines", "machines_screen", "land"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -867,6 +867,45 @@ func scenes() -> void:
 	once.plays = tools.deck.plays
 	once.apply_all()
 	ok(digest(once.world) == digest(tab.world), "draws without cutscenes match too")
+	# So do the cards that omens bring. The camera stays where it is.
+	ok(not tools.cutscenes, "the check box is the same setting")
+	var lands: Array = []
+	tools.landed.connect(func(card: String): lands.append(card))
+	for i in 2:
+		var here := [view._focus_to, view._distance_to, view._yaw_to]
+		var were: int = tools.deck.plays.size()
+		var played := [false]
+		var flew := [false]
+		(func():
+			await tools.play_for_world(all[i], "Omen %d" % (i + 1))
+			played[0] = true).call()
+		while not played[0]:
+			flew[0] = flew[0] or scene.is_processing() or view.directed
+			await process_frame
+		ok(not flew[0] and not paused and [view._focus_to, view._distance_to, view._yaw_to] == here, all[i] + " lands without a cutscene")
+		ok(tools.deck.plays.size() == were + 1 and lands.back() == all[i] and tools._editor.plays.has(tools.deck.plays[-1]), all[i] + " is at work on the map")
+		await rest.call()
+		once.plays = tools.deck.plays
+		once.apply_all()
+		ok(digest(once.world) == digest(tab.world), all[i] + " makes the same world")
+	# What the thread works out beforehand is what the towns and creatures would find by themselves.
+	var towns := WGTowns.new(tab.world, tables)
+	towns._road(0, 1)
+	for home: String in towns.maps().duplicate():
+		if not home.begins_with("rough "):
+			towns._wide_grid(home + "+climb")
+	var ready := WGTowns.prepare(tab.world, towns.maps())
+	ok(ready.pieces == towns._pieces and ready.opens == towns._opens and ready.grids.size() == towns.maps().size(), "the maps of the towns are the same")
+	ok(ready.grids.keys().all(func(key): return range(0, 512 * 512, 37).all(func(i): return ready.grids[key].is_in_bounds(i % 512, i / 512) == towns._grids[key].is_in_bounds(i % 512, i / 512) \
+			and (not ready.grids[key].is_in_bounds(i % 512, i / 512) or ready.grids[key].is_point_solid(Vector2i(i % 512, i / 512)) == towns._grids[key].is_point_solid(Vector2i(i % 512, i / 512))))), "and so are the ways on them")
+	towns.use(tab.world, ready)
+	ok(towns._grids == ready.grids, "the towns take them over")
+	var other := build({"world_seed": 4})
+	towns.use(other, ready)
+	ok(towns._world == other and towns.maps().is_empty(), "but not for another world")
+	var herds: Array = tab._creatures.herds.duplicate(true)
+	tab._creatures.use(tab.world)
+	ok(tab._creatures.herds == herds, "the herds are the same too")
 	tab.queue_free()
 	await process_frame
 
@@ -2077,7 +2116,7 @@ func towns() -> void:
 	t.assign(0, first.id, {"node": bush})
 
 	# Building.
-	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0}
+	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0, "flint": 400.0, "hides": 400.0, "bone": 400.0}
 	ok(t.build(0, "hearth", hearth) != "" and t.build(0, "nonsense", hearth) != "", "only known buildings go up")
 	ok(t.build(0, "hut", hearth) != "", "not on top of another building")
 	ok(t.build(0, "hut", away) != "", "not outside the border")
@@ -2095,7 +2134,7 @@ func towns() -> void:
 	ok("wood" in t.lacks(0, "hut") and t.build(0, "hut", spot) != "", "too little wood is refused")
 
 	# Supply lines.
-	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0}
+	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0, "flint": 400.0, "hides": 400.0, "bone": 400.0}
 	var site := t._choose_spot(me, "camp")
 	ok(t.build(0, "camp", site) == "", "a camp goes up")
 	t.pass_time(120.0)
@@ -2272,7 +2311,17 @@ func town_screen() -> void:
 	var t: WGTowns = ui._towns
 	ok(hud.visible and t.clock > 0.0, "time passes for an open town")
 	ok(view.towns.seen.any(func(v): return v.player == 0), "its villagers are on show")
-	ok(hud._shelf.size() == t.kinds.size() - 1, "everything that can be built lies on the shelf")
+	var on_shelf := 0
+	for part in hud.shelves():
+		hud.tab = part
+		hud.queue_redraw()
+		await process_frame
+		await process_frame
+		on_shelf += hud._shelf.size()
+	hud.tab = "town"
+	ok(on_shelf == t.kinds.size() - 1, "everything that can be built lies on one of the shelves")
+	await process_frame
+	await process_frame
 	ui._town_tools._pause.button_pressed = true
 	await process_frame
 	var stopped := t.clock
@@ -2429,7 +2478,7 @@ func grown_towns() -> void:
 	ground.spots.append(Vector4(job.at.x, job.at.y, WGTownGround.REACH, 1.0))
 	var at_hearth: Vector2 = (spot - Vector2.ONE * w.size * 0.5) * m
 	ok(job.at.is_equal_approx(at_hearth) and ground.at(at_hearth) > 0.9 and ground.at(at_hearth + Vector2(690, 690)) < 0.05, "the ground is bare around the hearth, not far away")
-	ok(t.towns[0].buildings.all(func(b): return ground.at((b.at - Vector2.ONE * w.size * 0.5) * m) > 0.3), "and at every building")
+	ok(t.towns[0].buildings.filter(func(b): return b.at.distance_to(spot) * m < WGTownGround.REACH).all(func(b): return ground.at((b.at - Vector2.ONE * w.size * 0.5) * m) > 0.3), "and at every building")
 	ok(job.lines.size() >= t.towns[0].buildings.size() - 1 and job.lines.all(func(l): return l.line.size() > 1), "a path leads to everything (%d)" % job.lines.size())
 	ok(ground._key(t, t.towns[0], {}) == ground._key(t, t.towns[0], {}), "nothing is painted twice")
 
@@ -2561,7 +2610,7 @@ func battles() -> void:
 	var chief := c.chief_of(0)
 	ok(c.order(0, 0, "guard", 1) != "" and c.order(0, 0, "steer", Vector2.ZERO) != "", "shouting only covers go and attack")
 	c.groups[0].at = chief.at + Vector2(400, 0)
-	ok(c.order(0, 0, "go", f.middle).contains("hear"), "shouting does not carry far")
+	ok(c.order(0, 0, "go", f.middle).contains("earshot"), "shouting does not carry far")
 	c.groups[0].at = chief.at
 	var why := c.order(0, 0, "go", f.middle)
 	c.pass_time(4.0)
@@ -2628,7 +2677,7 @@ func sea_battles() -> void:
 
 func _rich(t: WGTowns, a: WGArmies, player: int) -> void:
 	var town: Dictionary = t.towns[player]
-	town.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	town.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	for i in 24:
 		t._add_villager(town, i)
 	for k in ["guild", "yard", "rock", "camp", "hut", "hut", "hut"]:
@@ -2677,12 +2726,12 @@ func armies() -> void:
 	for i in 100:
 		a.pass_time(1.0)
 	ok(a.slots(0) == 4, "a fourth slot")
-	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	ok(a.study(0, "spare_hat") == "", "a spare hat can be thought of")
 	for i in 190:
 		a.pass_time(1.0)
 	ok(a.armies(0).size() == 3 and a.most_armies(0) == 4 and a.guild.raise(0, t.towns[0].folk[-1].id) == "" and a.armies(0).size() == 4 and a.armies(0)[3].cards.is_empty(), "room for a fourth army, once somebody commands it")
-	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	ok(a.talk(0) == 0 and a.study(0, "talking_drums") == "", "drums can be thought of")
 	for i in 130:
 		a.pass_time(1.0)
@@ -2760,7 +2809,7 @@ func guild() -> void:
 	ok(g.rename(0, one, "x".repeat(99)).length() == WGTowns.NAME_LONG and g.rename(0, one, "  ") == old and not me.folk[0].who.own, "names have an end, and nobody goes without")
 	g.rename(0, one, "Potato")
 	# Every commander makes an army.
-	me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	t._add_building(me, "yard", t._choose_spot(me, "yard"), 1.0)
 	ok(a.armies(0).is_empty() and "Guild Hall" in g.raise(0, one) and a.armies(0).is_empty(), "an army needs a commander, and that takes a Guild Hall")
 	for i in 24:
@@ -2909,7 +2958,7 @@ func guild() -> void:
 		split.pass_time(1.0)
 		guard += 1
 	ok(split.is_home(them, own) and own.at.distance_to(t2.hearth(them).at) * w.cell_meters() < 200.0, "they walk to their new home")
-	t2.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	t2.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	for i in 600:
 		split.pass_time(1.0)
 	ok(t2.towns[them].buildings.size() >= 5 and t2.people(them) <= 14 and t2.towns[them].buildings.any(func(q): return q.kind == "guild"), "they build, and stay small")
@@ -2928,7 +2977,7 @@ func guild() -> void:
 	if spot != Vector2.INF:
 		var more := t3.add_rebels(0, spot, tables.commander.rebels)
 		a3.settle_in(more, 1)
-		more.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+		more.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 		for i in 400:
 			a3.pass_time(1.0)
 		ok(more.home == "deep" and more.buildings.size() >= 3, "and they build there")
@@ -3542,7 +3591,8 @@ func cities() -> void:
 		ok(plots == WGCity.plots(habit, salt) and apart, "%s: the template is always the same, and its plots don't overlap" % habit)
 		ok(plots.filter(func(p): return p.role == "home").size() >= 12 and plots.filter(func(p): return p.role == "work").size() >= 6 and plots.any(func(p): return p.role == "edge"), "%s: it has plots for homes, work and totems" % habit)
 		for kind in t.kinds:
-			if t.kinds[kind].get("start", false):
+			# A new city has no place in the plan of the first one, and pits stand on their deposit.
+			if t.kinds[kind].get("start", false) or t.kinds[kind].get("found", false) or t.kinds[kind].has("on"):
 				continue
 			var some := t.places(0, kind)
 			ok(some.size() > 0 and some.all(func(p): return t._ground_refusal(me, kind, p.at) == "" and t.owner_at(p.at) == 0), "%s: free plots for a %s (%d)" % [habit, kind, some.size()])
@@ -3706,7 +3756,7 @@ func spies() -> void:
 	sp.order(me, {"steal": them})
 	gone.call(func(): return s.phase == "take", 900.0)
 	var had: float = 0.0
-	for good in WGTowns.GOODS:
+	for good in WGTowns.ALL:
 		t.towns[them].goods[good] = 0.0
 	t.towns[them].goods.wood = 90.0
 	ok(gone.call(func(): return sp.carries(s), 60.0) and s.load == {"wood": float(tables.spy.sack)} and t.towns[them].goods.wood < 60.0, "without anything rare it takes one sack")
@@ -3753,7 +3803,7 @@ func spies() -> void:
 	beasts.cards.append({"id": 901, "kind": "tuskers", "done": 1.0, "left": 1.0, "kills": 0, "won": 0})
 	ok(sp.noticed(them, me, beasts.at, false) == "beasts", "beasts smell it")
 	beasts.cards.clear()
-	t.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	t.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	ok(sp.train(them) == "", "the others train a spy too")
 	sp.spy(them).done = 1.0
 	var met := 0
@@ -4297,6 +4347,13 @@ func menu() -> void:
 	again.settings_file = game.settings_file
 	again._load_settings()
 	ok(again.settings.pixelated == false, "the choice is remembered")
+	ok(again.settings.cutscenes == true, "cutscenes are on at first")
+	var scenes_too: CheckBox = game._sheet.find_children("*", "CheckBox", true, false).filter(func(c): return c.get_parent().get_child(0).text == "Cutscenes")[0]
+	scenes_too.button_pressed = false
+	ok(not tab._deck_tools.cutscenes and not tab._deck_tools._scenes.button_pressed, "the settings turn cutscenes off in a running game")
+	tab._deck_tools._scenes.button_pressed = true
+	again._load_settings()
+	ok(game.settings.cutscenes and again.settings.cutscenes, "and the dev tools turn them on again")
 	again.free()
 	tick.button_pressed = true
 	ok(space._holder.stretch_shrink > 1 and strokes.call(space.terrain) == 0.0 and tab._town_hud._art == WGTownHud.ART, "the large pixels come back")
@@ -4585,7 +4642,7 @@ func handbook() -> void:
 	for g in t.gangs:
 		ok(g.has("animal") or g.id in WGHandbook.SHEETS.units[1], "%s has its picture" % g.name)
 	for b in t.town_buildings:
-		ok(b.id in WGHandbook.SHEETS.models[1], "%s has its picture" % b.name)
+		ok(WGHandbook.SHEETS.values().any(func(s): return b.id in s[1]), "%s has its picture" % b.name)
 	# The numbers follow the tables.
 	t.campaign.city_folk = 77
 	t.campaign.doom_seconds = 1200.0
@@ -4946,7 +5003,7 @@ func makes() -> void:
 	# Bases.
 	me.goods = {"food": 0.0, "wood": 0.0, "stone": 0.0}
 	ok(k.take_base(0, "hand_axe") != "" and me.makes.tool.base == "", "a base has to be paid for")
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	ok(k.take_base(0, "hand_axe") == "" and me.goods.wood == 885.0, "and then it is")
 	ok(is_equal_approx(k.gain(0, "tool", "wood"), 1.3) and k.gain(0, "tool", "food") == 1.0, "an axe helps with wood alone")
 	ok(t.cost_of(0, "hut").get("stone", 0) == 0, "bone huts need no stone")
@@ -5002,7 +5059,7 @@ func makes() -> void:
 	ok(k.woe(0) == "" and k.boon(0, home).hit < 1.1, "and it all passes with the weather")
 
 	# A flood.
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	var far := Vector2.INF
 	for b in 5:
 		var at := t._choose_spot(me, "totem")
@@ -5063,7 +5120,7 @@ func makes() -> void:
 	# Nations that run themselves.
 	var them := t.towns.filter(func(o): return o.auto and o.home == "land")
 	for o in them:
-		o.goods = {"food": 600.0, "wood": 600.0, "stone": 600.0}
+		o.goods = {"food": 600.0, "wood": 600.0, "stone": 600.0, "flint": 600.0, "hides": 600.0, "bone": 600.0}
 	k.offer("weeping_cap")
 	k.offer("violet_cough")
 	for i in 6:
@@ -5112,7 +5169,7 @@ func makes() -> void:
 	# One piece for each round, even when its cards land minutes apart.
 	for o in t.towns:
 		o.makes = {"own": [], "offers": [], "home": {"base": "bone_hut", "parts": {}}, "tool": {"base": "", "parts": {}}, "weapon": {"base": "", "parts": {}}}
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	k.offer("weeping_cap", 1001)
 	t.clock += 100.0
 	k.offer("violet_cough", 1001)
@@ -5159,7 +5216,7 @@ func makes_screen() -> void:
 	var t: WGTowns = ui._towns
 	var hud: WGTownHud = ui._town_hud
 	var me := t.towns[0]
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	hud.book.page = 3
 	var o: Control = ui._space.overlay
 	var drag := func(key: String, id: String, kind: String) -> void:
@@ -5687,3 +5744,360 @@ func goals() -> void:
 	ui.queue_free()
 	root.size = small
 	await process_frame
+
+
+# --- Mounts, vehicles and siege engines ----------------------------------------------------
+
+func _with_machine(t: WGTowns, player: int, body: String, card: int) -> Dictionary:
+	return {"kind": {"ride": "riders", "siege": "siege"}[t.makes.bases[body].for], "card": card, "left": 1.0, "rig": t.makes.rig(player, body)}
+
+
+func machines() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables of the machines are right %s" % [tables.errors])
+	var w := build({"world_seed": 5}, tables)
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, WGBogarite.new(w, tables))
+	var k := t.makes
+	k.look(w, [])
+	_rich(t, a, 0)
+	var me: Dictionary = t.towns[0]
+
+	# Mounts.
+	ok(t.towns.all(func(n): return not k.region(n.player).is_empty()), "every nation has animals in its region")
+	var mounts := k.pool("ride", 0)
+	ok(not mounts.is_empty() and mounts.all(func(b): return b.has("animal") and b.animal in k.region(0)), "a nation can ride the animals around it, and nothing else yet")
+	var all := k.bases.values().filter(func(b): return b.has("animal"))
+	var clubs: Dictionary = a.kinds.clubs
+	ok(all.size() == tables.animals.size() and all.all(func(b): return b.rig.pace > clubs.pace and b.rig.health > clubs.health), "every animal can be a mount, and makes its rider faster and tougher")
+	var by := func(id: String) -> Dictionary: return k.bases["mount_" + id].rig
+	ok(by.call("barkstag").pace > by.call("rusthide").pace and by.call("rusthide").health > by.call("barkstag").health, "each with its own speed and toughness")
+	var far: Array = all.filter(func(b): return not b.animal in k.region(0))
+	ok(k.take_base(0, far[0].id) != "", "an animal from elsewhere can't be ridden")
+	var army: Dictionary = a.armies(0)[0]
+	ok(a.recruit(0, army.id, "riders") != "", "riders need something to ride")
+	var stag: String = mounts[0].id
+	var wood: float = me.goods.wood
+	ok(k.take_base(0, stag) == "" and me.goods.wood < wood and a.recruit(0, army.id, "riders") == "", "then they can be trained")
+	ok(army.cards[0].body == stag and a.kind_of(army.cards[0]).pace == k.bases[stag].rig.pace, "a gang remembers its mount")
+
+	# Research opens the rest.
+	ok(k.take_base(0, "buggy") != "" and k.take_base(0, "catapult") != "" and a.recruit(0, army.id, "siege") != "", "wheels and engines need research")
+	me.war.ideas.wheel = 1.0
+	me.war.ideas.siege_craft = 1.0
+	ok(k.take_base(0, "buggy") == "" and k.take_base(0, "catapult") == "" and k.take_base(0, "star_mortar") != "", "which opens them one by one")
+	ok(k.of(0).ride.parts.engine == "bogarite_drive", "a buggy starts with a magic drive")
+	ok(k.price(0, stag).is_empty(), "nobody pays for the same body twice")
+	ok(army.cards[0].body == stag, "older gangs stay on their mounts")
+	var plain := k.rig(0, "buggy")
+	ok(k.fit(0, "gas_drive") == "" and k.fit(0, "ram_horns") == "", "pieces are for sale")
+	var better := k.rig(0, "buggy")
+	ok(better.hurt > plain.hurt and better.health > plain.health and better.pace < plain.pace and better.get("roars", false), "gas is stronger and louder, magic is faster")
+	ok(k.fit(0, "log_wheels") == "" and k.rig(0, "catapult").pace > k.bases.catapult.rig.pace, "log wheels are quicker")
+	ok(k.fit_refusal(0, "fire_pots") != "", "some pieces wait for a change of the world")
+	k.offer("golden_rain")
+	ok(k.fit_refusal(0, "fire_pots") == "" and not k.of(0).offers.any(func(o): return "fire_pots" in o.parts), "and are for sale after it")
+	ok(k.rig(0, stag, ["dry"]).parts.size() <= 2, "a mount has no engine")
+
+	# In battle.
+	var land: Array = t.towns.filter(func(n): return n.home == "land")
+	var f := WGBattleField.cut(w, land[0].buildings[0].at, "land", Vector2.RIGHT)
+	var fight := func(one: Array, two: Array, luck: int) -> WGBattle:
+		return WGBattle.new({"type": "kingdom", "seed": luck, "sides": [{"player": 0, "gangs": one}, {"player": 1, "gangs": two}]}, f, tables)
+	var both := func(luck: int) -> WGBattle:
+		return fight.call([_with_machine(t, 0, stag, 1), _with_machine(t, 0, "catapult", 2)], [_with_machine(t, 0, "buggy", 1), _with_machine(t, 0, "star_mortar", 2)] + _gangs(["clubs"]), luck)
+	ok(_play(both.call(3)) == _play(both.call(3), 0.7), "a battle of machines goes the same at any speed")
+	for body in ["catapult", "ballista", "star_mortar"]:
+		var b: WGBattle = fight.call([_with_machine(t, 0, body, 1)], _gangs(["clubs", "clubs"]), 2)
+		b.ready(0)
+		b.ready(1)
+		var most := 0
+		while b.stage == "fight" and b.clock < 40.0:
+			b.pass_time(0.2)
+			most = maxi(most, b.shots.size())
+		ok(most > 0 and b.groups[0].kills > 0, "the %s hits somebody (%d)" % [k.bases[body].name, b.groups[0].kills])
+	var fallen: WGBattle = both.call(4)
+	_play(fallen)
+	ok(fallen.fallen.all(func(d): return d.has("gang")), "whoever falls is known by its gang")
+
+	# The barrage.
+	var foe: Dictionary = land.filter(func(n): return n.player != 0)[0]
+	_rich(t, a, foe.player)
+	foe.auto = false
+	army.cards.clear()
+	army.cards.append({"id": 9001, "kind": "siege", "body": "catapult", "done": 1.0, "left": 1.0, "won": 0, "kills": 0})
+	ok(a.order_refusal(0, army.id, {"player": foe.player, "shell": true}) != "", "a catapult can't shell a town")
+	army.cards[0].body = "star_mortar"
+	var spot := a._battery(me, army, foe.player)
+	ok(spot != Vector2.INF and spot.distance_to(t.hearth(foe.player).at) * w.cell_meters() > 400.0, "a battery stands far away")
+	army.at = spot
+	army.was = spot
+	var heard := []
+	a.happened.connect(func(p, what, _id): heard.append([p, what]))
+	k.happened.connect(func(p, what, _id): heard.append([p, what]))
+	ok(a.order(0, army.id, {"player": foe.player, "shell": true}) == "", "a Star Mortar can")
+	ok(WGWarBook.state(a, 0, army) != "", "the book knows what it does")
+	var most := 0
+	for i in 200:
+		a.pass_time(1.0)
+		most = maxi(most, a.shells.size())
+		if army.job.do == "home":
+			break
+	for i in 12:
+		a.pass_time(1.0)
+	var ruins: Array = foe.buildings.filter(func(b): return b.get("ruin", false))
+	ok(most > 0 and ruins.size() == mini(int(a.rules.shell.shells), foe.buildings.size() - 1), "each star makes a ruin (%d)" % ruins.size())
+	ok(not foe.buildings[0].get("ruin", false), "the hearth stands")
+	ok([0, "barrage"] in heard and [foe.player, "shells"] in heard and [foe.player, "shelled"] in heard, "both nations hear about it")
+	ok(army.job.do == "home", "then the artillery goes home")
+
+
+func machines_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var a: WGArmies = ui._armies
+	_rich(t, a, 0)
+	var hud: WGTownHud = ui._town_hud
+	var over: Control = ui._space.overlay
+	var at := func(o: Control, spot: Vector2, down: Variant) -> void:
+		var e: InputEventMouse = InputEventMouseMotion.new() if down == null else InputEventMouseButton.new()
+		if down != null:
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+		e.position = spot
+		o.gui_input.emit(e)
+	var find := func(key: String, what: Variant) -> Rect2:
+		var some: Array = hud.book.spots.filter(func(s): return str(s.what.get(key, "")) == str(what))
+		return some[0].box if some else Rect2()
+	var drag := func(from: Rect2, to: Rect2) -> void:
+		at.call(over, from.get_center(), null)
+		at.call(over, from.get_center(), true)
+		await process_frame
+		at.call(over, to.get_center(), null)
+		await process_frame
+		at.call(over, to.get_center(), false)
+		for i in 3:
+			await process_frame
+	# Riders without a mount lead to the right page.
+	await process_frame
+	var card: Rect2 = find.call("unit", "riders")
+	at.call(over, card.get_center(), null)
+	at.call(over, card.get_center(), true)
+	at.call(over, card.get_center(), false)
+	for i in 3:
+		await process_frame
+	ok(hud.book.page == 3 and hud.book.yard, "riders without a mount lead to the war machines")
+	var mount: Dictionary = t.makes.pool("ride", 0)[0]
+	await drag.call(find.call("base", mount.id), find.call("make", "ride"))
+	ok(t.makes.of(0).ride.base == mount.id, "an animal dropped on the row is the new mount")
+	await drag.call(find.call("piece", "ram_horns"), find.call("make", "ride"))
+	ok(t.makes.of(0).ride.parts.get("front", "") == "ram_horns", "and a piece goes to its place")
+	ok(hud.book.make_face("ram_horns").corner == "In use" and hud.book.make_face("hide_barding").corner.contains("food"), "large cards tell the price")
+	for body in ["mount_barkstag", "buggy", "bike"]:
+		hud.book.art.paint(a.kinds, ui._space.towns.people(0), [a._with_body(a.kinds.riders, body)])
+	hud.book.page = 0
+	hud.queue_redraw()
+	for i in 3:
+		await process_frame
+	var army: Dictionary = a.armies(0)[0]
+	await drag.call(find.call("unit", "riders"), find.call("army", army.id))
+	ok(army.cards.size() == 1 and army.cards[0].get("body", "") == mount.id, "riders join an army")
+	# On the map.
+	for body in ["buggy", "bike"]:
+		army.cards.append({"id": 9100 + army.cards.size(), "kind": "riders", "body": body, "done": 1.0, "left": 1.0, "won": 0, "kills": 0})
+	for body in ["catapult", "ballista", "star_mortar"]:
+		army.cards.append({"id": 9100 + army.cards.size(), "kind": "siege", "body": body, "done": 1.0, "left": 1.0, "won": 0, "kills": 0})
+	army.cards[0].done = 1.0
+	army.at = t.hearth(0).at + Vector2(12, 2)
+	ui._space.look_at_cell(army.at, 300.0, true)
+	for i in 40:
+		ui._space.towns.dirty = true
+		await process_frame
+	var drawn: WGTowns3D = ui._space.towns
+	var tries := 0
+	while not drawn._sculpting.is_empty() and tries < 2000:
+		await process_frame
+		tries += 1
+	for i in 3:
+		drawn.dirty = true
+		await process_frame
+	ok(drawn._many.keys().any(func(key): return str(key).begins_with("machine@buggy")) and drawn._many.keys().any(func(key): return str(key).begins_with("machine@star_mortar")), "an army shows its machines")
+	ok(drawn._many.has("mount@" + str(mount.animal)), "and its animals")
+	a.shells.append({"player": 0, "from": army.at, "to": t.hearth(0).at, "them": 0, "id": 0, "born": t.clock - 1.0, "due": t.clock + 5.0})
+	drawn.dirty = true
+	await process_frame
+	await process_frame
+	ok(drawn._many.has("star@") and drawn._many["star@"].visible_instance_count > 0, "a star is in the air")
+	a.shells.clear()
+	# In battle.
+	var foe: Dictionary = t.towns.filter(func(n): return n.player != 0 and n.home == t.towns[0].home)[0]
+	army.at = foe.buildings[0].at + Vector2(3, 1)
+	a._declare("town", [t.towns[0], army], [foe, {}], foe.buildings[0].at, {})
+	var b: WGBattleHud = ui._battle_hud
+	var wait := 0
+	while b.battle == null and wait < 2000:
+		await process_frame
+		wait += 1
+	ok(b.battle != null, "the battle opens")
+	if b.battle:
+		b.battle.ready(0)
+		b.battle.ready(1)
+		for i in 40:
+			b.battle.pass_time(1.0)
+			await process_frame
+		ok(b.scene._many.keys().any(func(key): return str(key).begins_with("hull_catapult")) and b.scene._engines.size() == 3, "every machine is on the field")
+	ui.queue_free()
+	root.size = small
+	await process_frame
+
+
+## Cities, deposits of scarce goods, and land that armies claim and take.
+func land() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5})
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, null)
+	var m := w.cell_meters()
+	for n in t.towns:
+		n.auto = false
+		var near := t.grounds.filter(func(g): return g.home == n.home and g.at.distance_to(n.buildings[0].at) * m < 700.0)
+		ok(near.size() >= 1, "nation %d has a deposit nearby" % n.player)
+	ok(Array(WGTowns.RARE).all(func(good): return t.grounds.any(func(g): return g.good == good)), "every scarce good lies somewhere")
+	ok(t.grounds.all(func(g): return t._stands(g.home, g.at)), "goblins can stand on every deposit")
+	# A pit on the deposit of the town.
+	var me: Dictionary = t.towns[0]
+	_rich(t, a, 0)
+	var home: Vector2 = t.hearth(0).at
+	var works := {}
+	for kind: String in t.kinds:
+		if t.kinds[kind].has("on"):
+			works[t.kinds[kind].on] = kind
+	var mine: Array = t.grounds.filter(func(g): return g.home == me.home)
+	mine.sort_custom(func(x, y): return x.at.distance_to(home) < y.at.distance_to(home))
+	var g: Dictionary = mine[0]
+	ok(t.owner_at(g.at, me.home) == 0, "the closest deposit is inside the border")
+	ok(t.build(0, works[g.good], home + Vector2(120, 0) / m) != "", "a pit needs a deposit")
+	var other: String = works[WGTowns.RARE[(WGTowns.RARE.find(g.good) + 1) % 3]]
+	ok(t.build(0, other, g.at) != "", "and the right one")
+	ok(t.build(0, works[g.good], g.at) == "" and t.works_on(g).size() > 0, "it stands on the deposit")
+	ok(t.build(0, works[g.good], g.at) != "", "but only once")
+	t.finish(me, t.works_on(g))
+	var had: float = me.goods[g.good]
+	ok(t.assign(0, me.folk[0].id, {"id": t.works_on(g).id}) == "", "a goblin works there")
+	for i in 150:
+		a.pass_time(1.0)
+	ok(me.goods[g.good] > had, "and brings home %s" % g.good)
+	# Paying with scarce goods.
+	me.goods.hides = 0.0
+	ok(a.lacks(0, a.kinds.shields.cost) != "", "shields need hides")
+	me.goods.hides = 5000.0
+	ok(a.lacks(0, a.kinds.shields.cost) == "", "and get them")
+	# An army claims a far deposit.
+	var one := _first(a, 0)
+	ok(a.recruit(0, one.id, "clubs") == "" and a.recruit(0, one.id, "slings") == "", "an army is trained")
+	for i in 120:
+		a.pass_time(1.0)
+	var far: Dictionary = {}
+	for some: Dictionary in mine:
+		if t.owner_at(some.at, me.home) == -1 and a.order_refusal(0, one.id, {"cell": some.at}) == "":
+			far = some
+			break
+	ok(not far.is_empty(), "there is a deposit nobody owns")
+	var refused := t.refusal(0, "totem", far.at + Vector2(0, 70) / m)
+	ok(refused.contains("border"), "a totem can't go there from afar (%s)" % refused)
+	ok(a.order(0, one.id, {"cell": far.at}) == "", "the army marches there")
+	for i in 400:
+		a.pass_time(1.0)
+		if one.path.is_empty():
+			break
+	ok(t._army_at(0, one.at) == one, "it stands there with its hands free")
+	var put := false
+	for i in 24:
+		put = put or t.build(0, "totem", one.at + Vector2.from_angle(i * 2.4) * (8.0 + i * 3.0) / m) == ""
+	ok(put, "beside it a totem can be set down")
+	var totem: Dictionary = me.buildings[-1]
+	for i in 200:
+		a.pass_time(1.0)
+	ok(totem.done >= 1.0 and t.owner_at(far.at, me.home) == 0, "the army builds it, and the deposit is claimed")
+	# Somebody else pulls it down.
+	var them: Dictionary = t.towns.filter(func(n): return n.player != 0 and n.home == me.home and not t.march(n.player, t.hearth(n.player).at, totem.at).is_empty())[0]
+	_rich(t, a, them.player)
+	var foe := _first(a, them.player)
+	a.recruit(them.player, foe.id, "clubs")
+	a.recruit(them.player, foe.id, "clubs")
+	for i in 120:
+		a.pass_time(1.0)
+	a.order(0, one.id, {"home": true})
+	for i in 400:
+		a.pass_time(1.0)
+	ok(a.order(them.player, foe.id, {"player": 0, "raze": t.hearth(0).id}) != "", "a hearth can't be pulled down")
+	var why := a.order(them.player, foe.id, {"player": 0, "raze": totem.id})
+	ok(why == "", "a totem can (%s)" % why)
+	var wood: float = them.goods.wood
+	foe.at = totem.at
+	foe.path = PackedVector2Array()
+	a.pass_time(5.0)
+	ok(totem.get("fall", 0.0) > 0.0 and me.buildings.has(totem), "that takes a while")
+	a.pass_time(60.0)
+	ok(not me.buildings.has(totem) and them.goods.wood > wood, "it falls, and half of its price is theirs")
+	ok(t.owner_at(far.at, me.home) == them.player, "and their own totem takes the land")
+	# A second city.
+	ok(t.build(0, "new_hearth", home + Vector2(300, 0) / m) != "", "a city can't stand beside another one")
+	while me.folk.size() < 12:
+		t._add_villager(me, me.folk.size())
+	me.goods.merge({"food": 5000.0, "wood": 5000.0, "stone": 5000.0}, true)
+	var spot := Vector2.INF
+	for i in 400:
+		var cell := home + Vector2.from_angle(i * 2.4) * (1000.0 + i * 6.0) / m
+		if t.refusal(0, "new_hearth", cell) == "":
+			spot = cell
+			break
+	ok(spot != Vector2.INF, "but there is room further out")
+	var armies_before := a.most_armies(0)
+	var folk_before := t._most(me)
+	ok(t.build(0, "new_hearth", spot) == "" and t.hearths(0).size() == 1, "settlers set out")
+	var city: Dictionary = me.buildings[-1]
+	ok(t.workers(0, city.id) == int(t.kinds.new_hearth.settlers), "three of them")
+	for i in 500:
+		a.pass_time(1.0)
+		if city.done >= 1.0:
+			break
+	ok(city.done >= 1.0 and t.hearths(0).size() == 2, "they found the city")
+	ok(a.most_armies(0) == armies_before + 1 and t._most(me) == folk_before + int(tables.town.city_folk), "with room for an army and more goblins")
+	ok(a.order(0, one.id, {"home": true, "base": city.id}) == "" and a.base_of(0, one) == city, "an army moves there")
+	for i in 400:
+		a.pass_time(1.0)
+	ok(a.is_home(0, one) and one.at.distance_to(city.at) * m < 200.0, "and is at home there")
+	# Saving, also from before there were deposits.
+	var saved := t.to_dict()
+	var again := WGTowns.from_dict(bytes_to_var(var_to_bytes(saved)), w, tables)
+	ok(again.hearths(0).size() == 2 and str(again.grounds) == str(t.grounds), "cities and deposits are saved")
+	saved = saved.duplicate(true)
+	saved.erase("grounds")
+	for n: Dictionary in saved.towns:
+		for good in WGTowns.RARE:
+			n.goods.erase(good)
+	again = WGTowns.from_dict(bytes_to_var(var_to_bytes(saved)), w, tables)
+	ok(not again.grounds.is_empty() and again.towns.all(func(n): return n.goods.has("flint")), "an older save gets deposits and starts with some scarce goods")
+	again.pass_time(20.0)
+	# The city falls.
+	ok(a.capture(0, t.hearth(0).id, them.player) == -1, "the first hearth can't be taken")
+	var theirs := t.hearths(them.player).size()
+	var taken := a.capture(0, city.id, them.player)
+	ok(taken >= 0 and t.hearths(0).size() == 1 and t.hearths(them.player).size() == theirs + 1, "another city can")
+	ok(a.base_of(0, one) == t.hearth(0) and a.most_armies(0) == armies_before, "its army has to go back to the first one")
+	a.pass_time(60.0)
+	ok(t.owner_at(city.at, me.home) == them.player, "and the land around it changes hands")

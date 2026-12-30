@@ -5,6 +5,29 @@
 - **Check the game with one click.** `check_my_pc.bat` plays a short match, runs all tests and leaves a report with frame
   rates, errors and pictures in `check_reports`. `tests/run_fast.gd` runs several test groups at once and picks those that
   a change can break. The game itself is unchanged.
+- **Found new cities.** The New Hearth is built on free land, far from every other hearth. Three goblins walk there and
+  settle. Each city gives room for one more army and 15 more goblins, and armies can live there. An enemy who storms it
+  takes the city with everything around it. A first hearth can't be taken.
+- **Scarce goods.** Flint, hides and bone come only from a few deposits, which the map marks. Shields, sneaks, ragers,
+  drums, tuskers and many bases and pieces need them. Every nation has one deposit nearby, and more lie toward its
+  neighbors. They are worked from a Flint Pit, a Hunting Lodge or a Bone Dig, and can be traded on the Market.
+- **Claim and take land.** An army on free land can build a Border Totem, a Watch Fire, a Thorn Fence or a War Camp.
+  An army that is dropped on such a building of an enemy pulls it down, and puts up a totem of its own where one fell.
+  An Ancestor Mound makes the buildings around it harder to pull down. The other nations play by the same rules.
+- The shelf has two tabs, **Town** and **Land**, and there are three new steps in What to do next. Saved campaigns still
+  load, and their islands get deposits too.
+- **Cutscenes can be turned off** in Settings, from the main menu or the pause menu. Cards still land and change the
+  island, but the camera stays where it is. The choice is remembered.
+- **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a
+  moment after its cutscene, while towns and herds looked at the changed land. That now happens in the background, also
+  after edits with the brush. The flight to a card does less work in each frame.
+- **Mounts, vehicles and siege engines.** Two new unit cards, Riders and Siege Crew, use a body that you choose under
+  Crafting, War machines, and improve with pieces. A mount is an animal from the region around your hearth, and its riders
+  gain its speed and toughness. The Wheel opens the buggy and the bike, with a magic bogarite drive or a loud gas drive.
+  Siege Craft opens the catapult and the ballista. The Falling Star, the last research of the Stone Age, opens the Star
+  Mortar. It shells the whole battlefield, and an army that has one can shell a town from 900 m away: every star turns a
+  building into a ruin. Riders and crews are your own creature. The other nations use all of it by the same rules. All
+  numbers are in `82_engines.json`. Saved campaigns still load.
 - **Markets and trade.** A new building, the Market, lets nations swap goods. Drop goblins on it to make them traders, and
   click it to open or close it, to choose what you sell, keep and buy, and to shut out single nations. Traders walk to other
   markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also

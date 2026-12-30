@@ -163,7 +163,7 @@ func _land() -> void:
 			card.who = card.who.merged({"id": WGTowns.take_id(t)}, true)
 		card.to = -1
 		card.bond = 0.0
-		var a: Array = t.war.armies.filter(func(o): return armies.slots_used(o) + int(armies.kinds[card.kind].slots) <= armies.slots(one.player))
+		var a: Array = t.war.armies.filter(func(o): return armies.slots_used(o) + int(armies.kind_of(card).slots) <= armies.slots(one.player))
 		var mine := _record(card.item)
 		card.id = t.war.next
 		t.war.next += 1
@@ -407,7 +407,8 @@ func _on_battle(report: Dictionary) -> void:
 	if not over.is_empty():
 		return
 	var war: Dictionary = report.war
-	if war.type == "town" and report.winner == 0:
+	# Only the first hearth of a nation has embers. Other cities change hands instead, see WGArmies.
+	if war.type == "town" and report.winner == 0 and not war.prize.has("city"):
 		_take_ember(war.sides[0].player, war.sides[1].player)
 	# The winners pick up what the dead leave behind, and the dead of the winners leave it to the town.
 	for i in 2:
@@ -477,7 +478,7 @@ func _look_for_heroes(report: Dictionary) -> void:
 		var c := armies._card(a, one.card)
 		if c.is_empty() or c.has("item"):
 			continue
-		var name_of: String = armies.kinds[c.kind].name
+		var name_of: String = armies.kind_of(c).name
 		var story := ""
 		if one.kills >= int(f.hero_kills):
 			story = "Earned by defeating %d foes in one battle. %s, island %d." % [one.kills, name_of, island]
@@ -493,10 +494,10 @@ func _look_for_heroes(report: Dictionary) -> void:
 		return
 	if mine.size() <= theirs.size() * float(f.odds):
 		feats.luck += 1
-		_award(player, c, "Won with %d gangs against %d. %s, island %d." % [mine.size(), theirs.size(), armies.kinds[c.kind].name, island], "luck")
+		_award(player, c, "Won with %d gangs against %d. %s, island %d." % [mine.size(), theirs.size(), armies.kind_of(c).name, island], "luck")
 	elif mine.all(func(o): return o.out == "dead" or o.left <= float(f.last_one)):
 		feats.luck += 1
-		_award(player, c, "Won by the last survivors. %s, island %d." % [armies.kinds[c.kind].name, island], "luck")
+		_award(player, c, "Won by the last survivors. %s, island %d." % [armies.kind_of(c).name, island], "luck")
 
 
 func _try_luck(player: int, chance: float, story: String) -> void:
@@ -522,7 +523,7 @@ func _award(player: int, card: Dictionary, story: String, how: String) -> void:
 
 ## Whether a gang has any use for an item.
 func _fits(id: String, card: Dictionary) -> bool:
-	return card.is_empty() or items[id].gives.keys().any(func(key): return armies.kinds[card.kind].has(key))
+	return card.is_empty() or items[id].gives.keys().any(func(key): return armies.kind_of(card).has(key))
 
 
 ## Why a rare item can't go to a gang, or "".
