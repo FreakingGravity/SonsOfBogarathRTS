@@ -3529,6 +3529,49 @@ func nodes() -> void:
 	ok(n.owner_of(near.id) == a, "a free node inside the border belongs to the nation")
 	c.towns.towns[a].buildings.pop_back()
 	ok(n.wanted(b) >= 0 and n.owner_of(n.wanted(b)) != b, "a nation knows which node it could go for")
+	# People are left in peace, and their nodes as well.
+	var calm: Dictionary = c.towns.towns[a]
+	c.towns.towns[b].auto = true
+	for x in n.all():
+		n.owners[x.id] = a if x.id != node.id else -1
+	n.owners[node.id] = a
+	calm.war.calm = c.towns.clock + 100.0
+	ok(n.wanted(b) == -1 and n.wanted(b, a) >= 0, "no computer nation goes for the nodes of a person during the peace")
+	calm.war.calm = 0.0
+	c.towns.clock += 2000.0
+	ok(n.wanted(b) >= 0, "but later on it does")
+	c.towns.clock -= 2000.0
+	c.towns.towns[b].auto = false
+	ok(c.armies._whose({"crystal": node.id}) == a and c.armies._whose({"player": b, "town": true}) == b and c.armies._whose({"cell": Vector2.ZERO}) == -1, "an order knows whom it is aimed at")
+
+	# Towers and nodes.
+	var d := _campaign()
+	var held := d.nodes
+	for t in d.towns.towns:
+		t.auto = false
+		t.war.ideas.tapping = 1.0
+		t.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	var out: Array = held.on("land").filter(func(x): return x.kind == "wild" and d.towns.owner_at(Vector2(x.pos) + Vector2(0.5, 0.5), "land") == -1)
+	var far: Dictionary = out[0]
+	var there := Vector2(far.pos) + Vector2(0.5, 0.5)
+	ok(d.towns.place_refusal(a, "tower", there) != "" and d.towns.places(a, "tower", 99).all(func(p): return p.at != there), "no tower on a node outside the border that is nobody's")
+	held.owners[far.id] = b
+	ok("controls" in d.towns.place_refusal(a, "tower", there), "nor on one of somebody else")
+	held.owners[far.id] = a
+	ok(d.towns.place_refusal(a, "tower", there) == "" and d.towns.places(a, "tower", 99).any(func(p): return p.at == there), "but on one that the nation controls (%s)" % d.towns.place_refusal(a, "tower", there))
+	ok(d.towns.build(a, "tower", there) == "", "it goes up")
+	var tower: Dictionary = d.towns.towns[a].buildings[-1]
+	d.towns.finish(d.towns.towns[a], tower)
+	d.armies.works._look_after(1.0)
+	d.armies.works._look_after(1.0)
+	var full: float = tower.store.get("bogarite", 0.0)
+	ok(full > 0.0 and d.armies.works.yield_of(tower) > 0.0, "and draws")
+	held.owners[far.id] = b
+	d.armies.works._look_after(1.0)
+	ok(tower.store.bogarite == full and d.armies.works.yield_of(tower) == 0.0 and d.armies.works.taken_by(a, tower) == b, "until somebody else controls the node")
+	held.owners[far.id] = a
+	d.armies.works._look_after(1.0)
+	ok(tower.store.bogarite > full, "and again once it is back")
 
 	# More than half of them.
 	n.owners.clear()
