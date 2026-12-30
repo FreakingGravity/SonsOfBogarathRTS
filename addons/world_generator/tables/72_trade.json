@@ -1,0 +1,26 @@
+{
+	"trade": {
+		"load": 120,
+		"pace": 2.5,
+		"least": 12,
+		"wait": 3,
+		"step": 20,
+		"apart": 4000,
+		"quarrel_seconds": 240,
+		"rate_seconds": 240,
+		"worth": {"food": 1, "wood": 1, "stone": 1.5, "flint": 3, "hides": 3, "bone": 3},
+		"aim": {"food": 150, "wood": 150, "stone": 100, "flint": 40, "hides": 40, "bone": 40},
+		"traders": [[12, 1], [24, 2]]
+	},
+	"town_buildings": [
+		{"id": "market", "name": "Market", "plot": "work", "text": "Traders set out from here with full sledges and return with goods from other nations.", "rule": "Trades with other nations. 3 traders. Click it to open or close it.", "cost": {"wood": 60, "stone": 30}, "seconds": 26, "border": 140, "radius": 21, "trade": true, "workers": 3, "most": 1}
+	],
+	"goals": [
+		{"id": "market", "order": 163, "name": "Build a {name:market}", "text": "Other nations have goods you are short of. A {name:market} lets you swap yours for theirs.", "when": {"folk": 14, "built:yard": 1}, "done": {"built:market": 1}, "show": "shelf:market"},
+		{"id": "traders", "order": 165, "name": "Send out traders", "text": "Drop a goblin on your {name:market}. It carries your goods to other nations and returns with theirs.", "when": {"built:market": 1}, "done": {"traders": 1}, "show": "market"},
+		{"id": "trades", "order": 167, "name": "Make your first trade", "text": "Click your {name:market} and choose what to sell and what to buy. The line at the top shows the best offer.", "when": {"built:market": 1, "traders": 1}, "done": {"trades": 1}, "show": "market"}
+	],
+	"town_lines": {
+		"trade": ["Off to market.", "I'll get a fair price.", "Sledge packed."]
+	}
+}

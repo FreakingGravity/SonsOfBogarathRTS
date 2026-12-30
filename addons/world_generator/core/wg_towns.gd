@@ -85,6 +85,8 @@ var _lands := {}
 var _left := 0.0
 ## What every nation lives in, works with and fights with. See WGMakes.
 var makes: WGMakes
+## Markets, and what nations trade with each other.
+var trade: WGTrade
 var _grids := {}
 ## Which piece of connected ground every cell belongs to, by home. 0 is closed.
 var _pieces := {}
@@ -109,6 +111,7 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 		for b in tables.town_buildings:
 			kinds[b.id] = b
 		makes = WGMakes.new(self, tables)
+		trade = WGTrade.new(self, tables)
 	if world and exists():
 		use(world)
 		for s in world.starts:
@@ -133,6 +136,8 @@ func use(world: WGWorld) -> void:
 	_blocked.clear()
 	_lands.clear()
 	world.forget_ground()
+	if trade:
+		trade.forget_ways()
 	for home: String in ["land", "sea", "deep"]:
 		_lands[home] = world.ground(home) if home != "deep" or world.starts.any(func(s): return s.home == "deep") else world
 	_templates.clear()
@@ -681,6 +686,10 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 			if workers(player, b.id) >= int(kind.get("workers", 1)) and v.job.get("id", -1) != b.id:
 				return "No room for more workers."
 			job = {"do": "farm", "id": b.id}
+		elif kind.get("trade", false):
+			if workers(player, b.id) >= int(kind.get("workers", 1)) and v.job.get("id", -1) != b.id:
+				return "No room for more traders."
+			job = {"do": "trade", "id": b.id}
 		elif kind.get("line", false):
 			job = {"do": "haul", "id": b.id}
 	else:
@@ -691,10 +700,16 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 		return "No path to that place."
 	v.then = {}
 	_new_trip(v)
+	# A trader who is called away brings home what it has on its sledge.
+	var sledge: bool = v.job.get("do", "") == "trade" and not v.load.is_empty()
+	v.erase("deal")
 	if carried:
 		v.job = job
 		v.phase = "dizzy"
 		v.wait = DIZZY
+	elif job.is_empty() and sledge:
+		v.job = {}
+		_begin(t, v)
 	elif job.is_empty():
 		_send(t, v, _beside(t, {"at": goal, "id": 0}, v.id) if target.has("id") else goal)
 		v.job = {}
@@ -910,7 +925,7 @@ func _call_builder(t: Dictionary, b: Dictionary) -> void:
 	var best := {}
 	var least := INF
 	for v: Dictionary in t.folk:
-		if v.job.get("do", "") in ["build", "haul"] or v.phase == "held":
+		if v.job.get("do", "") in ["build", "haul", "trade"] or v.phase == "held":
 			continue
 		var far: float = v.at.distance_to(b.at) + (0.0 if v.job.is_empty() else 40000.0 / _world.cell_meters())
 		if far < least:
@@ -972,12 +987,12 @@ func brings(v: Dictionary, home := true) -> Dictionary:
 
 
 ## How the goods at the hearth change in a minute, by good: { income, eaten, born (food for new goblins), net, camps (what lies
-## at camps) }. What is paid for buildings and gangs, or won and lost in war, is not in it.
+## at camps), trade (what trading brought or took lately) }. What is paid for buildings and gangs, or won and lost in war, is not in it.
 func flow(player: int) -> Dictionary:
 	var t := towns[player]
 	var out := {}
 	for good in ALL:
-		out[good] = {"income": 0.0, "eaten": 0.0, "born": 0.0, "net": 0.0, "camps": 0.0}
+		out[good] = {"income": 0.0, "eaten": 0.0, "born": 0.0, "trade": 0.0, "net": 0.0, "camps": 0.0}
 	for v: Dictionary in t.folk:
 		var some := brings(v)
 		for good: String in some:
@@ -988,8 +1003,10 @@ func flow(player: int) -> Dictionary:
 	out.food.eaten = people(player) * float(rules.eat)
 	if _growing(t):
 		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") * gift(player, "grow") * makes.growth(player) / float(rules.birth_seconds)
+	var swapped := trade.pace(player)
 	for good in ALL:
-		out[good].net = out[good].income - out[good].eaten - out[good].born
+		out[good].trade = swapped.get(good, 0.0)
+		out[good].net = out[good].income - out[good].eaten - out[good].born + out[good].trade
 	return out
 
 
@@ -1042,7 +1059,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 	_rise(v)
 	var pace := 0.5 if t.hungry else 1.0
 	if not v.path.is_empty():
-		var reach := float(rules.walk) * STEP * pace * speed(t, v) / _world.cell_meters()
+		var reach := float(rules.walk) * STEP * pace * speed(t, v) * (float(trade.rules.pace) if v.has("deal") or v.phase == "back" and v.job.get("do", "") == "trade" else 1.0) / _world.cell_meters()
 		while reach > 0.0 and not v.path.is_empty():
 			var way: Vector2 = v.path[0] - v.at
 			var far := way.length()
@@ -1095,6 +1112,14 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 						v.load[good] = some
 						room -= some
 				_begin(t, v)
+		"trade":
+			v.wait -= STEP * pace
+			if v.wait <= 0.0:
+				v.wait = float(trade.rules.wait)
+				var deal := trade.find(t.player)
+				if deal:
+					trade.load_up(t.player, v, deal)
+					_begin(t, v)
 
 
 ## A building stands. Whoever worked on it goes back to what they did, and settlers stay and look for work around it.
@@ -1173,6 +1198,14 @@ func _fill(t: Dictionary, v: Dictionary) -> void:
 func _begin(t: Dictionary, v: Dictionary) -> void:
 	v.wait = 0.0
 	var goal := {}
+	if v.has("deal"):
+		# A trader goes on to the other nation, unless it has been given something else to do.
+		var there: Dictionary = trade.meet(t.player, v.deal.them) if v.job.get("do", "") == "trade" and v.deal.them < towns.size() else {}
+		if there and there.at != Vector2.INF:
+			v.phase = "sell"
+			if _send(t, v, _beside(t, {"at": there.at, "id": 0, "radius": 24.0}, v.id)):
+				return
+		v.erase("deal")
 	if not v.load.is_empty() and v.job.get("do", "") != "build":
 		v.phase = "back"
 		goal = _drop_for(t, v)
@@ -1232,7 +1265,11 @@ func _look_further(t: Dictionary, v: Dictionary) -> bool:
 
 
 func _arrive(t: Dictionary, v: Dictionary) -> void:
-	if v.phase == "back":
+	if v.phase == "sell":
+		if v.has("deal"):
+			trade.strike(t.player, v)
+		_begin(t, v)
+	elif v.phase == "back":
 		var b := _drop_for(t, v)
 		var into: Dictionary = t.goods if is_heart(b) else b.store
 		for good: String in v.load:
@@ -1247,13 +1284,17 @@ func _arrive(t: Dictionary, v: Dictionary) -> void:
 			"gather": v.wait = float(rules.gather_seconds)
 			"farm": v.wait = float(rules.farm_seconds)
 			"haul": v.wait = 2.0
+			"trade": v.wait = 1.0
 	else:
 		v.phase = ""
 
 
-## Where a villager brings its load. Haulers go all the way home.
+## Where a villager brings its load. Haulers and traders go all the way home.
 func _drop_for(t: Dictionary, v: Dictionary) -> Dictionary:
-	return nearest_hearth(t.player, v.at) if v.job.get("do", "") == "haul" else _nearest_drop(t, v.at)
+	var what: String = v.job.get("do", "")
+	if what == "trade":
+		return hearth(t.player)
+	return nearest_hearth(t.player, v.at) if what == "haul" else _nearest_drop(t, v.at)
 
 
 ## The drop with the shortest way to it. The hearth if there is no way to any.
@@ -1318,6 +1359,7 @@ func _think(t: Dictionary) -> void:
 					break
 	if fposmod(clock + t.player * 0.4, THINK * 2.0) < STEP:
 		makes.think(t.player)
+		trade.think(t.player)
 	if t.buildings.all(func(b): return b.done >= 1.0 or b.get("ruin", false) or b.has("army")) and not _expand(t):
 		var next := _next_in_plan(t)
 		if next == "" and people(t.player) >= beds(t.player) and people(t.player) < _most(t):
@@ -1511,6 +1553,24 @@ func _crosses(home: String, ways: Array, cell: Vector2) -> bool:
 	if land.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]:
 		return ways.has("climb") and home != "deep" or ways.has("dig")
 	return ways.has("sea")
+
+
+## The place closest to another one, up to so many metres from it, that a nation can walk to from its hearth. INF if there is none.
+func nearest_ground(player: int, cell: Vector2, meters: float) -> Vector2:
+	var home: String = towns[player].home
+	var wide := _wide_grid(home)
+	var from := _free_cell(wide, Vector2i(hearth(player).at.floor()))
+	if from.x < 0:
+		return Vector2.INF
+	var piece: PackedInt32Array = _pieces[home]
+	var mine := piece[_world.index(from)]
+	var m := _world.cell_meters()
+	var n := int(pow(meters / m, 2.0) / 1.5)
+	for i in n:
+		var c := cell + Vector2.from_angle(i * 2.4) * sqrt(i * 1.5)
+		if _stands(home, c) and piece[_world.index(Vector2i(c.floor()))] == mine:
+			return c
+	return Vector2.INF
 
 
 func _wet(home: String, cell: Vector2) -> bool:

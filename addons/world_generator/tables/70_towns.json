@@ -38,7 +38,7 @@
 			{"name": "Village", "folk": 18},
 			{"name": "Town", "folk": 30}
 		],
-		"plan": ["hut", "camp", "hut", "garden", "hut", "totem", "bench", "guild", "yard", "hut", "camp", "hut", "rock", "garden", "hut", "totem", "hut", "watch_fire", "hut", "thorn_fence", "hut"]
+		"plan": ["hut", "camp", "hut", "garden", "hut", "totem", "bench", "guild", "yard", "market", "hut", "camp", "hut", "rock", "garden", "hut", "totem", "hut", "watch_fire", "hut", "thorn_fence", "hut"]
 	},
 	"town_buildings": [
 		{"id": "hearth", "name": "Hearth", "text": "The heart of your town. All goods are brought here.", "cost": {}, "start": true, "beds": 6, "border": 380, "radius": 30, "drop": true},
