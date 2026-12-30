@@ -54,7 +54,7 @@ func run() -> void:
 		"pc": {"system": "%s %s" % [OS.get_distribution_name(), OS.get_version()], "processor": OS.get_processor_name(), "threads": OS.get_processor_count(),
 			"memory_gb": snappedf(OS.get_memory_info().physical / 1073741824.0, 0.1), "graphics": RenderingServer.get_video_adapter_name(),
 			"driver": " ".join(OS.get_video_adapter_driver_info()), "renderer": RenderingServer.get_current_rendering_driver_name() + " " + RenderingServer.get_current_rendering_method(),
-			"screen": str(DisplayServer.screen_get_size(screen)), "screen_hz": DisplayServer.screen_get_refresh_rate(screen), "godot": Engine.get_version_info().string},
+			"screen": str(DisplayServer.screen_get_size(screen)), "screen_hz": roundi(DisplayServer.screen_get_refresh_rate(screen)), "godot": Engine.get_version_info().string},
 		"settings": {}, "stages": [], "tests": {}, "errors": []}
 	process_frame.connect(_on_frame)
 	if not "noplay" in asked:
@@ -245,7 +245,7 @@ func _count(frames: PackedFloat32Array, gpu: PackedFloat32Array) -> Dictionary:
 	for g in gpu:
 		by_gpu += g
 	return {"frames": frames.size(), "fps": roundi(frames.size() * 1000.0 / sum), "fps_worst_1_percent": snappedf(1000.0 * worst.size() / slow, 0.1),
-		"middle_ms": snappedf(sorted[sorted.size() / 2], 0.1), "worst_ms": roundi(sorted[-1]), "gpu_ms": snappedf(by_gpu / gpu.size(), 0.01),
+		"middle_ms": snappedf(sorted[sorted.size() / 2], 0.1), "worst_ms": roundi(sorted[-1]), "gpu_ms": snappedf(by_gpu / gpu.size(), 0.01) if is_finite(by_gpu) else 0.0,
 		"stops_over_50_ms": stops.size(), "stops": stops.slice(0, 60)}
 
 
