@@ -1,0 +1,7 @@
+{
+	"goals": [
+		{"id": "deposit", "order": 105, "name": "Work a rare deposit", "text": "Flint, hides and bone are found in few places, and better weapons and gangs need them. Open the Land shelf and place the matching building on a deposit inside your border.", "when": {"folk": 10, "built:yard": 1, "free_deposits": 1}, "done": {"deposits": 1}, "show": "deposit"},
+		{"id": "claim", "order": 195, "name": "Claim a far deposit", "text": "March an army to a deposit outside every border, then place a {name:totem} beside it. Your army builds it, and the land around it becomes yours.", "when": {"gangs": 2, "deposits": 1, "far_deposits": 1}, "done": {"claims": 2}, "show": "far_deposit"},
+		{"id": "second_city", "order": 205, "name": "Found a second city", "text": "Place a {name:new_hearth} on free land far from your first town. Three goblins settle there, and you can raise one more army.", "when": {"folk": 22, "cities": [0, 1]}, "done": {"cities": 2}, "show": "shelf:new_hearth"}
+	]
+}

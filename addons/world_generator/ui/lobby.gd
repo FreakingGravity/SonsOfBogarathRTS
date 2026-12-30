@@ -56,6 +56,8 @@ var picked := ""
 var keeps: Array = []
 
 var _stands: Array[WGCreatureStand] = []
+var _photos := WGCardPhotos.new()
+var _tried := ""
 var _hits: Array[Dictionary] = []
 var _over := {}
 var _flag: Texture2D
@@ -108,6 +110,9 @@ func _init(count := 6, roll_seed := 1, with: WGTables = null) -> void:
 	_name.add_theme_color_override("selection_color", Color(0.55, 0.35, 0.75, 0.4))
 	_name.text_submitted.connect(func(_text: String): press("bell"))
 	add_child(_name)
+	WGCardPhotos.forget()
+	_photos.before = func(): return _stands.any(func(s): return not s._wanted.is_empty() and not s.ready_to_see())
+	add_child(_photos)
 	# Whatever is clicked, the letters go on the tag.
 	focus_entered.connect(func(): if step == Step.NAME: _name.grab_focus.call_deferred())
 
@@ -465,6 +470,13 @@ func _process(delta: float) -> void:
 	var there := ((_mouse - _v(GUY + Vector2(180, 160))) / maxf(size.x, 1.0)).limit_length(1.0) if _mouse.x > -500.0 else Vector2.ZERO
 	_look = _look.lerp(there, 1.0 - exp(-delta * 1.6))
 	_others_play(delta)
+	if step == Step.CARDS:
+		# The cards show what each of them would make of the creature as it is now.
+		var n := creatures.nations[0]
+		var now := str([n.cards, n.hand, WGView3D.pixelated])
+		if now != _tried:
+			_tried = now
+			_photos.try_on(creatures, 0, n.hand + n.cards)
 	queue_redraw()
 
 

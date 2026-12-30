@@ -348,8 +348,8 @@ func _grab(t: Dictionary, s: Dictionary) -> void:
 		# Nothing rare here. One sack of whatever they have most of is better than nothing.
 		var goods: Dictionary = towns.towns[them].goods
 		var best := "food"
-		for good in WGTowns.GOODS:
-			if goods[good] > goods[best]:
+		for good in WGTowns.ALL:
+			if goods.get(good, 0.0) > goods[best]:
 				best = good
 		var much := floorf(minf(goods[best], float(rules.sack)))
 		if much > 0.0:

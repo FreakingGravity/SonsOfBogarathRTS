@@ -19,7 +19,8 @@ const SHEETS := {
 	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy", "riders", "siege"]],
 	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]],
 	# More of the same. Pictures that are missing in "models" are looked for here.
-	"defenses": [Vector2(56, 56), ["mason", "turret", "net_cage", "trench", "mine"]]}
+	"defenses": [Vector2(56, 56), ["mason", "turret", "net_cage", "trench", "mine"]],
+	"land": [Vector2(56, 56), ["new_hearth", "flint_pit", "hunting_lodge", "bone_dig", "watch_fire", "thorn_fence", "war_camp", "ancestor_mound", "flint", "hides", "bone"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
 const SENSES := {"eyes": "True sight", "nose": "Scents spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
@@ -394,8 +395,6 @@ static func picture(file: String) -> Texture2D:
 
 ## Draws a small picture from one of the sheets into a box. False if it isn't there.
 static func small(on: CanvasItem, sheet: String, id: String, box: Rect2) -> bool:
-	if sheet == "models" and SHEETS.defenses[1].has(id):
-		sheet = "defenses"
 	var i: int = SHEETS[sheet][1].find(id)
 	var from := picture(sheet + ".png")
 	if i < 0 or from == null:
@@ -403,6 +402,14 @@ static func small(on: CanvasItem, sheet: String, id: String, box: Rect2) -> bool
 	var cell: Vector2 = SHEETS[sheet][0]
 	on.draw_texture_rect_region(from, box, Rect2(Vector2(cell.x * i, 0), cell))
 	return true
+
+
+## Draws a building or a heap of a good, from whichever sheet has it.
+static func model(on: CanvasItem, id: String, box: Rect2) -> bool:
+	for sheet: String in SHEETS:
+		if SHEETS[sheet][0] == Vector2(56, 56) and id in SHEETS[sheet][1]:
+			return small(on, sheet, id, box)
+	return false
 
 
 func _canvas(wide: Vector2, paint: Callable) -> Control:
@@ -442,11 +449,11 @@ func _add_picture(block: Dictionary) -> void:
 
 ## A price as words and small heaps, like on the shelf.
 func _price(cost: Dictionary, after := "") -> Control:
-	var goods: Array = Array(WGTowns.GOODS).filter(func(g): return cost.get(g, 0) > 0)
+	var goods: Array = Array(WGTowns.ALL).filter(func(g): return cost.get(g, 0) > 0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	for good: String in goods:
-		row.add_child(_canvas(Vector2(24, 24), func(on: Control): small(on, "models", good, Rect2(-1, -1, 26, 26))))
+		row.add_child(_canvas(Vector2(24, 24), func(on: Control): model(on, good, Rect2(-1, -1, 26, 26))))
 		row.add_child(_label(number(cost[good]) + "  ", 15))
 	if after != "":
 		var l := _label(after, 14, WGStone.MUTED)
@@ -473,7 +480,7 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					facts.append("one per nation" if b.most == 1 else "%s at most" % number(b.most))
 				var face := _canvas(Vector2(84, 84), func(on: Control):
 					WGStone.plate(on, Rect2(2, 2, 80, 80))
-					small(on, "models", b.id, Rect2(4, 4, 76, 76)))
+					model(on, b.id, Rect2(4, 4, 76, 76)))
 				var rule := str(b.get("rule", "The heart of your town. You begin with it, and all goods are brought here."))
 				_add_row(face, [_name(b.name), _prose(rule), _price(b.get("cost", {}), ", ".join(facts))])
 		"mounts":
@@ -616,3 +623,7 @@ func _add_cards(id: String) -> void:
 	var wide := WGPaper.CARD * _card
 	for one: Array in _faces(id):
 		flow.add_child(_canvas(wide, func(on: Control): WGPaper.card(on, one[0], Rect2(Vector2.ZERO, wide), func(box: Rect2): WGPaper.sign(on, one[1], Color(str(one[0].color)), box))))
+	# Pictures that are still being taken appear one by one.
+	if is_instance_valid(WGCardPhotos.now):
+		for c: Control in flow.get_children():
+			WGCardPhotos.now.taken.connect(c.queue_redraw.unbind(1))
