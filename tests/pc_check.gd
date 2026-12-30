@@ -54,7 +54,7 @@ func run() -> void:
 		"pc": {"system": "%s %s" % [OS.get_distribution_name(), OS.get_version()], "processor": OS.get_processor_name(), "threads": OS.get_processor_count(),
 			"memory_gb": snappedf(OS.get_memory_info().physical / 1073741824.0, 0.1), "graphics": RenderingServer.get_video_adapter_name(),
 			"driver": " ".join(OS.get_video_adapter_driver_info()), "renderer": RenderingServer.get_current_rendering_driver_name() + " " + RenderingServer.get_current_rendering_method(),
-			"screen": str(DisplayServer.screen_get_size(screen)), "screen_hz": roundi(DisplayServer.screen_get_refresh_rate(screen)), "godot": Engine.get_version_info().string},
+			"screen": str(DisplayServer.screen_get_size(screen)), "screen_hz": roundi(clampf(DisplayServer.screen_get_refresh_rate(screen), 0.0, 1000.0)), "godot": Engine.get_version_info().string},
 		"settings": {}, "stages": [], "tests": {}, "errors": []}
 	process_frame.connect(_on_frame)
 	if not "noplay" in asked:
@@ -322,7 +322,7 @@ func _text() -> String:
 	lines.append("| Part | Seconds | Frames per second | Slowest 1% | Longest stop | Stops over 50 ms | Graphics card |")
 	lines.append("|---|---|---|---|---|---|---|")
 	for s: Dictionary in report.stages:
-		lines.append("| %s%s | %s | %s | %s | %s ms | %s | %s ms |" % [s.name, " **(got stuck)**" if s.stuck else "", s.get("seconds", ""), s.get("fps", ""),
+		lines.append("| %s%s | %s | %s | %s | %s ms | %s | %s ms |" % [s.name, " **(stuck or too slow)**" if s.stuck else "", s.get("seconds", ""), s.get("fps", ""),
 			s.get("fps_worst_1_percent", ""), s.get("worst_ms", ""), s.get("stops_over_50_ms", ""), s.get("gpu_ms", "")])
 	lines.append("")
 	if report.tests:

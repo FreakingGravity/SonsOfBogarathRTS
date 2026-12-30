@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Check the game with one click.** `check_my_pc.bat` plays a short match, runs all tests and leaves a report with frame
+  rates, errors and pictures in `check_reports`. `tests/run_fast.gd` runs several test groups at once and picks those that
+  a change can break. The game itself is unchanged.
 - **Markets and trade.** A new building, the Market, lets nations swap goods. Drop goblins on it to make them traders, and
   click it to open or close it, to choose what you sell, keep and buy, and to shut out single nations. Traders walk to other
   markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also
