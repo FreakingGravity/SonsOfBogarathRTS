@@ -1481,7 +1481,7 @@ func shelves() -> PackedStringArray:
 ## A mark over every deposit: what it holds, and in the color of the nation that owns it.
 func _draw_grounds() -> void:
 	_chips.clear()
-	if _settling and view.distance() < 200.0:
+	if view.terrain.relief == null or view.terrain.world == null or _settling and view.distance() < 200.0:
 		return
 	var flat := view.war_map.shown()
 	for i in towns.grounds.size():

@@ -3552,7 +3552,8 @@ func cities() -> void:
 		ok(plots == WGCity.plots(habit, salt) and apart, "%s: the template is always the same, and its plots don't overlap" % habit)
 		ok(plots.filter(func(p): return p.role == "home").size() >= 12 and plots.filter(func(p): return p.role == "work").size() >= 6 and plots.any(func(p): return p.role == "edge"), "%s: it has plots for homes, work and totems" % habit)
 		for kind in t.kinds:
-			if t.kinds[kind].get("start", false):
+			# A new city has no place in the plan of the first one, and pits stand on their deposit.
+			if t.kinds[kind].get("start", false) or t.kinds[kind].get("found", false) or t.kinds[kind].has("on"):
 				continue
 			var some := t.places(0, kind)
 			ok(some.size() > 0 and some.all(func(p): return t._ground_refusal(me, kind, p.at) == "" and t.owner_at(p.at) == 0), "%s: free plots for a %s (%d)" % [habit, kind, some.size()])
@@ -3716,7 +3717,7 @@ func spies() -> void:
 	sp.order(me, {"steal": them})
 	gone.call(func(): return s.phase == "take", 900.0)
 	var had: float = 0.0
-	for good in WGTowns.GOODS:
+	for good in WGTowns.ALL:
 		t.towns[them].goods[good] = 0.0
 	t.towns[them].goods.wood = 90.0
 	ok(gone.call(func(): return sp.carries(s), 60.0) and s.load == {"wood": float(tables.spy.sack)} and t.towns[them].goods.wood < 60.0, "without anything rare it takes one sack")
