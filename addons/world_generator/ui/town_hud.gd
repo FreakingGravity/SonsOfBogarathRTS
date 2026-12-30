@@ -522,9 +522,17 @@ func say(id: int, kind: String) -> void:
 	for s in _says.duplicate():
 		if s.id == id:
 			_says.erase(s)
-	_says.append({"id": id, "text": str(some[_said % some.size()]), "left": SAY_SECONDS})
+	_says.append({"id": id, "text": _spoken(id, kind, str(some[_said % some.size()])), "left": SAY_SECONDS})
 	if _says.size() > 4:
 		_says.pop_front()
+
+
+## Goblins call what they tend by its name.
+func _spoken(id: int, kind: String, line: String) -> String:
+	if kind != "farm":
+		return line
+	var b := towns.building(player, towns.villager(player, id).get("job", {}).get("id", -1))
+	return towns.crops.said(line, towns.crop(player, b.get("at", Vector2.INF)))
 
 
 ## Tells something that must not get lost behind something else.
@@ -1529,7 +1537,7 @@ func _draw_models() -> void:
 	for kind: String in towns.kinds:
 		if not towns.kinds[kind].get("start", false):
 			_order.append(kind)
-			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, {"mine": 0.085, "trench": 0.028, "turret": 0.026, "net_cage": 0.03}.get(towns.kinds[kind].get("works", ""), 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036))])
+			some.append([_shelf_model(kind), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, {"mine": 0.085, "trench": 0.028, "turret": 0.026, "net_cage": 0.03}.get(towns.kinds[kind].get("works", ""), 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036))])
 	for good in WGTowns.ALL:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])
@@ -1592,6 +1600,12 @@ func _draw_models() -> void:
 	_models.add_child(air)
 	WGView3D.smoothen(_models, 0.0 if WGView3D.pixelated else 1.5)
 	_cut_out(_models)
+
+
+func _shelf_model(kind: String) -> ArrayMesh:
+	if kind == "garden":
+		return WGCropMeshes.garden(towns.crop(player), towns.age_of(player))
+	return WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model()
 
 
 func _hut_model() -> ArrayMesh:
@@ -2044,14 +2058,15 @@ func _draw_card(kind: String, under: Rect2, short: String) -> void:
 	var k: Dictionary = towns.kinds[kind]
 	var wide := 250.0
 	var home := towns.makes.base(player, "home") if kind == "hut" and towns.makes else {}
-	var texts := [str(home.get("text", k.get("text", ""))), str(home.get("rule", k.get("rule", ""))), short]
+	var strain := towns.crops.strain(towns.crop(player)) if k.get("farm", "") == "food" else {}
+	var texts := [str(strain.get("text", home.get("text", k.get("text", "")))), str(home.get("rule", k.get("rule", ""))), short]
 	var high := 34.0
 	for text: String in texts:
 		if text != "":
 			high += WGStone.lines_high(text, 17, wide - 20.0) + 5.0
 	var box := Rect2(clampf(under.get_center().x - wide * 0.5, 8.0, size.x - wide - 8.0), under.position.y - high - 14.0, wide, high)
 	_sheet(box)
-	WGStone.heading(self, box.position + Vector2(10, 23), k.name if home.is_empty() else home.name, 21)
+	WGStone.heading(self, box.position + Vector2(10, 23), towns.name_of(player, kind) if home.is_empty() else home.name, 21)
 	var y := box.position.y + 30.0
 	for i in 3:
 		if texts[i] != "":
@@ -2333,7 +2348,7 @@ func _order_text(target: Dictionary) -> String:
 		if b.done < 1.0:
 			return "Build it"
 		if k.has("farm"):
-			return "Work here" if k.has("on") else "Tend the mushrooms"
+			return "Work here" if k.has("on") else "Tend the " + _crop_word(player, b)
 		if k.get("trade", false):
 			return "Trade with other nations"
 		if k.has("crew"):
@@ -2342,14 +2357,19 @@ func _order_text(target: Dictionary) -> String:
 	return "Stand here" if target else ""
 
 
+func _crop_word(who: int, b: Dictionary) -> String:
+	return towns.crops.strain(towns.crop(who, b.at)).get("many", "crops")
+
+
 ## What a villager is doing, in a few words.
 func describe(who: int, id: int) -> String:
 	var v := towns.villager(who, id)
 	if v.is_empty():
 		return ""
-	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls to the hearth", "man": "Mans the ballista", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
-	if v.job.get("do", "") == "farm" and towns.kinds[towns.building(who, v.job.id).kind].has("on"):
-		text = "Works at the %s" % towns.kinds[towns.building(who, v.job.id).kind].name
+	var text: String = {"gather": "Gathers", "build": "Builds", "haul": "Hauls to the hearth", "man": "Mans the ballista", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
+	if v.job.get("do", "") == "farm":
+		var there := towns.building(who, v.job.id)
+		text = "Works at the %s" % towns.kinds[there.kind].name if towns.kinds[there.kind].has("on") else "Tends the " + _crop_word(who, there)
 	if v.has("deal"):
 		text = "On the way to trade with nation %d" % (v.deal.them + 1)
 	elif v.job.get("do", "") == "trade" and v.phase == "back":
@@ -2386,7 +2406,7 @@ func describe_building(who: int, id: int) -> String:
 	if b.is_empty():
 		return ""
 	var k: Dictionary = towns.kinds[b.kind]
-	var text: String = k.name if b.kind != "hut" or towns.makes.base(who, "home").is_empty() else str(towns.makes.base(who, "home").name)
+	var text: String = towns.name_of(who, b.kind, b.at) if b.kind != "hut" or towns.makes.base(who, "home").is_empty() else str(towns.makes.base(who, "home").name)
 	if b.get("ruin", false):
 		if who == player:
 			var why := towns.makes.ruin_refusal(player, b)

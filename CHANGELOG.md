@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Every race grows its own crop, and every region its own strain.** Two-legged goblins keep their mushrooms. Four-legged ones
+  grow grain, winged ones sunflowers, gloomwings berries, serpents gourds, many-legged ones bean pods, diggers roots, swimmers kelp
+  and Claw Brutes clams. In dry, cold, wet, burnt, cave and sea regions the plants, the beds, the fence and the name change: grain is
+  Barley on grassland and Red Millet in the savanna. The large fields around a city show the same crop. Only looks and names follow
+  from it, the food stays the same. See `73_crops.json`.
 - **New ways to win an island.** Control more than half of all bogarite nodes for 90 seconds, or beat every other nation by
   taking all embers of its hearth and its other cities. The wins by three embers, by a great city and by time on crystals
   are gone. An army takes a node by standing on it for 15 seconds, and the node stays yours when the army leaves. Banners

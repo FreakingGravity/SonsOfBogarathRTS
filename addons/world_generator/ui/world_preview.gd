@@ -304,6 +304,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	if _sails and _runs_on and not _towns.towns.is_empty():
 		_towns.towns[0].auto = true
 	_towns.habit_ids = _creatures.habits(tables.habits)
+	_towns.crops.eaten = _creatures.eats(tables.crops)
 	_towns.sharp = _creatures.sharp()
 	_towns.natures = _creatures.natures(_towns.rules.get("nature", {}))
 	_space.towns.world = w
@@ -1376,11 +1377,13 @@ func _build_ui() -> void:
 	_creature_tools.look_at.connect(_look_at)
 	_creature_tools.changed.connect(func():
 		_space.herds.show_world(world)
-		var before := _towns.habit_ids
-		_towns.habit_ids = _creatures.habits(WGTables.load_default().habits)
+		var before := [_towns.habit_ids, _towns.crops.eaten]
+		var tables_now := WGTables.load_default()
+		_towns.habit_ids = _creatures.habits(tables_now.habits)
+		_towns.crops.eaten = _creatures.eats(tables_now.crops)
 		_towns.sharp = _creatures.sharp()
 		_towns.natures = _creatures.natures(_towns.rules.get("nature", {}))
-		if _towns.habit_ids != before:
+		if [_towns.habit_ids, _towns.crops.eaten] != before:
 			_town_hud.show_models()
 		_space.towns.dress_up()
 		_space.wake())

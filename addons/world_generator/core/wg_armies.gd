@@ -1129,7 +1129,7 @@ func _land_of(war: Dictionary) -> Dictionary:
 		for b: Dictionary in t.buildings:
 			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < WGBattleField.LARGEST and not towns.kinds[b.kind].has("works"):
 				some.append({"kind": b.kind, "at": b.at, "turn": b.turn, "radius": float(towns.kinds[b.kind].radius), "player": t.player,
-					"habit": towns.habit(t.player), "age": towns.age_of(t.player), "base": towns.makes.base(t.player, "home").get("id", "")})
+					"habit": towns.habit(t.player), "crop": towns.crop(t.player, b.at), "age": towns.age_of(t.player), "base": towns.makes.base(t.player, "home").get("id", "")})
 	return {"at": war.at, "come": war.come, "home": _home_of(war), "buildings": some, "more": defense.on_field(war),
 		"mound": float(_tables.battle.types[war.type].get("mound", 0.0))}
 

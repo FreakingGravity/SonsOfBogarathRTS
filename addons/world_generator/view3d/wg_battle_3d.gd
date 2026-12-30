@@ -151,7 +151,7 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 	for b in battle.field.buildings:
 		var key := _house_key(b)
 		if not _many.has(key):
-			_add(key, (WGMakeMeshes.home(b.base) if b.get("base", "") in ["hide_tent", "mud_den"] else WGCityMeshes.hut(b.habit, b.age)) if b.kind == "hut" else WGTownMeshes.building(b.kind, b.age), _look)
+			_add(key, (WGMakeMeshes.home(b.base) if b.get("base", "") in ["hide_tent", "mud_den"] else WGCityMeshes.hut(b.habit, b.age)) if b.kind == "hut" else (WGCropMeshes.garden(b.crop, b.age) if b.kind == "garden" else WGTownMeshes.building(b.kind, b.age)), _look)
 	for key: String in _many:
 		if key.begins_with("house_"):
 			rows[key] = PackedFloat32Array()
@@ -162,7 +162,7 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 
 
 func _house_key(b: Dictionary) -> String:
-	return "house_%s_%d_%s" % [b.kind, b.age, b.habit + b.get("base", "") if b.kind == "hut" else ""]
+	return "house_%s_%d_%s" % [b.kind, b.age, b.habit + b.get("base", "") if b.kind == "hut" else b.crop if b.kind == "garden" else ""]
 
 
 func refresh(sketch: bool, delta: float) -> void:

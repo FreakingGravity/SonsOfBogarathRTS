@@ -324,6 +324,17 @@ func habits(list: Array) -> PackedStringArray:
 	return out
 
 
+## What every nation eats, by its creature. list comes from the roll tables, see WGCrops.
+func eats(list: Array) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for player in nations.size():
+		var body: String = nations[player].body
+		if body == "" and player > 0:
+			body = _own_choice(player)
+		out.append(WGCrops.eaten_by(body, animals.get(body, {}).get("body", ""), list))
+	return out
+
+
 ## The nations whose creature sees so well that nothing stays hidden from it.
 func sharp() -> Array:
 	return range(nations.size()).filter(func(p): return creature(p).get("traits", {}).get("sight", 1.0) >= TRUE_SIGHT)

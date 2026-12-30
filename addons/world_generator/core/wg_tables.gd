@@ -32,6 +32,9 @@ var defense := {}
 var town_lines := {}
 ## Markets, and what goods are worth. See WGTrade and 72_trade.json.
 var trade := {}
+## What every kind of creature grows and eats in every region. See WGCrops and 73_crops.json.
+var crops: Array[Dictionary] = []
+var crop_rules := {}
 ## How towns grow into cities. See WGCity and 95_cities.json.
 var city := {}
 var habits: Array[Dictionary] = []
@@ -97,7 +100,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices], ["make_bases", make_bases], ["make_parts", make_parts], ["goals", goals], ["ways", ways]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["crops", crops], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices], ["make_bases", make_bases], ["make_parts", make_parts], ["goals", goals], ["ways", ways]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -107,7 +110,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["trade", trade], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes], ["research", research], ["defense", defense]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["trade", trade], ["city", city], ["crop_rules", crop_rules], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes], ["research", research], ["defense", defense]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -435,6 +438,8 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		_check_trade()
 	if not city.is_empty():
 		_check_city()
+	if not crops.is_empty():
+		_check_crops()
 	if not defense.is_empty():
 		_check_defense(known)
 
@@ -505,6 +510,33 @@ func _check_city() -> void:
 			for id in h.get(pair[0], []):
 				if not pair[1].any(func(e): return e.id == id):
 					errors.append("%s: unknown %s \"%s\"" % [title, pair[0], id])
+
+
+func _check_crops() -> void:
+	for region: String in crop_rules.get("regions", {}):
+		if not region in WGCrops.REGIONS:
+			errors.append("Crops: a region must be one of %s" % ", ".join(WGCrops.REGIONS))
+		for id in crop_rules.regions[region]:
+			if not biomes.any(func(b): return b.id == id):
+				errors.append("Crops: unknown biome \"%s\"" % id)
+	for zone: String in crop_rules.get("zones", {}):
+		if not crop_rules.zones[zone] in WGCrops.REGIONS:
+			errors.append("Crops: zone \"%s\" must have one of %s" % [zone, ", ".join(WGCrops.REGIONS)])
+	for c in crops:
+		var title := "Crop \"%s\"" % c.id
+		if not c.id in WGCrops.FORMS:
+			errors.append("%s: id must be one of %s" % [title, ", ".join(WGCrops.FORMS)])
+		if str(c.get("patch", "")).count("%s") != 1:
+			errors.append(title + ": patch needs one %s for the name")
+		if str(c.get("text", "")) == "":
+			errors.append(title + " needs a text")
+		for id in c.get("bodies", []):
+			if not bodies.any(func(b): return b.id == id):
+				errors.append("%s: unknown body \"%s\"" % [title, id])
+		for region in WGCrops.REGIONS:
+			var s: Variant = c.get("strains", {}).get(region)
+			if not s is Dictionary or not ["name", "many"].all(func(k): return str(s.get(k, "")) != "") or not ["main", "leaf", "mark"].all(func(k): return Color.html_is_valid(str(s.get(k, "")))):
+				errors.append("%s: the strain of %s needs name, many, main, leaf and mark" % [title, region])
 
 
 func _check_battles() -> void:

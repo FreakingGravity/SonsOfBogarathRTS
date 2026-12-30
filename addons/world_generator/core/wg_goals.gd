@@ -234,7 +234,7 @@ func _word(key: String, player: int) -> String:
 	if key == "rival":
 		return str(danger(player).player + 1)
 	if key.begins_with("name:"):
-		return towns.kinds.get(key.trim_prefix("name:"), {}).get("name", "")
+		return towns.name_of(player, key.trim_prefix("name:"))
 	if key.begins_with("min:"):
 		return str(roundi(fact(key.trim_prefix("min:"), player) / 60.0))
 	return str(int(fact(key, player)))

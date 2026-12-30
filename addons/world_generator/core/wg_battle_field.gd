@@ -74,7 +74,7 @@ static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, so
 	for b: Dictionary in some:
 		var at: Vector2 = b.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
 		if at.distance_to(f.middle) < f.arena:
-			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius), "player": int(b.get("player", 0)), "habit": str(b.get("habit", "crowd")), "age": int(b.get("age", 0)), "base": str(b.get("base", ""))})
+			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius), "player": int(b.get("player", 0)), "habit": str(b.get("habit", "crowd")), "crop": str(b.get("crop", WGCrops.USUAL)), "age": int(b.get("age", 0)), "base": str(b.get("base", ""))})
 	for o: Dictionary in more.get("works", []):
 		var at: Vector2 = o.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
 		if at.distance_to(f.middle) < f.arena:
