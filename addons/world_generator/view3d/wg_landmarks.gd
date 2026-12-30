@@ -1,11 +1,13 @@
 @tool
 class_name WGLandmarks
 extends Node3D
-## Bogarite crystals, the towers on them, and the shrines and workshops of the nations, for the 3D view. They grow with distance, so they
-## can still be found from high above the map.
+## Bogarite crystals, the towers on them, and the shrines and workshops of the nations, for the 3D view. They grow with
+## distance, so they can still be found from high above the map. In a match only what a nation has built is there, where
+## it was built. Maps without towns have one of each for every nation, to try things out in the World tab.
 
 ## Height of a shrine and radius of the largest ball in a pile, in metres.
 const SHRINE := 46.0
+const TOWN_SHRINE := 34.0
 const BALL := 9.0
 ## How high the dragon lies on its hoard, in metres.
 const HOARD_TOP := 13.0
@@ -32,6 +34,11 @@ var dragon: WGDragon:
 		dragon = d
 		dirty = true
 var visitors: WGVisitors
+## The towns of a match, or null.
+var towns: WGTowns:
+	set(t):
+		towns = t
+		dirty = true
 var world: WGWorld:
 	set(w):
 		world = w
@@ -156,22 +163,28 @@ func refresh(sketch: bool) -> void:
 			var tier: int = mini(bogarite.towers[c.id].tier, _towers.size() - 1)
 			working = working or far < ALIVE
 			_put_tower(c.id, tier, at, r / BALL, full, [towers[tier], hoops, tanks, balls, glows])
+	var parts := {"refinery": refineries, "assembly": assemblies, "storage": storages, "claws": claws, "tanks": tanks, "balls": balls, "glows": glows, "shrine": shrines}
+	var match_on: bool = towns != null and towns.exists() and bogarite != null and bogarite.matched
+	if match_on:
+		for t: Dictionary in towns.towns:
+			if WGWorld.layer_of(t.home) != layer or t.player >= bogarite.nations.size():
+				continue
+			for b: Dictionary in t.buildings:
+				var what: String = towns.kinds[b.kind].get("works", "")
+				if b.done < 1.0 or b.get("ruin", false) or what in ["", "tower"]:
+					continue
+				var at := terrain.to_world(b.at, true)
+				var far := terrain.camera.position.distance_to(at)
+				_put_works(what, t.player, at, b.turn, clampf(far / NEAR, 1.0, WGTowns3D.MOST), far, parts)
 	if layer <= 0:
-		for s in world.shrines:
+		for s in world.shrines if not match_on else []:
 			if s.get("layer", -1) != layer:
 				continue
 			var at := _ground(s.pos)
 			var far := terrain.camera.position.distance_to(at)
-			var tall := SHRINE * _growth(far)
-			_put(shrines, at, Vector3.ZERO, tall, Vector4(1.0, 1.0, 0.0, 0.0), Color.WHITE)
-			var laid: int = bogarite.nations[s.player].shrine if bogarite and s.player < bogarite.nations.size() else 0
-			moving = moving or (laid > 0 and far < ALIVE)
-			for i in mini(laid, SOCKETS.size()):
-				var off := SOCKETS[i] * tall
-				_put(balls, at, off, SOCKET_BALL * tall, Vector4(off.x, off.z, 0.6, i * 2.0), color)
-				_put(glows, at, off, SOCKET_BALL * tall * 3.6, Vector4(off.x, off.z, 0.55, 0), color)
+			_put_shrine(s.player, at, 0.0, SHRINE * _growth(far), far, parts)
 			if bogarite and s.player < bogarite.nations.size():
-				_put_workshop(s, [refineries, assemblies, storages, claws, tanks, balls, glows])
+				_put_workshop(s, parts)
 		if layer < 0 and dragon and dragon.exists() and not dragon.nations.is_empty():
 			_put_lair([hoards, balls, glows])
 	var pairs: Array[Array] = [[_shrines, shrines], [_beds, beds], [_balls, balls], [_glows, glows], [_tanks, tanks], [_hoops, hoops],
@@ -260,69 +273,86 @@ func _put_tower(id: int, tier: int, at: Vector3, s: float, full: float, rows: Ar
 			_put(rows[4], at, off, post.z * s * 3.0, Vector4(off.x, off.z, 0.15 + 0.35 * pull, 0), color)
 
 
-## Refinery, orb assembly and orb storage of one nation. They show its power, the sphere under way and
-## the spheres in stock.
-func _put_workshop(shrine: Dictionary, rows: Array) -> void:
+## The shrine with the spheres that were laid on it.
+func _put_shrine(player: int, at: Vector3, turn: float, tall: float, far: float, rows: Dictionary) -> void:
+	_put(rows.shrine, at, Vector3.ZERO, tall, Vector4(1.0, 1.0, turn, 0.0), Color.WHITE)
+	var laid: int = bogarite.nations[player].shrine if bogarite and player < bogarite.nations.size() else 0
+	moving = moving or (laid > 0 and far < ALIVE)
+	for i in mini(laid, SOCKETS.size()):
+		var off := (SOCKETS[i] * tall).rotated(Vector3.UP, -turn)
+		_put(rows.balls, at, off, SOCKET_BALL * tall, Vector4(off.x, off.z, 0.6, i * 2.0), color)
+		_put(rows.glows, at, off, SOCKET_BALL * tall * 3.6, Vector4(off.x, off.z, 0.55, 0), color)
+
+
+## Refinery, orb assembly and orb storage of one nation around its shrine, on maps without towns.
+func _put_workshop(shrine: Dictionary, rows: Dictionary) -> void:
 	if not _spots.has(shrine.player):
 		_spots[shrine.player] = WGBogarite.workshop_spots(world, shrine)
-	var n := bogarite.nations[shrine.player]
-	var rules := bogarite.rules
-	var busy: bool = n.distilling > 0.0
-	var home := _ground(shrine.pos)
-	var far := terrain.camera.position.distance_to(home)
+	var far := terrain.camera.position.distance_to(_ground(shrine.pos))
 	var s := _growth(far)
-	moving = moving or far < ALIVE
-	working = working or far < ALIVE
-	var done: float = 1.0 - n.distilling / maxf(rules.distill_seconds, 0.001) if busy else 0.0
-	var places: Array[Vector3] = []
 	for i in 3:
 		var flat: Vector2 = _spots[shrine.player][i]
 		if s > 1.0:
 			# From far away they grow like everything else, so they move apart as well.
 			var middle := Vector2(shrine.pos) + Vector2(0.5, 0.5)
 			flat = (middle + (flat - middle) * s).clamp(Vector2.ONE, Vector2.ONE * (world.size - 1))
-		places.append(terrain.to_world(flat, true))
-	# All of them face the camera's side of the shrine as it was laid out: away from the arch.
-	for i in 3:
-		_put(rows[i], places[i], Vector3.ZERO, s, Vector4(1.0, 1.0, 0.0, 0.0), Color.WHITE)
-	# The refinery fills up with gathered power, and boils it down.
-	var tank := WGBuildingMeshes.TANK
-	var level := clampf(n.power / maxf(rules.sphere_power, 1.0), 0.0, 1.0) * 0.9
-	if busy:
-		level = maxf(level, 0.9 * (1.0 - done))
-	_put_tank(rows[4], places[0], Vector3(0, tank.foot, 0) * s, tank.radius * s, tank.tall * s, level, shrine.player, 1.0 if busy else 0.0)
-	var side := WGBuildingMeshes.SIDE_TANK
-	_put_tank(rows[4], places[0], side.at * s, side.radius * s, side.tall * s, 0.25 + 0.6 * sin(done * PI), shrine.player + 3.0, 0.5 if busy else 0.0)
-	_put(rows[6], places[0], Vector3(0, tank.foot + tank.tall * 0.5, 0) * s, tank.tall * s, Vector4(0, 0, (0.15 + 0.35 * float(busy)) * minf(level + 0.3, 1.0), 0), color)
-	var fire := Vector3(0, 7.0, 13.0) * s
-	var flicker := 0.8 + 0.2 * sin(clock * 11.0) * sin(clock * 7.3)
-	_put(rows[6], places[0], fire, 12.0 * s, Vector4(fire.x, fire.z, (0.75 if busy else 0.3) * flicker, 0), Color(1.0, 0.5, 0.15))
-	# The assembly: the claw sets down an empty orb, it fills, and the claw takes it away.
-	var cup := WGBuildingMeshes.CUP
-	var lift := WGBuildingMeshes.LIFT
-	var claw := lift
-	var orb := 0.0
-	var filled := 0.0
-	if busy:
-		claw = lift * maxf(maxf(1.0 - smoothstep(0.02, 0.12, done), smoothstep(0.16, 0.24, done) * (1.0 - smoothstep(0.82, 0.89, done))), smoothstep(0.92, 1.0, done))
-		orb = lift * maxf(1.0 - smoothstep(0.02, 0.12, done), smoothstep(0.92, 1.0, done))
-		filled = 0.62 * smoothstep(0.26, 0.80, done)
-		_put(rows[5], places[1], Vector3(0, cup + orb, 0) * s, WGBuildingMeshes.ORB * s, Vector4(0, 0, filled, shrine.player), color)
-		_put(rows[6], places[1], Vector3(0, cup + orb, 0) * s, WGBuildingMeshes.ORB * 3.2 * s, Vector4(0, 0, 0.08 + 0.8 * filled, 0), color)
-		if done > 0.25 and done < 0.81:
-			var foot := cup + WGBuildingMeshes.ORB * 0.9
-			_put_tank(rows[4], places[1], Vector3(0, foot, 0) * s, 0.75 * s, (WGBuildingMeshes.SPOUT + 1.0 - foot) * s, 1.0, clock * 3.0, 1.0)
-	_put(rows[3], places[1], Vector3(0, cup + claw, 0) * s, s, Vector4(1.0, 1.0, 0.0, 0.0), Color.WHITE)
-	for x: float in [-8.4, 8.4]:
-		var lamp := Vector3(x, 22.4, 3.4) * s
-		_put(rows[6], places[1], lamp, 6.0 * s, Vector4(lamp.x, lamp.z, 0.45, 0), Color(1.0, 0.72, 0.35))
-	# The storage.
-	for i in mini(n.spheres, WGBuildingMeshes.RACK.size()):
-		var off := WGBuildingMeshes.RACK[i] * s
-		_put(rows[5], places[2], off, WGBuildingMeshes.RACK_BALL * s, Vector4(off.x, off.z, 0.6, i * 2.0), color)
-		_put(rows[6], places[2], off, WGBuildingMeshes.RACK_BALL * 3.0 * s, Vector4(off.x, off.z, 0.4, 0), color)
-	var light := Vector3(-11.6, 24.4, 9.6) * s
-	_put(rows[6], places[2], light, 7.0 * s, Vector4(light.x, light.z, 0.45, 0), Color(1.0, 0.72, 0.35))
+		_put_works(["refinery", "assembly", "storage"][i], shrine.player, terrain.to_world(flat, true), 0.0, s, far, rows)
+
+
+## One building of the works. They show the power of the nation, the sphere under way and the spheres in stock.
+func _put_works(what: String, player: int, at: Vector3, turn: float, s: float, far: float, rows: Dictionary) -> void:
+	if what == "shrine":
+		_put_shrine(player, at, turn, TOWN_SHRINE * s, far, rows)
+		return
+	if not rows.has(what):
+		return
+	var n := bogarite.nations[player]
+	var busy: bool = n.distilling > 0.0
+	moving = moving or far < ALIVE
+	working = working or far < ALIVE
+	var done: float = 1.0 - n.distilling / maxf(bogarite.rule("distill_seconds"), 0.001) if busy else 0.0
+	_put(rows[what], at, Vector3.ZERO, s, Vector4(1.0, 1.0, turn, 0.0), Color.WHITE)
+	var out := func(off: Vector3) -> Vector3: return off.rotated(Vector3.UP, -turn) * s
+	match what:
+		"refinery":
+			# It fills up with gathered power, and boils it down.
+			var tank := WGBuildingMeshes.TANK
+			var level := clampf(n.power / maxf(n.get("cap", 0.0) if bogarite.matched else bogarite.rule("sphere_power"), 1.0), 0.0, 1.0) * 0.9
+			if busy and not bogarite.matched:
+				level = maxf(level, 0.9 * (1.0 - done))
+			var boils := busy or bogarite.matched and n.power > 0.0
+			_put_tank(rows.tanks, at, Vector3(0, tank.foot, 0) * s, tank.radius * s, tank.tall * s, level, player, 1.0 if boils else 0.0)
+			var side := WGBuildingMeshes.SIDE_TANK
+			_put_tank(rows.tanks, at, out.call(side.at), side.radius * s, side.tall * s, 0.25 + 0.6 * sin((done if busy else fposmod(clock * 0.05, 1.0) * float(boils)) * PI), player + 3.0, 0.5 if boils else 0.0)
+			_put(rows.glows, at, Vector3(0, tank.foot + tank.tall * 0.5, 0) * s, tank.tall * s, Vector4(0, 0, (0.15 + 0.35 * float(boils)) * minf(level + 0.3, 1.0), 0), color)
+			var fire: Vector3 = out.call(Vector3(0, 7.0, 13.0))
+			var flicker := 0.8 + 0.2 * sin(clock * 11.0) * sin(clock * 7.3)
+			_put(rows.glows, at, fire, 12.0 * s, Vector4(fire.x, fire.z, (0.75 if boils else 0.3) * flicker, 0), Color(1.0, 0.5, 0.15))
+		"assembly":
+			# The claw sets down an empty orb, it fills, and the claw takes it away.
+			var cup := WGBuildingMeshes.CUP
+			var lift := WGBuildingMeshes.LIFT
+			var claw := lift
+			if busy:
+				claw = lift * maxf(maxf(1.0 - smoothstep(0.02, 0.12, done), smoothstep(0.16, 0.24, done) * (1.0 - smoothstep(0.82, 0.89, done))), smoothstep(0.92, 1.0, done))
+				var orb := lift * maxf(1.0 - smoothstep(0.02, 0.12, done), smoothstep(0.92, 1.0, done))
+				var filled := 0.62 * smoothstep(0.26, 0.80, done)
+				_put(rows.balls, at, Vector3(0, cup + orb, 0) * s, WGBuildingMeshes.ORB * s, Vector4(0, 0, filled, player), color)
+				_put(rows.glows, at, Vector3(0, cup + orb, 0) * s, WGBuildingMeshes.ORB * 3.2 * s, Vector4(0, 0, 0.08 + 0.8 * filled, 0), color)
+				if done > 0.25 and done < 0.81:
+					var foot := cup + WGBuildingMeshes.ORB * 0.9
+					_put_tank(rows.tanks, at, Vector3(0, foot, 0) * s, 0.75 * s, (WGBuildingMeshes.SPOUT + 1.0 - foot) * s, 1.0, clock * 3.0, 1.0)
+			_put(rows.claws, at, Vector3(0, cup + claw, 0) * s, s, Vector4(1.0, 1.0, turn, 0.0), Color.WHITE)
+			for x: float in [-8.4, 8.4]:
+				var lamp: Vector3 = out.call(Vector3(x, 22.4, 3.4))
+				_put(rows.glows, at, lamp, 6.0 * s, Vector4(lamp.x, lamp.z, 0.45, 0), Color(1.0, 0.72, 0.35))
+		"storage":
+			for i in mini(n.spheres, WGBuildingMeshes.RACK.size()):
+				var off: Vector3 = out.call(WGBuildingMeshes.RACK[i])
+				_put(rows.balls, at, off, WGBuildingMeshes.RACK_BALL * s, Vector4(off.x, off.z, 0.6, i * 2.0), color)
+				_put(rows.glows, at, off, WGBuildingMeshes.RACK_BALL * 3.0 * s, Vector4(off.x, off.z, 0.4, 0), color)
+			var light: Vector3 = out.call(Vector3(-11.6, 24.4, 9.6))
+			_put(rows.glows, at, light, 7.0 * s, Vector4(light.x, light.z, 0.45, 0), Color(1.0, 0.72, 0.35))
 
 
 func _spin(id: int) -> float:

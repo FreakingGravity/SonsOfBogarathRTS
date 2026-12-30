@@ -380,3 +380,103 @@ static func ring(m: WGPropMeshes, y: float, r: float, thick: float, color: Color
 static func _way(i: int, of: int, turn := 0.0) -> Vector3:
 	var a := TAU * (i + turn) / of
 	return Vector3(cos(a), 0, sin(a))
+
+
+## Steps, an altar and a pointed arch: the shrine of WGLandmarks in metres.
+static func shrine() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.append_from(WGLandmarks._shrine_mesh(), 0, Transform3D(Basis.from_scale(Vector3.ONE * WGLandmarks.TOWN_SHRINE), Vector3.ZERO))
+	return tool.commit()
+
+
+## A warm green pool in a ring of smooth stones, with eggs in the mud and one that has already had enough of it.
+static func pool() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.shadow(14.0, 12.0)
+	m.cone(Vector3(0, -12, 0), 19.0, 17.0, 13.0, Color("#6f4629"), 13, 0.07)
+	m.cone(Vector3(0, 0.8, 0), 13.4, 13.4, 0.9, Color("#5c7f2a"), 13)
+	m.cone(Vector3(-1.0, 1.1, 0.6), 10.0, 10.0, 0.9, Color("#8fae4a"), 12)
+	m.cone(Vector3(-2.0, 1.4, 1.2), 5.6, 5.6, 0.9, Color("#b9d060"), 11)
+	for i in 13:
+		var way := _way(i, 13)
+		var s := 2.4 + 0.9 * ((i * 5) % 3)
+		m.blob(way * 14.4 + Vector3(0, 1.4, 0), Vector3(s, s * 0.8, s), [STONE, STONE_MID, STONE_DARK][i % 3], 0.12, 8, 5)
+	# Bubbles.
+	for i in 5:
+		m.blob(Vector3(cos(i * 2.4) * (3.0 + i), 2.5, sin(i * 2.4) * (3.0 + i)), Vector3.ONE * (0.6 + 0.25 * (i % 3)), Color("#dbe99a"), 0.0, 7, 4)
+	# A nest of eggs, spotted, at the back.
+	m.cone(Vector3(5.5, 1.2, -6.5), 6.4, 5.0, 2.6, STRAW.darkened(0.1), 10, 0.14)
+	for i in 6:
+		var at := Vector3(5.5, 5.2, -6.5) + _way(i, 5) * (2.9 if i < 5 else 0.0) + Vector3(0, 1.6 if i == 5 else 0.0, 0)
+		m.blob(at, Vector3(1.8, 2.5, 1.8), CREAM if i % 2 else Color("#d9dcae"), 0.0, 9, 7)
+		m.blob(at + Vector3(-0.6, 0.8, 1.35), Vector3(0.6, 0.7, 0.4), Color("#7d9f3f"), 0.1, 6, 4)
+		m.blob(at + Vector3(0.7, -0.4, 1.45), Vector3(0.45, 0.5, 0.35), Color("#7d9f3f"), 0.1, 6, 4)
+	# Somebody looks out of a broken one, unimpressed.
+	var egg := Vector3(-7.4, 2.6, -5.0)
+	m.cone(egg - Vector3(0, 1.0, 0), 2.2, 3.4, 3.6, CREAM, 9, 0.12)
+	m.blob(egg + Vector3(0, 4.2, 0), Vector3(2.7, 2.4, 2.4), Color("#86a838"), 0.05, 10, 7)
+	m.blob(egg + Vector3(0, 3.6, 2.6), Vector3(0.8, 0.8, 1.5), Color("#a9c24e"), 0.05, 7, 5)
+	for side: float in [-1.0, 1.0]:
+		m.limb(egg + Vector3(side * 2.2, 4.6, 0), egg + Vector3(side * 6.0, 5.6, 0.6), 0.9, Color("#7d9f3f"), 5)
+		m.blob(egg + Vector3(side * 1.1, 4.9, 2.0), Vector3(0.6, 0.55, 0.4), Color("#f0d66a"), 0.0, 7, 4)
+		m.blob(egg + Vector3(side * 1.1, 5.35, 2.05), Vector3(0.75, 0.35, 0.5), Color("#5c7f2a"), 0.0, 7, 4)
+	# Reeds, and a ladle on a post for the one who stirs.
+	for i in 9:
+		var foot := Vector3(-11.0 + (i % 3) * 1.6, 1.0, 6.0 + (i / 3) * 1.8)
+		m.leaf(foot, Vector3(0.12 * (i % 3 - 1), 1, 0.1), 9.0 + i % 4, 0.6, Color("#7d9f3f") if i % 2 else Color("#5c7f2a"))
+		if i % 3 == 0:
+			m.blob(foot + Vector3(0, 9.4, 0.4), Vector3(0.7, 1.8, 0.7), WOOD_DARK, 0.0, 6, 5)
+	m.cone(Vector3(11.5, 1.0, 6.5), 0.8, 0.6, 13.0, WOOD, 6, 0.05)
+	m.limb(Vector3(11.5, 12.6, 6.5), Vector3(5.0, 3.0, 4.5), 0.6, WOOD_DARK, 5)
+	m.blob(Vector3(4.6, 2.6, 4.4), Vector3(1.6, 1.1, 1.6), WOOD, 0.05, 8, 4)
+	return m.mesh()
+
+
+## A slip of logs with the ribs of something large on it, under a crane.
+static func shipyard() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.shadow(18.0, 34.0)
+	m.cone(Vector3(0, -14, 0), 25.0, 23.4, 15.0, Color("#845634"), 13, 0.06)
+	# The slip.
+	for i in 7:
+		var z := -15.0 + i * 5.2
+		m.limb(Vector3(-10.0, 2.2, z), Vector3(8.0, 2.2, z), 1.2, WOOD_DARK if i % 2 else WOOD, 7)
+	for x: float in [-6.0, 4.0]:
+		m.limb(Vector3(x, 3.8, -18.0), Vector3(x, 3.8, 19.0), 1.0, WOOD, 6)
+	# Keel and ribs, planked on one side only.
+	m.limb(Vector3(-1, 5.4, -17.0), Vector3(-1, 5.4, 15.0), 1.4, WOOD_DARK, 7)
+	for i in 7:
+		var t := i / 6.0
+		var wide := 3.0 + sin(t * PI) * 6.0
+		var z := lerpf(-15.0, 13.0, t)
+		for side: float in [-1.0, 1.0]:
+			var low := Vector3(-1 + side * wide * 0.75, 7.0, z)
+			m.limb(Vector3(-1, 5.6, z), low, 0.9, CREAM.darkened(0.05), 5)
+			m.limb(low, Vector3(-1 + side * wide, 15.0, z), 0.8, CREAM.darkened(0.05), 5)
+	for k in 4:
+		for i in 5:
+			var a := i / 6.0
+			var b := (i + 1) / 6.0
+			var y := 7.4 + k * 1.9
+			if i + k > 5:
+				continue
+			WGLandmarks._block(m, Vector3(-1 - (3.0 + sin((a + b) * 0.5 * PI) * 6.0) * (0.78 + k * 0.07) - 0.6, y, lerpf(-15.0, 13.0, (a + b) * 0.5)), Vector3(0.4, 0.85, 2.5), WOOD if (i + k) % 2 else WOOD.darkened(0.14))
+	# The crane: two legs, a beam, a rope and a stone that has been hanging there for a while.
+	for z: float in [-6.0, 6.0]:
+		m.limb(Vector3(16.0, 0.5, z), Vector3(12.0, 34.0, 0), 1.5, WOOD_DARK, 7)
+	m.limb(Vector3(18.0, 28.0, 0), Vector3(-5.0, 39.0, 0), 1.4, WOOD, 7)
+	m.limb(Vector3(12.0, 34.0, 0), Vector3(-4.0, 38.4, 0), 0.4, Color("#c9a86a"), 4)
+	m.limb(Vector3(-4.4, 38.0, 0), Vector3(-4.4, 25.0, 0), 0.4, Color("#c9a86a"), 4)
+	m.blob(Vector3(-4.4, 23.0, 0), Vector3(2.8, 2.4, 2.6), STONE_MID, 0.14, 8, 6)
+	m.blob(Vector3(18.0, 26.6, 0), Vector3(2.4, 2.8, 2.4), STONE_DARK, 0.14, 8, 6)
+	# Planks, a barrel, and a plan nobody follows.
+	for i in 6:
+		m.limb(Vector3(12.0 + (i % 3) * 1.9, 2.0 + (1.7 if i > 2 else 0.0), 9.0), Vector3(12.0 + (i % 3) * 1.9, 2.0 + (1.7 if i > 2 else 0.0), 19.0), 0.9, WOOD if i % 2 else WOOD.lightened(0.12), 5)
+	m.cone(Vector3(-16.0, 0.8, 9.0), 2.6, 2.4, 6.0, WOOD, 9)
+	m.limb(Vector3(-17.5, 0.8, -4.0), Vector3(-17.5, 11.0, -5.0), 0.7, WOOD_DARK, 5)
+	m.limb(Vector3(-17.5, 0.8, 4.0), Vector3(-17.5, 11.0, 3.0), 0.7, WOOD_DARK, 5)
+	m.quad(Vector3(-17.0, 4.0, 3.6), Vector3(-17.2, 11.4, 3.0), Vector3(-17.2, 11.4, -5.0), Vector3(-17.0, 4.0, -4.4), CREAM, Vector3.RIGHT)
+	m.limb(Vector3(-16.6, 6.4, 1.6), Vector3(-16.6, 7.2, -3.0), 0.35, COPPER, 4)
+	m.limb(Vector3(-16.6, 9.4, 1.0), Vector3(-16.6, 7.2, -3.0), 0.35, COPPER, 4)
+	m.limb(Vector3(-16.6, 6.4, 1.6), Vector3(-16.6, 9.4, 1.0), 0.35, COPPER, 4)
+	return m.mesh()

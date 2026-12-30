@@ -5109,7 +5109,7 @@ func makes() -> void:
 	# One piece for each round, even when its cards land minutes apart.
 	for o in t.towns:
 		o.makes = {"own": [], "offers": [], "home": {"base": "bone_hut", "parts": {}}, "tool": {"base": "", "parts": {}}, "weapon": {"base": "", "parts": {}}}
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 90.0, "hides": 90.0, "bone": 90.0}
 	k.offer("weeping_cap", 1001)
 	t.clock += 100.0
 	k.offer("violet_cough", 1001)

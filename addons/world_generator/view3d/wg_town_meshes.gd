@@ -63,6 +63,13 @@ static func _building(kind: String) -> ArrayMesh:
 		"guild": return _guild()
 		"yard": return _yard()
 		"rock": return _rock()
+		"pool": return WGBuildingMeshes.pool()
+		"refinery": return WGBuildingMeshes.refinery()
+		"assembly": return WGBuildingMeshes.assembly()
+		"storage": return WGBuildingMeshes.storage()
+		"tower": return WGBuildingMeshes.tower(0)
+		"shrine": return WGBuildingMeshes.shrine()
+		"shipyard": return WGBuildingMeshes.shipyard()
 	var out := WGLandMeshes.building(kind)
 	return out if out else _hut()
 

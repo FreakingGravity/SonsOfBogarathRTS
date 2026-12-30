@@ -318,6 +318,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	wear(nation)
 	_visitor_tools.open(_giants, _dragon)
 	_space.landmarks.bogarite = _bogarite
+	_space.landmarks.towns = _towns
 	_space.landmarks.color = Color(str(tables.bogarite.color))
 	_space.landmarks.world = w
 	_space.war_map.show_world(w, _campaign)
@@ -762,7 +763,7 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			canvas.draw_circle(p, 11.0, _space.towns.colors[s.player % _space.towns.colors.size()])
 			canvas.draw_string_outline(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, 5, INK)
 			canvas.draw_string(font, p + Vector2(-11, 6), str(s.player + 1), HORIZONTAL_ALIGNMENT_CENTER, 22, 16, Color.WHITE)
-			if _show_deck.button_pressed:
+			if _show_deck.button_pressed and not _bogarite.matched:
 				for i in int(_bogarite.rules.spheres_per_draw):
 					var pip := p + Vector2((i - (_bogarite.rules.spheres_per_draw - 1) * 0.5) * 11.0, 21.0)
 					canvas.draw_circle(pip, 5.0, INK)
