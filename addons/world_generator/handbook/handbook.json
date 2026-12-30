@@ -52,6 +52,7 @@
 			"It is used in every campaign, and you can change it at any time. If another nation had your color, it takes a different one.",
 			"## Settings",
 			"**Pixelated look** turns the large pixels on and off. Without them everything is drawn smoothly, which is more work for the graphics card. Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
+			"**Cutscenes** shows every world card at work, up close. Turn it off and the cards still change the island, but the camera stays where it is.",
 			"**Multiplayer** is not available yet. For now you play against nations controlled by the AI."
 		]},
 		{"id": "creatures", "group": "Playing", "title": "Your creature", "text": [

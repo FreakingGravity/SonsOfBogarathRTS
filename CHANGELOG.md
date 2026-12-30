@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Cutscenes can be turned off** in Settings, from the main menu or the pause menu. Cards still land and change the
+  island, but the camera stays where it is. The choice is remembered.
+- **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a
+  moment after its cutscene, while towns and herds looked at the changed land. That now happens in the background, also
+  after edits with the brush. The flight to a card does less work in each frame.
 - **All in-game text is rewritten** in a plainer, more serious voice: menus, tips, news, the handbook, cards, relics,
   what goblins and the dragon say, and the names on the war map. Some names changed. Ideas are Research, Finds and
   rare items are Relics, Makes is Crafting, the Clubbing Ground is the Training Ground and the Thinking Rock is the

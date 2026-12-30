@@ -603,7 +603,6 @@ func _show_settings(back: Callable) -> void:
 	var box := _open_sheet("settings", "Settings", done, 520.0)
 	_tick(box, "Full screen", settings.fullscreen, func(on: bool): settings.fullscreen = on; _apply_settings())
 	_tick(box, "Vertical sync", settings.vsync, func(on: bool): settings.vsync = on; _apply_settings())
-	_tick(box, "Cutscenes", settings.cutscenes, func(on: bool): settings.cutscenes = on; _apply_settings())
 	var fine: Array[HSlider] = []
 	_tick(box, "Pixelated look", settings.pixelated, func(on: bool):
 		settings.pixelated = on
@@ -613,6 +612,7 @@ func _show_settings(back: Callable) -> void:
 	fine.append(_slide(box, "Art pixels", 160, 900, 10, settings.art_pixels, func(v: float) -> String: return str(int(v)), func(v: float): settings.art_pixels = int(v); _apply_settings()))
 	fine[0].editable = settings.pixelated
 	fine[0].get_parent().modulate.a = 1.0 if settings.pixelated else 0.4
+	_tick(box, "Cutscenes", settings.cutscenes, func(on: bool): settings.cutscenes = on; _apply_settings())
 	# The size changes when the slider is let go, or it would run away from the mouse.
 	var s := _slide(box, "Size of the interface", 0.7, 2.0, 0.05, settings.ui_size, func(v: float) -> String: return "%d%%" % roundi(v * 100.0), func(v: float): settings.ui_size = v)
 	s.drag_ended.connect(func(_changed: bool): _apply_settings())

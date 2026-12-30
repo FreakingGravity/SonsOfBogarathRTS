@@ -867,6 +867,48 @@ func scenes() -> void:
 	once.plays = tools.deck.plays
 	once.apply_all()
 	ok(digest(once.world) == digest(tab.world), "draws without cutscenes match too")
+	# So do the cards the world and the players bring. The camera stays where it is.
+	ok(not tools.cutscenes, "the check box is the same setting")
+	var lands: Array = []
+	tools.landed.connect(func(card: String): lands.append(card))
+	for i in 2:
+		var here := view.camera.transform
+		var were: int = tools.deck.plays.size()
+		var played := [false]
+		var flew := [false]
+		(func():
+			if i == 0:
+				await tools.play_for_world(all[0], "Omen 1")
+			else:
+				await tools.play_chosen(all[1], "Nation 2's card", "", func(_play): return Vector2.INF, false)
+			played[0] = true).call()
+		while not played[0]:
+			flew[0] = flew[0] or scene.is_processing() or view.directed
+			await process_frame
+		ok(not flew[0] and not paused and view.camera.transform.is_equal_approx(here), all[i] + " lands without a cutscene")
+		ok(tools.deck.plays.size() == were + 1 and lands.back() == all[i] and tools._editor.plays.has(tools.deck.plays[-1]), all[i] + " is at work on the map")
+		await rest.call()
+		once.plays = tools.deck.plays
+		once.apply_all()
+		ok(digest(once.world) == digest(tab.world), all[i] + " makes the same world")
+	# What the thread works out beforehand is what the towns and creatures would find by themselves.
+	var towns := WGTowns.new(tab.world, tables)
+	towns._road(0, 1)
+	for home: String in towns.maps().duplicate():
+		if not home.begins_with("rough "):
+			towns._wide_grid(home + "+climb")
+	var ready := WGTowns.prepare(tab.world, towns.maps())
+	ok(ready.pieces == towns._pieces and ready.opens == towns._opens and ready.grids.size() == towns.maps().size(), "the maps of the towns are the same")
+	ok(ready.grids.keys().all(func(key): return range(0, 512 * 512, 37).all(func(i): return ready.grids[key].is_in_bounds(i % 512, i / 512) == towns._grids[key].is_in_bounds(i % 512, i / 512) \
+			and (not ready.grids[key].is_in_bounds(i % 512, i / 512) or ready.grids[key].is_point_solid(Vector2i(i % 512, i / 512)) == towns._grids[key].is_point_solid(Vector2i(i % 512, i / 512))))), "and so are the ways on them")
+	towns.use(tab.world, ready)
+	ok(towns._grids == ready.grids, "the towns take them over")
+	var other := build({"world_seed": 4})
+	towns.use(other, ready)
+	ok(towns._world == other and towns.maps().is_empty(), "but not for another world")
+	var herds: Array = tab._creatures.herds.duplicate(true)
+	tab._creatures.use(tab.world)
+	ok(tab._creatures.herds == herds, "the herds are the same too")
 	tab.queue_free()
 	await process_frame
 
@@ -4293,6 +4335,13 @@ func menu() -> void:
 	again.settings_file = game.settings_file
 	again._load_settings()
 	ok(again.settings.pixelated == false, "the choice is remembered")
+	ok(again.settings.cutscenes == true, "cutscenes are on at first")
+	var scenes_too: CheckBox = game._sheet.find_children("*", "CheckBox", true, false).filter(func(c): return c.get_parent().get_child(0).text == "Cutscenes")[0]
+	scenes_too.button_pressed = false
+	ok(not tab._deck_tools.cutscenes and not tab._deck_tools._scenes.button_pressed, "the settings turn cutscenes off in a running game")
+	tab._deck_tools._scenes.button_pressed = true
+	again._load_settings()
+	ok(game.settings.cutscenes and again.settings.cutscenes, "and the dev tools turn them on again")
 	again.free()
 	tick.button_pressed = true
 	ok(space._holder.stretch_shrink > 1 and strokes.call(space.terrain) == 0.0 and tab._town_hud._art == WGTownHud.ART, "the large pixels come back")
