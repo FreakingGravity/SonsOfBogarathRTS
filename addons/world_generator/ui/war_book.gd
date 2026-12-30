@@ -353,7 +353,7 @@ func _paint_makes(hud: WGTownHud, at: Vector2, k: float, over: Dictionary, held:
 	# What the world taught them and has no place right now, in small.
 	var away: Array = mine.own.filter(func(id): return makes.parts[id].for in WGMakes.KINDS and mine[makes.parts[id].for].parts.get(makes.parts[id].slot, "") != id)
 	if mine.offers.is_empty():
-		var words := ["New pieces arrive when the world", "changes. Choose one each time."]
+		var words := ["New pieces arrive when a world card", "changes your land. Choose one."]
 		for i in 2 if away.is_empty() else 0:
 			hud._line(Vector2(at.x + 4.0 * k, y + (22.0 + i * 18.0) * k), words[i], int(17 * k), WGStone.MUTED, full)
 	else:

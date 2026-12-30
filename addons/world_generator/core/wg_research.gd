@@ -9,6 +9,9 @@ extends RefCounted
 ## needs everything in "ends" of the "research" rules, and one that gives an "age" needs those marked "last" as well.
 ## Buildings and gangs with "idea" or "age" wait for them, see missing().
 ##
+## "charge" is how much bogarite an idea uses up while it is studied, a bit at a time. It comes from the stock at the hearth, so it
+## has to be hauled there first, see WGWorks. Without any, a study only creeps along at "uncharged" of its usual pace.
+##
 ## What an idea "gives":
 ## - "slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil": numbers that add up, see WGArmies.gained()
 ## - "town" and "gang": factors for the town and its gangs, with the names of WGCampaign.TOWN and GANG
@@ -27,8 +30,7 @@ const NUMBERS: PackedStringArray = ["slots", "armies", "talk", "eyes", "halls", 
 var rules := {}
 var ideas: Array[Dictionary] = []
 var towns: WGTowns
-## How many ages there are.
-var ages := 1
+var ages: Array[Dictionary] = []
 var armies: WGArmies:
 	get: return _armies.get_ref()
 
@@ -42,7 +44,7 @@ func _init(of: WGArmies, tables: WGTables) -> void:
 	towns = of.towns
 	rules = tables.research
 	ideas = tables.ideas
-	ages = maxi(tables.ages.size(), 1)
+	ages = tables.ages
 	for i in ideas:
 		_by_id[i.id] = i
 	for t in towns.towns:
@@ -133,8 +135,18 @@ func most_halls(player: int) -> int:
 
 ## The age a nation would go on to, or -1 after the last one.
 func next_age(player: int) -> int:
-	var next := towns.age_of(player) + 1
-	return next if next < ages else -1
+	var now := towns.age_of(player)
+	var next := age_after(ages, now)
+	return next if next > now else -1
+
+
+## The number of the age after another one, or the same if it is the last. Ages marked "reset" are left out, because only the
+## great reset leads to them, see WGCampaign.
+static func age_after(some: Array, now: int) -> int:
+	for i in range(now + 1, some.size()):
+		if not some[i].get("reset", false):
+			return i
+	return maxi(now, 0)
 
 
 ## Every idea a nation can see: there is nothing after the last age.
@@ -194,7 +206,8 @@ func step(t: Dictionary) -> void:
 			all -= 1
 			if all < 0 or (of != "" and used[of] > halls(t.player, of).size()):
 				continue
-			t.war.ideas[id] = minf(t.war.ideas[id] + WGTowns.STEP * towns.boon(t.player, "study") / float(i.seconds), 1.0)
+			var part := WGTowns.STEP * towns.boon(t.player, "study") * towns.tempo(t.player, "ideas") / float(i.seconds)
+			t.war.ideas[id] = minf(t.war.ideas[id] + part * _charge(t.player, i, part), 1.0)
 			if t.war.ideas[id] >= 1.0:
 				t.war.studies.erase(id)
 				_learn(t, i)
@@ -203,11 +216,42 @@ func step(t: Dictionary) -> void:
 		towns.refill(t.player, soil)
 
 
+## How much bogarite an idea uses up in all.
+func charge_of(i: Dictionary) -> float:
+	return float(i.get("charge", 0.0)) if towns.bogarite else 0.0
+
+
+## Uses up the bogarite for a part of an idea. Returns how fast it goes on, 1 with all it needs.
+func _charge(player: int, i: Dictionary, part: float) -> float:
+	var need := charge_of(i) * part
+	if need <= 0.0:
+		return 1.0
+	var n := towns.bogarite.nations[player]
+	var got := minf(n.power, need)
+	n.power -= got
+	return lerpf(float(rules.get("uncharged", 0.2)), 1.0, got / need)
+
+
+## Whether a study creeps along because there is no bogarite left for it.
+func starves(player: int, id: String) -> bool:
+	return id in towns.towns[player].war.studies and charge_of(idea(id)) > 0.0 and towns.has(player, "bogarite") < 0.05
+
+
+## How much bogarite all studies of a nation use up in a minute at full pace.
+func appetite(player: int) -> float:
+	var out := 0.0
+	for id: String in towns.towns[player].war.studies:
+		var i := idea(id)
+		if i:
+			out += charge_of(i) * towns.boon(player, "study") * 60.0 / float(i.seconds)
+	return out
+
+
 func _learn(t: Dictionary, i: Dictionary) -> void:
 	refresh(t)
 	if i.gives.has("age"):
 		if rules.get("age_in_match", true):
-			t.era = mini(towns.age_of(t.player) + 1, ages - 1)
+			t.era = age_after(ages, towns.age_of(t.player))
 			aged.emit(t.player, t.era)
 		else:
 			t.head_start = 1
@@ -239,6 +283,8 @@ func refresh(t: Dictionary) -> void:
 
 ## What a nation that runs itself takes up next. It keeps something back for the town.
 func think(t: Dictionary) -> void:
+	if towns.enough(t.player, "ideas"):
+		return
 	for b: Dictionary in branches() + [{"id": ""}]:
 		if free_halls(t.player, b.id) <= 0:
 			continue
@@ -246,4 +292,4 @@ func think(t: Dictionary) -> void:
 		for i: Dictionary in some:
 			if branch_of(i) == b.id and refusal(t.player, i.id) == "" and towns.can_spare(t.player, i.cost, 1.0 if i.gives.has("age") else 1.4):
 				study(t.player, i.id)
-				break
+				return

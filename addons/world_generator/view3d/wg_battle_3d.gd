@@ -36,6 +36,13 @@ var _armed: Array[bool] = [false, false]
 var _tables: WGTables
 ## Where the ballistas look, by the number of the work.
 var _aims := {}
+## Large battles leave many behind. Those who lie still are only written down once: how many of battle.fallen are done, those
+## among them that still smoke, and the rows of all others by model.
+var _laid := 0
+var _wrecks: Array[Dictionary] = []
+var _lying := {}
+## The edges of what the camera sees.
+var _edges: Array[Plane] = []
 
 
 func _init() -> void:
@@ -113,6 +120,16 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 			_add("beast_" + id, WGCreatureMesh.mesh_of(beasts[id].made), _skin)
 			_beasts[id] = beasts[id].size
 			_specs[id] = beasts[id].spec
+	_laid = 0
+	_wrecks.clear()
+	for i in 2:
+		for part in ["far", "band"]:
+			var key := "lying_%s@%d" % [part, i]
+			if not _many.has(key):
+				_add(key, null, _skin)
+			_many[key].mesh = peoples[i].meshes.get(part)
+			_many[key].visible_instance_count = 0
+			_lying[key] = PackedFloat32Array()
 	_engines.clear()
 	for g in battle.groups:
 		if g.k.has("body"):
@@ -134,7 +151,7 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 	for b in battle.field.buildings:
 		var key := _house_key(b)
 		if not _many.has(key):
-			_add(key, (WGMakeMeshes.home(b.base) if b.get("base", "") in ["hide_tent", "mud_den"] else WGCityMeshes.hut(b.habit, b.age)) if b.kind == "hut" else WGTownMeshes.building(b.kind, b.age), _look)
+			_add(key, (WGMakeMeshes.home(b.base) if b.get("base", "") in ["hide_tent", "mud_den"] else WGCityMeshes.hut(b.habit, b.age)) if b.kind == "hut" else (WGCropMeshes.garden(b.crop, b.age) if b.kind == "garden" else WGTownMeshes.building(b.kind, b.age)), _look)
 	for key: String in _many:
 		if key.begins_with("house_"):
 			rows[key] = PackedFloat32Array()
@@ -145,7 +162,7 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 
 
 func _house_key(b: Dictionary) -> String:
-	return "house_%s_%d_%s" % [b.kind, b.age, b.habit + b.get("base", "") if b.kind == "hut" else ""]
+	return "house_%s_%d_%s" % [b.kind, b.age, b.habit + b.get("base", "") if b.kind == "hut" else b.crop if b.kind == "garden" else ""]
 
 
 func refresh(sketch: bool, delta: float) -> void:
@@ -159,13 +176,17 @@ func refresh(sketch: bool, delta: float) -> void:
 	_skin.set_shader_parameter("clock", clock)
 	var rows := {}
 	for key: String in _many:
-		if not key.begins_with("plant_") and not key.begins_with("house_"):
+		if not key.begins_with("plant_") and not key.begins_with("house_") and not key.begins_with("lying_"):
 			rows[key] = PackedFloat32Array()
 	var eye := terrain.camera.position
-	for f in battle.fallen:
+	_edges = terrain.camera.get_frustum()
+	_lay_down()
+	for f in _wrecks:
 		_put_fallen(rows, f, eye)
+	for i in range(_laid, battle.fallen.size()):
+		_put_fallen(rows, battle.fallen[i], eye)
 	for g in battle.groups:
-		if g.out == "" and shows(g):
+		if g.out == "" and shows(g) and _in_view(g):
 			_put_gang(rows, g, eye)
 	_put_works(rows)
 	for s in battle.stones:
@@ -577,6 +598,38 @@ func _put_blast(rows: Dictionary, b: Dictionary) -> void:
 			var turn := i * 2.4
 			var at: Vector2 = b.at + Vector2.from_angle(turn) * r * 0.9 * part
 			_put(rows.stone, at, maxf(sin(minf(part * 1.4, 1.0) * PI) * (14.0 + 10.0 * WGHash.unit(80, i)), 0.3), 1.6 * (1.0 - part * part), clock * 7.0 + i)
+
+
+## Whether any of a gang can be seen from here.
+func _in_view(g: Dictionary) -> bool:
+	var spot := ground(g.at)
+	return _edges.all(func(p): return p.distance_to(spot) < g.r * 3.0 + 80.0)
+
+
+## Takes down those who have come to rest since the last time.
+func _lay_down() -> void:
+	var before := _laid
+	var rows := {}
+	while _laid < battle.fallen.size() and battle.clock - battle.fallen[_laid].time > 0.5:
+		var f := battle.fallen[_laid]
+		_laid += 1
+		var k: Dictionary = battle.groups[f.gang].k
+		if k.has("ship") or k.has("animal") or k.get("rides", "") == "ride":
+			_wrecks.append(f)
+			continue
+		if rows.is_empty():
+			for i in 2:
+				for key: String in ["near@%d" % i, "far@%d" % i, "band@%d" % i]:
+					rows[key] = PackedFloat32Array()
+		# From far away, so it is the simple model.
+		_put_fallen(rows, f, Vector3.ONE * 1e6)
+	if _laid == before or rows.is_empty():
+		return
+	for i in 2:
+		for part in ["far", "band"]:
+			var key := "lying_%s@%d" % [part, i]
+			_lying[key].append_array(rows["%s@%d" % [part, i]])
+			_fill(key, _lying[key].duplicate())
 
 
 ## Lies on its back and thinks about it.

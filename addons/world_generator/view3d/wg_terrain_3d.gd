@@ -25,6 +25,10 @@ var show_water := true:
 		_material.set_shader_parameter("show_water", v)
 		_show_water_parts()
 		_moved = true
+## As many as the shader takes.
+const COVERS := 48
+## One for each of WGDefense.COVERS.
+const COVER_COLORS: Array[Color] = [Color("#f2643a"), Color("#52b9f0"), Color("#fbe88a")]
 var relief: WGRelief: set = _set_relief
 var patch_count := 0
 var _shape_map: ImageTexture
@@ -155,6 +159,21 @@ func show_ring(cell: Vector2, radius: float) -> void:
 	var n := relief.size if relief else 1
 	var p := (cell / n - Vector2(0.5, 0.5)) * side
 	_material.set_shader_parameter("ring", Vector3(p.x, p.y, radius * side / n))
+	_moved = true
+
+
+## Draws what towers cover, see WGDefense.cover(). An empty list takes it away.
+func show_cover(some: Array) -> void:
+	var out := PackedVector4Array()
+	if relief:
+		for c: Dictionary in some.slice(0, COVERS):
+			var p: Vector2 = (c.at / relief.size - Vector2(0.5, 0.5)) * relief.world_meters
+			out.append(Vector4(p.x, p.y, c.reach, WGDefense.COVERS.find(c.what) + (0 if c.ready else 4)))
+	var count := out.size()
+	out.resize(COVERS)
+	_material.set_shader_parameter("covers", out)
+	_material.set_shader_parameter("cover_colors", PackedVector3Array(COVER_COLORS.map(func(c): return Vector3(c.r, c.g, c.b))))
+	_material.set_shader_parameter("cover_count", count)
 	_moved = true
 
 

@@ -79,6 +79,8 @@ var armies: WGArmies:
 var seen_armies: Array[Dictionary] = []
 ## The nation that is looking. Spies of others are only drawn while it has noticed them.
 var eyes := 0
+## What the player knows. Others only show where they were seen, and whoever moves only while they are. Null shows all.
+var fog: WGFog
 ## The spies on show, for picking: { player, at, tall }.
 var seen_spies: Array[Dictionary] = []
 
@@ -357,6 +359,15 @@ func _here() -> Array:
 	return towns.towns.filter(func(t): return WGWorld.layer_of(t.home) == layer)
 
 
+func _met(player: int) -> bool:
+	return fog == null or fog.met(player)
+
+
+## Whether the player can see what goes on at a place of the layer on show.
+func _sees(cell: Vector2) -> bool:
+	return fog == null or fog.sees(cell, terrain.relief.layer)
+
+
 ## Whether an army is on the layer on show, such as one that came by ship.
 func _visited() -> bool:
 	return armies != null and armies.exists() and towns.towns.any(func(t): return t.war.armies.any(func(a): return WGWorld.layer_of(armies.ships.ground(t, a)) == terrain.relief.layer))
@@ -394,7 +405,7 @@ func _put_places(eye: Vector3) -> void:
 		_know_houses(t)
 	var cities: Array[Dictionary] = []
 	for t in _here():
-		if eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
+		if _met(t.player) and eye.distance_to(_ground(t.buildings[0].at)) < GONE * 2.5:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
@@ -431,10 +442,12 @@ func _put_places(eye: Vector3) -> void:
 		for b: Dictionary in t.buildings:
 			if ghost.get("moves", false) and ghost.player == t.player and b == t.buildings[0]:
 				continue
+			if fog and not fog.knows(t.player, b):
+				continue
 			var at := _ground(b.at)
 			var s := clampf(eye.distance_to(at) / NEAR, 1.0, MOST)
 			var r := float(towns.kinds[b.kind].radius)
-			var house := _house_key(b.kind, t.player)
+			var house := _house_key(b.kind, t.player, b.at)
 			if t.player != eyes and towns.kinds[b.kind].get("works", "") == "mine":
 				# Nobody knows where the mines of others are.
 				continue
@@ -477,7 +490,7 @@ func _put_places(eye: Vector3) -> void:
 				_put(rows.stone, at + side, Vector3.ZERO, 24.0 * s, 0.0)
 				_put(rows.rag, at + side, Vector3.ZERO, 24.0 * s, 0.0, color)
 			_put_heaps(rows, at, s, b, t)
-		if eye.distance_to(home) > GONE * 1.6:
+		if eye.distance_to(home) > GONE * 1.6 or not _met(t.player):
 			continue
 		for spot: Vector2 in _edges[t.player]:
 			var at := _ground(spot)
@@ -487,7 +500,9 @@ func _put_places(eye: Vector3) -> void:
 			_put(rows.rag, at, Vector3.ZERO, s, turn, color)
 		if eye.distance_to(home) < GONE:
 			for line in _lines[t.player]:
-				_put_path(rows.pebble, line.path, eye, t.home)
+				var from := towns.building(t.player, line.id)
+				if from:
+					_put_path(rows.pebble, line.path, eye, t.home, {"liquid": line.liquid, "road": from.get("road", 0), "cut": towns.is_cut(from)})
 	if guide:
 		_put_guide(rows, eye)
 	if ghost.has("line"):
@@ -495,14 +510,14 @@ func _put_places(eye: Vector3) -> void:
 		for p: Dictionary in ghost.line:
 			var tint := Color(1.05, 1.7, 0.85) if p.why == "" else Color(1.5, 0.5, 0.42)
 			var at := _ground(p.at)
-			_put(rows[_house_key(ghost.kind, ghost.player)], at, Vector3(0, 2.0, 0), clampf(eye.distance_to(at) / NEAR, 1.0, MOST), p.turn, tint)
+			_put(rows[_house_key(ghost.kind, ghost.player, p.at)], at, Vector3(0, 2.0, 0), clampf(eye.distance_to(at) / NEAR, 1.0, MOST), p.turn, tint)
 			_put_dash(dashes, p, ghost.kind, 0.46, 5.0 * clampf(eye.distance_to(at) / 450.0, 1.0, 3.0), Color(0.75, 1.9, 0.5) if p.why == "" else Color(1.9, 0.4, 0.3))
 		_put_streets(rows, dashes)
 	elif ghost:
 		var tint := Color(1.05, 1.7, 0.85) if ghost.fits else Color(1.5, 0.5, 0.42)
 		# A hearth on its way is seen from further off than other things in the hand.
 		var large := clampf(eye.distance_to(_ground(ghost.cell)) / 420.0, 1.0, 2.4) if ghost.get("moves", false) else 1.0
-		_put(rows[_house_key(ghost.kind, ghost.get("player", 0))], _ground(ghost.cell), Vector3(0, 3.0, 0), large, ghost.get("turn", 0.0), tint)
+		_put(rows[_house_key(ghost.kind, ghost.get("player", 0), ghost.cell)], _ground(ghost.cell), Vector3(0, 3.0, 0), large, ghost.get("turn", 0.0), tint)
 		_put(rows.site, _ground(ghost.cell), Vector3.ZERO, float(towns.kinds[ghost.kind].radius) * large, ghost.get("turn", 0.0), tint)
 	for city in cities:
 		for key: String in city:
@@ -575,16 +590,21 @@ static func _age_in(key: String) -> int:
 	return int(key.get_slice("~", 1)) if "~" in key else 0
 
 
-func _house_key(kind: String, player: int) -> String:
+func _house_key(kind: String, player: int, at := Vector2.INF) -> String:
+	if kind == "garden":
+		# It looks like what the nation eats, in the strain that grows in this region.
+		return _of_age("house_garden_" + towns.crop(player, at), player)
 	if kind != "hut":
 		return _of_age("house_" + kind, player)
 	var base: String = towns.makes.base(player, "home").get("id", "") if towns.makes else ""
-	var key: String = "make_" + base if base in ["hide_tent", "mud_den"] else _of_age("hut_" + towns.habit(player), player)
+	var key: String = "make_" + base if base in ["hide_tent", "mud_den"] else _of_age("hut_" + towns.style(player), player)
 	return "up_" + key if towns.makes and towns.makes.does(player, "floats") else key
 
 
 ## The ballista of a tower turns by itself, so it is drawn on its own.
-func _house_mesh(kind: String, age := 0) -> ArrayMesh:
+func _house_mesh(kind: String, age := 0, key := "") -> ArrayMesh:
+	if kind == "garden":
+		return WGCropMeshes.garden(key.get_slice("~", 0).trim_prefix("house_garden_") if key else WGCrops.USUAL, age)
 	return WGTownMeshes.building("turret_base" if towns.kinds.get(kind, {}).get("works", "") == "turret" else kind, age)
 
 
@@ -609,15 +629,15 @@ func _put_work(rows: Dictionary, b: Dictionary, at: Vector3, s: float, player: i
 ## Makes the meshes for the buildings of a nation that are missing.
 func _know_houses(t: Dictionary) -> void:
 	var player: int = t.player
-	var some := {"hut": true}
+	var some := {_house_key("hut", player): "hut"}
 	for b: Dictionary in t.buildings:
-		some[b.kind] = true
+		some[_house_key(b.kind, player, b.at)] = b.kind
 	if ghost and ghost.get("player", 0) == player:
-		some[ghost.kind] = true
-	for kind: String in some:
-		var key := _house_key(kind, player)
+		for at: Vector2 in ghost.line.map(func(p): return p.at) if ghost.has("line") else [ghost.cell]:
+			some[_house_key(ghost.kind, player, at)] = ghost.kind
+	for key: String in some:
 		if not _many.has(key):
-			_add(key, _house_mesh(kind, _age_in(key)) if kind != "hut" else _home_mesh(key), _look)
+			_add(key, _home_mesh(key) if some[key] == "hut" else _house_mesh(some[key], _age_in(key), key), _look)
 	if towns.makes:
 		for p in towns.makes.fitted(player, "home"):
 			if not _many.has("make_" + p.id):
@@ -658,10 +678,10 @@ func _city_mesh(key: String) -> ArrayMesh:
 		"wall": return WGCityMeshes.wall(words[2], age)
 		"corner": return WGCityMeshes.corner(words[2], age)
 		"gate": return WGCityMeshes.gate(words[2], age)
-		"field": return WGCityMeshes.field(int(words[2]))
+		"field": return WGCityMeshes.field(int(words[2]), words[3] if words.size() > 3 else "")
 		"yard": return WGCityMeshes.yard(age)
 		"bridge": return WGCityMeshes.bridge()
-	return WGCityMeshes.hedge()
+	return WGCropMeshes.hedge(words[2] if words.size() > 2 else "green")
 
 
 ## The rows of everything in the city of a nation, by mesh. They only change when a house is added or
@@ -711,7 +731,8 @@ func _city_rows(t: Dictionary) -> Dictionary:
 		city.shown = move_toward(city.shown, count, (clock - city.at) * 0.8)
 	city.at = clock
 	city.shown = minf(city.shown, count)
-	var drawn := hash([city.key, snappedf(city.shown, 0.1), terrain.height_scale])
+	# The land can change under the fields, and with it what grows there.
+	var drawn := hash([city.key, snappedf(city.shown, 0.1), terrain.height_scale, city.plan.fields.map(func(f): return towns.crop(t.player, f.at))])
 	if city.drawn != drawn:
 		city.drawn = drawn
 		city.rows = _draw_city(t, city.plan, city.shown)
@@ -733,7 +754,7 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 		rows.call(key)
 		out[key].append_array(row)
 	var m := world.cell_meters()
-	var home := "city_home_%s_" % plan.habit
+	var home := "city_home_%s_" % towns.style(t.player)
 	for i in mini(ceili(shown), plan.houses.size()):
 		var h: Dictionary = plan.houses[i]
 		var up := clampf(shown - i, 0.0, 1.0)
@@ -755,7 +776,7 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 	if shown >= plan.houses.size() - WGCity.STEP * 0.5:
 		far = INF
 	_cities[t.player].far = minf(far, plan.reach + 30.0)
-	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#a9a493"), Color("#8f8b86")][clampi(age, 0, 4)]
+	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#aba28e"), Color("#a9a493"), Color("#8f8b86")][clampi(age, 0, 5)]
 	for s in plan.streets:
 		var key := "city_canal" if s.kind == "canal" else "city_street"
 		# The first ages only have trodden earth, see WGTownGround.
@@ -771,7 +792,7 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 				var b: Dictionary = plan.houses[j]
 				var long: float = a.at.distance_to(b.at) * m
 				if long < 24.0 and (i + j) % 3 == 0:
-					add.call("city_bridge", _stretch(a.at, b.at, 1.0, 1.0, [11.0, 13.0, 16.0, 18.0, 21.0][clampi(age, 0, 4)] * minf(a.size, b.size), Color.WHITE))
+					add.call("city_bridge", _stretch(a.at, b.at, 1.0, 1.0, [11.0, 13.0, 16.0, 17.0, 18.0, 21.0][clampi(age, 0, 5)] * minf(a.size, b.size), Color.WHITE))
 	for y in plan.yards:
 		if y.at.distance_to(middle) * m <= far:
 			add.call("city_yard" + aged, _row(_ground(y.at), 0.0, 1.0, y.turn))
@@ -785,7 +806,11 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 	for g in plan.gates:
 		add.call("city_gate_" + wall + aged, _row(_ground(g.at), 0.0, 1.0, g.turn))
 	for f in plan.fields:
-		var kind: int = {"canal": 2, "burrow": 1}.get(plan.habit, 0) if f.kind < 2 else ([3, 0] if plan.habit == "herd" else [0, 3])[f.kind - 2]
+		# One field in four rests as a meadow. The others grow what the nation eats.
+		var rests: bool = f.kind == (2 if plan.habit == "herd" else 3)
+		var crop := towns.crop(t.player, f.at)
+		var region := crop.get_slice("-", 1)
+		var field := "city_field_3_" + region if rests else "city_field_0_" + crop
 		var along: Vector2 = Vector2.from_angle(f.turn).orthogonal()
 		var deep := Vector2.from_angle(f.turn)
 		var across := int(f.wide / 10.0)
@@ -793,12 +818,12 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 			for x in across:
 				var at: Vector2 = f.at + (along * (x - (across - 1) * 0.5) * 10.0 + deep * (y - 2.5) * 7.0) / m
 				var tone: float = 0.92 + 0.12 * ((f.kind + int(f.wide)) % 3)
-				add.call("city_field_%d" % kind, _tile(at, along, 10.0, 7.0, Color(tone, tone, tone)))
+				add.call(field, _tile(at, along, 10.0, 7.0, Color(tone, tone, tone)))
 		for i in across * 2 + 1:
 			for end: float in [-1.0, 1.0]:
 				var at: Vector2 = f.at + (along * (i * 5.0 - across * 5.0) + deep * end * 23.5) / m
 				if WGHash.unit(t.player, 95, i, int(at.x * 9.0)) < 0.8:
-					add.call("city_hedge", _row(_ground(at), 0.0, 3.2 + 1.8 * WGHash.unit(t.player, 96, i, int(at.y * 9.0)), i))
+					add.call("city_hedge_" + region, _row(_ground(at), 0.0, 3.2 + 1.8 * WGHash.unit(t.player, 96, i, int(at.y * 9.0)), i))
 	return out
 
 
@@ -832,6 +857,11 @@ func _drawn_ground(cell: Vector2) -> Vector3:
 	var at := terrain.to_world(cell, true)
 	at.y = terrain.relief.smooth_top_at(cell.x, cell.y, false) * terrain.height_scale
 	return at
+
+
+## The supply lines of a nation as they were drawn last, see WGTowns.supply_lines().
+func lines_of(player: int) -> Array:
+	return _lines.get(player, [])
 
 
 ## Borders and supply lines only change when a building is finished, falls or changes hands.
@@ -871,7 +901,13 @@ func _put_heaps(rows: Dictionary, at: Vector3, s: float, b: Dictionary, t: Dicti
 
 
 ## Flat stones along both sides of a trodden path.
-func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3, home: String) -> void:
+## Better roads have more and larger ones, and those of bogarite have taken on some of its color.
+func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3, home: String, line := {}) -> void:
+	var road := int(line.get("road", 0))
+	var apart := 13.0 - 3.5 * mini(road, 2)
+	var tint := Color(0.85, 0.55, 1.75) if line.get("liquid", false) else Color.WHITE
+	if line.get("cut", false):
+		tint = Color(1.7, 0.45, 0.4)
 	var m := world.cell_meters()
 	var gone := 26.0
 	for i in path.size() - 1:
@@ -882,17 +918,17 @@ func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3,
 			continue
 		var side := Vector2(-way.y, way.x).normalized() * 5.0 / m
 		while gone < long:
-			var k := int(gone / 13.0)
+			var k := int(gone / apart)
 			var spot := from + way * (gone / long)
 			if not towns._stands(home, spot):
 				# Nobody lays stones in the water.
-				gone += 13.0
+				gone += apart
 				continue
 			for out: float in [-1.0, 1.0]:
 				var wobble := WGHash.unit(95, k, i, int(out) + 1)
 				var at := _ground(spot + side * out * (0.8 + 0.5 * wobble))
-				_put(rows, at, Vector3(0, 0.3, 0), (1.5 + 1.0 * wobble) * clampf(eye.distance_to(at) / 700.0, 1.0, 2.0), wobble * TAU)
-			gone += 13.0
+				_put(rows, at, Vector3(0, 0.3, 0), (1.5 + 1.0 * wobble + 0.5 * road) * clampf(eye.distance_to(at) / 700.0, 1.0, 2.0), wobble * TAU, tint)
+			gone += apart
 		gone -= long
 
 
@@ -909,14 +945,17 @@ func _put_villagers(eye: Vector3) -> void:
 	_put_spies(rows, eye)
 	_put_shots(rows, eye)
 	for t in _here():
+		if not _met(t.player) and not t.folk.any(func(v): return fog.sees(v.at, terrain.relief.layer)):
+			continue
 		var home := _ground(ghost.cell if ghost.get("moves", false) and ghost.player == t.player else t.buildings[0].at)
 		var away := eye.distance_to(home)
 		var fire := (0.62 + 0.12 * sin(clock * 9.0 + t.player) * sin(clock * 5.3)) * (0.5 if t.hungry else 1.0)
 		var s := clampf(away / NEAR, 1.0, MOST)
-		rows.glow.append_array([26.0 * s, 0.0, 0.0, home.x, 0.0, 26.0 * s, 0.0, 7.0 * s, 0.0, 0.0, 26.0 * s, home.z, FIRE.r, FIRE.g, FIRE.b, 1.0, 0.0, 0.0, fire, 0.0])
+		if _met(t.player):
+			rows.glow.append_array([26.0 * s, 0.0, 0.0, home.x, 0.0, 26.0 * s, 0.0, 7.0 * s, 0.0, 0.0, 26.0 * s, home.z, FIRE.r, FIRE.g, FIRE.b, 1.0, 0.0, 0.0, fire, 0.0])
 		moving = moving or (running and away < GONE + 1500.0)
 		var color: Color = colors[t.player % colors.size()]
-		if flags.has(t.player) and away < GONE:
+		if flags.has(t.player) and away < GONE and _met(t.player):
 			# A nation with a flag of its own flies it at the hearth.
 			var beside := home + Vector3(float(towns.kinds[t.buildings[0].kind].radius) * 1.5, 0, -6.0) * s
 			_put(rows.pole, beside, Vector3.ZERO, BANNER * 1.7 * s, turn)
@@ -932,6 +971,8 @@ func _put_villagers(eye: Vector3) -> void:
 			var lifted: bool = held.get("id", -1) == v.id and held.player == t.player
 			var cell: Vector2 = held.cell if lifted else towns.place_of(v)
 			if eye.distance_to(terrain.to_world(cell)) > GONE + 400.0:
+				continue
+			if t.player != eyes and not _sees(cell):
 				continue
 			moving = moving or running
 			var spot := _ground(cell)
@@ -1013,6 +1054,8 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 		for a: Dictionary in t.war.armies:
 			var some := armies.fit(a)
 			if some.is_empty() or WGWorld.layer_of(armies.ships.ground(t, a)) != terrain.relief.layer:
+				continue
+			if t.player != eyes and not _sees(armies.place_of(a)):
 				continue
 			var lifted: bool = held.get("army", -1) == a.id and held.player == t.player
 			var at := _ground(armies.place_of(a))
@@ -1133,6 +1176,8 @@ func _put_shots(rows: Dictionary, eye: Vector3) -> void:
 		var from := _ground(x.from)
 		var to := _ground(x.to)
 		if towns.layer_at(Vector2i(x.from.floor())) != layer or eye.distance_to(to) > GONE:
+			continue
+		if not _sees(x.from) and not _sees(x.to):
 			continue
 		moving = moving or running
 		var s := clampf(eye.distance_to(to) / NEAR, 1.0, MOST)

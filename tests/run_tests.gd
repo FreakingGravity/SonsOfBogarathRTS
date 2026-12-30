@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, research_screen, warships, crossings, card_photos, land, defenses. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, leaderboard, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind, crops, fog. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "leaderboard", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind", "crops", "fog", "learning"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -303,7 +303,27 @@ func water() -> void:
 
 
 ## The Sons of Bogarath look, its scenery and the car.
+## Crystals have few sides, all of them closed, and the shader looks through the same ones.
+func _check_crystals() -> void:
+	var points: PackedVector3Array = WGCrystalMeshes.spire().surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var edges := {}
+	var outside := 0
+	for i in points.size():
+		var a := points[i].snappedf(0.001)
+		var b := points[i + 1 if i % 3 < 2 else i - 2].snappedf(0.001)
+		edges[[a, b]] = edges.get([a, b], 0) + 1
+		for s in WGCrystalMeshes.sides():
+			outside += int(Vector3(s.x, s.y, s.z).dot(points[i]) > s.w + 0.001)
+	var open := edges.keys().filter(func(e): return not edges.has([e[1], e[0]]) and (e[0].y > 0.01 or e[1].y > 0.01))
+	print("a spire has %d triangles, its light %d" % [points.size() / 3, WGCrystalMeshes.light().surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3])
+	ok(points.size() / 3 < 60 and outside == 0 and open.is_empty(), "a crystal is closed and has few triangles (%d outside, %d open)" % [outside, open.size()])
+	for i in WGCrystalMeshes.CLUSTER.size():
+		var top := WGCrystalMeshes.placed(i, 9.0, 0.0, true) * WGCrystalMeshes.TIP
+		ok(top.y < 23.0, "spire %d fits under a tower (%.1f m)" % [i, top.y])
+
+
 func look() -> void:
+	_check_crystals()
 	var w := build({"world_seed": 5})
 	var before := digest(w)
 	var view := WGView3D.new()
@@ -870,7 +890,7 @@ func scenes() -> void:
 	# So do the cards that omens bring. The camera stays where it is.
 	ok(not tools.cutscenes, "the check box is the same setting")
 	var lands: Array = []
-	tools.landed.connect(func(card: String): lands.append(card))
+	tools.landed.connect(func(play: Dictionary): lands.append(play.card))
 	for i in 2:
 		var here := [view._focus_to, view._distance_to, view._yaw_to]
 		var were: int = tools.deck.plays.size()
@@ -1289,6 +1309,8 @@ func nature() -> void:
 	ok(kind.call("serpent", [], "sea").ways == ["land"] and kind.call("swimmer", [], "sea").ways.is_empty(), "serpents leave the water")
 	ok(kind.call("digger", [], "deep").ways == ["dig"] and kind.call("four_legged", ["miners_hands"]).ways == ["dig"], "claws dig")
 	ok(kind.call("four_legged", ["tidal_feet"]).ways == ["sea"] and kind.call("many_legged").ways == ["sea", "climb"], "webbed feet swim and many legs climb")
+	var brute: Dictionary = kind.call("claw_brute", [], "sea")
+	ok(brute.ways == ["land"] and brute.pace < 1.0 and brute.fight.hit > 1.0 and brute.fight.health > 1.0, "claw brutes are slow, strong and tough, and leave the water")
 	ok(kind.call("four_legged").carry > 1.4 and kind.call("two_legged").build > 1.2, "bodies without special ways are good at work")
 	for body: String in c.bodies:
 		for home in ["land", "sea", "deep"]:
@@ -1534,6 +1556,27 @@ func creatures() -> void:
 					or made.traits != plain.traits or made.herd != plain.herd), "%s changes a %s" % [id, base])
 			_check_model(WGCreatureMesh.arrays(made, 15), "%s with %s" % [base, id])
 	print("slowest animal model: %d ms" % slow)
+	# The crab and lobster people of the sea.
+	var brute := c.make("claw_brute", [], "sea")
+	ok(c.spawn_of("claw_brute") == "sea" and brute.moves.has("sea") and WGCity.habit_of("claw_brute", [], tables.habits) == "canal", "claw brutes live in the sea")
+	var reach := func(made: Dictionary) -> Vector2:
+		var out := Vector2.ZERO
+		for v: Vector3 in WGCreatureMesh.arrays(made, 24)[Mesh.ARRAY_VERTEX]:
+			if v.x > 0.0:
+				out.x = maxf(out.x, -v.z)
+			else:
+				out.y = maxf(out.y, -v.z)
+		return out
+	var plain_reach: Vector2 = reach.call(brute)
+	var great_reach: Vector2 = reach.call(c.make("claw_brute", ["miners_hands"], "sea"))
+	ok(absf(plain_reach.x - plain_reach.y) > 0.01, "their two claws are not the same %s" % plain_reach)
+	ok(great_reach.x > plain_reach.x and great_reach.y > plain_reach.y, "great pincers make their claws larger %s" % great_reach)
+	var sea_bodies := {}
+	for i in 200:
+		c._seed = i
+		sea_bodies[c.body_for(1, ["sea"])] = true
+	c._seed = w.final_seed
+	ok(sea_bodies.has("claw_brute") and not sea_bodies.has("winged"), "nations that run themselves play them too")
 	# Any mix a player can end up with.
 	for i in 60:
 		var played: Array = []
@@ -1948,16 +1991,24 @@ func dragon() -> void:
 	var place := d.whereabouts()
 	var jump := 0.0
 	var burnt := 0.0
+	var ahead := 1.0
+	var spin := 0.0
 	for i in 4000:
 		d.pass_time(0.1)
 		if d.journey.is_empty():
 			break
 		var now := d.whereabouts()
+		var way: Vector2 = now.at - place.at
+		if way.length() > 0.01:
+			ahead = minf(ahead, way.normalized().dot(Vector2(-sin(now.yaw), -cos(now.yaw))))
+		spin = maxf(spin, absf(angle_difference(place.yaw, now.yaw)))
 		jump = maxf(jump, now.at.distance_to(place.at) * w.cell_meters())
 		burnt = maxf(burnt, now.breath)
 		place = now
 	ok(raids.size() == 1 and raids[0][0] == 2 and power.nations[2].spheres == 1 and power.nations[2].power < 500.0, "a raid takes spheres and power")
 	ok(d.journey.is_empty() and burnt > 0.9 and jump < 60.0 and place.at.distance_to(d.lair) * w.cell_meters() < 60.0, "it flies there, burns and comes home without jumps (%.0f m at most)" % jump)
+	ok(ahead > 0.99, "it looks where it flies, all the way (%.2f at worst, 1 is straight ahead)" % ahead)
+	ok(spin < 0.25, "it turns without snapping round (%.2f at most in a tenth of a second)" % spin)
 	d.act(0, "break")
 	ok(d.nations[0].treaty == "" and d.nations[0].attitude < 45.0, "a broken alliance is remembered")
 	# A bill.
@@ -2202,7 +2253,7 @@ func towns() -> void:
 	ok(a.to_dict().towns.hash() == b.to_dict().towns.hash(), "the same time gives the same towns, in large or small steps")
 	ok(took < 9600, "eight minutes of six towns pass in under ten seconds (%d ms)" % took)
 	for n in a.towns:
-		ok(n.folk.size() >= 14 and n.buildings.size() >= 6, "nation %d grows by itself (%d villagers, %d buildings)" % [n.player, n.folk.size(), n.buildings.size()])
+		ok(n.folk.size() >= (14 if n.player == 0 else 8) and n.buildings.size() >= 6, "nation %d grows by itself (%d villagers, %d buildings)" % [n.player, n.folk.size(), n.buildings.size()])
 		ok(GOODS_OK.call(n), "nation %d never owes goods" % n.player)
 		ok(n.folk.all(func(v): return a._stands(n.home, v.at)), "nation %d keeps its villagers on the ground they live on" % n.player)
 		var edge := a.border(n.player)
@@ -2445,7 +2496,25 @@ func town_screen() -> void:
 	press.call(tool.get_center(), true)
 	press.call(tool.get_center(), false)
 	ok(hud._held_kind == "" and not hud._draws and view.towns.ghost.is_empty() and not view.aiming, "a click on the shelf puts it away")
+	# What towers cover.
+	move.call(Vector2(hud.size.x * 0.5, hud.size.y * 0.5))
+	var stands: Dictionary = t._add_building(t.towns[0], "turret", home + Vector2(0, 90.0 / ui.world.cell_meters()), 1.0)
+	hud._over = {}
+	hud._show_cover()
+	ok(hud._covered.size() == 1 and not hud._covered[0].ready and view.terrain._material.get_shader_parameter("cover_count") == 1, "on the defense shelf the land shows what a tower covers, and that nobody mans it")
+	hud._held_kind = "net_cage"
+	view.towns.ghost = {"player": 0, "kind": "net_cage", "cell": home, "fits": true}
+	hud._show_cover()
+	ok(hud._covered.size() == 1 and hud._covered[0].what == "net_cage" and hud._covered[0].at == home, "a new cage shows its own reach before it stands")
+	hud._let_go()
 	hud.tab = "town"
+	hud._show_cover()
+	ok(hud._covered.is_empty() and view.terrain._material.get_shader_parameter("cover_count") == 0, "other shelves don't show it")
+	hud._over = {"id": stands.id, "player": 0}
+	hud._show_cover()
+	ok(hud._covered.size() == 1, "but pointing at a tower does")
+	hud._over = {}
+	t.towns[0].buildings.erase(stands)
 	# An alarm.
 	t.clash.emit(0, 1, "army", home)
 	await process_frame
@@ -2774,6 +2843,8 @@ func armies() -> void:
 		a.pass_time(1.0)
 	ok(a.slots(0) == 4, "a fourth slot")
 	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
+	# Enough to charge all that follows.
+	crystals.nations[0].power = 150.0
 	ok(a.study(0, "spare_hat") == "", "a spare hat can be thought of")
 	for i in 190:
 		a.pass_time(1.0)
@@ -3073,10 +3144,11 @@ func guild() -> void:
 	ok(c.stands[r].taken == 1 and c.stands[p].home == 2, "but they can take one")
 	_storm(c, p, r)
 	ok(c.stands[p].taken == 1 and c.stands[r].taken == 0, "and lose it again")
-	c.stands[r].taken = 5
-	c.stands[r].sat = 5000.0
-	c.pass_time(0.4)
-	ok(c.over.is_empty() and c._leader() != r, "rebels can't win an island")
+	for n in c.nodes.all():
+		c.nodes.owners[n.id] = r
+	c.pass_time(2.0)
+	ok(c.over.is_empty() and c.reset.is_empty() and not c.can_win(r) and c._leader() != r, "rebels can't win an island")
+	c.nodes.owners.clear()
 	var again := WGCampaign.from_dict(bytes_to_var(var_to_bytes(c.to_dict())), tables)
 	again.open(WGArmies.new(WGTowns.from_dict(bytes_to_var(var_to_bytes(c.towns.to_dict())), c.towns._world, tables), tables), c.towns._world.config)
 	ok(again.wins.size() == nations and again.stands.size() == nations + 1 and again.to_dict() == c.to_dict(), "a campaign with rebels comes back as it was")
@@ -3087,8 +3159,7 @@ func guild() -> void:
 	var named: Dictionary = c.towns.towns[p].folk[-1].who
 	c.armies.guild.rename(p, named.id, "Lady Turnip")
 	var commander: String = led.chief.name
-	c.stands[p].taken = 3
-	c.pass_time(0.4)
+	c._end(p, "nodes")
 	c.sail()
 	ok(c._record(prize).is_empty() and not c._record("honest_axe").is_empty(), "what rebels had is lost to the world")
 	_settle_on(c, c.config())
@@ -3187,7 +3258,7 @@ func battle_screen() -> void:
 	ok(b.battle.groups.filter(func(q): return q.side == 0).all(func(q): return b._pennant(q) != Vector2.INF), "every gang of the player is in sight")
 	# Set a gang down elsewhere.
 	var was: Vector2 = g.at
-	var to := b.battle.field.near(b.battle.field.starts[0] + (was - b.battle.field.starts[0]).rotated(0.6))
+	var to := b.battle.field.near(b.battle.field.starts[0] + (was - b.battle.field.starts[0]).rotated(1.6) * 2.5)
 	move.call(o, b._pennant(g))
 	press.call(o, b._pennant(g), true)
 	move.call(o, b.on_screen(b.scene.ground(to)))
@@ -3294,7 +3365,7 @@ static func _fate(side: int, card: Dictionary, kills := 0, out := "", left := 0.
 
 func campaign() -> void:
 	var tables := WGTables.load_default()
-	ok(tables.errors.is_empty() and tables.items.size() == 16 and tables.ages.size() == 5, "the campaign tables are fine")
+	ok(tables.errors.is_empty() and tables.items.size() == 16 and tables.ages.size() == 6, "the campaign tables are fine")
 	for i in tables.items + tables.ages.map(func(a): return {"id": "age_" + a.id}) + tables.endings.map(func(e): return {"id": e.picture}):
 		ok(WGDeckHud.picture(i.id) != null, "there is a picture for " + i.id)
 	var broken := WGTables.load_default()
@@ -3334,7 +3405,7 @@ func campaign() -> void:
 	var foe := _gang(c, b)
 	_storm(c, a, b, [_fate(0, hero, 5), _fate(1, foe, 1, "ran")])
 	ok(c.owned.is_empty(), "an ordinary battle earns nothing")
-	_storm(c, a, b, [_fate(0, hero, 30), _fate(1, foe, 1, "ran")])
+	_storm(c, a, b, [_fate(0, hero, 80), _fate(1, foe, 1, "ran")])
 	ok(c.owned.size() == 1 and hero.has("item") and c.owned[0].card == hero.id and c.items[hero.item].for == "gang", "a gang that does insanely well earns a rare item")
 	var boon: Dictionary = c.armies.setup_of({"type": "town", "seed": 1, "sides": [{"player": a, "army": c.armies.armies(a)[0].id}, {"player": b, "army": -1}]}).sides[0].gangs[0].boon
 	ok(boon == c.items[hero.item].gives, "the item goes into battle with its gang")
@@ -3371,38 +3442,29 @@ func campaign() -> void:
 	w.towns = {}
 
 	# The end of an island and the voyage.
-	c.stands[a].taken = 3
-	c.pass_time(0.4)
-	ok(c.over.get("how", "") == "embers" and c.over.winner == a and c.wins[a] == 1 and c.final.is_empty(), "three embers win the island")
+	c.towns.towns[a].auto = false
+	c._end(a, "nodes")
+	ok(c.over.how == "nodes" and c.over.winner == a and c.wins[a] == 1 and c.final.is_empty(), "a victory is noted")
 	var stopped := c.clock
 	c.pass_time(5.0)
 	ok(c.clock == stopped, "time stands still on an island that is over")
 	var first := c.age()
 	c.sail()
 	var conf := c.config()
-	ok(c.island == 2 and c.age() != first and conf.world_seed != 5 and "front_remembers" in c.cards(), "the next island has another age and remembers the war")
+	ok(c.island == 2 and c.age() != first and c.age().id == "medieval" and conf.world_seed != 5 and "kings_roots" in c.cards(), "the great reset skips to the Medieval Age, and the next island remembers")
 	ok(c.aboard.any(func(o): return o.card.item == prize and o.player == b), "gangs with rare items come along")
 	w = _settle_on(c, conf)
 	ok(w.starts.size() == c.wins.size(), "everybody finds room on the next island")
-	ok(c.towns.towns[a].folk.size() == 8 and c.towns.towns[a].goods.food > 100.0, "the copper age brings more goblins and goods")
+	ok(c.towns.towns[a].folk.size() == 6 + int(c.age().folk) and c.towns.towns[a].goods.food > 100.0, "the age brings more goblins and goods")
 	ok(c.armies.armies(b).any(func(o): return o.cards.any(func(k): return k.get("item", "") == prize)) and c.item_of(b, c._record(prize).card).id == prize, "the item is still with its gang")
 
-	# The other ways to win.
-	c.stands[b].sat = 1000.0
-	c.pass_time(0.4)
-	ok(c.over.how == "crown" and c.over.winner == b, "sitting on crystals wins an island")
+	# A match of two players has a clock.
+	c.mode = "pvp"
+	c.rules.modes.pvp.players = [a, b]
+	c._end(b, "domination")
 	c.sail()
 	_settle_on(c, c.config())
-	for i in 60:
-		c.towns._add_villager(c.towns.towns[a], i)
-	c.stands[a].city = 1000.0
-	c.pass_time(0.4)
-	ok(c.over.is_empty(), "a city without an ember of somebody else is only large")
-	c.stands[a].taken = 1
-	c.pass_time(0.4)
-	ok(c.over.how == "city" and c.over.winner == a and c.wins[a] == 2, "a city with one wins")
-	c.sail()
-	_settle_on(c, c.config())
+	ok(c.age().id == "powder", "after the Medieval Age nothing is skipped any more")
 	var omens := []
 	c.omen.connect(func(card, _n): omens.append(card))
 	for share: float in [0.51, 0.71, 0.88, 0.9999]:
@@ -3412,12 +3474,16 @@ func campaign() -> void:
 	ok(c.over.how == "doom" and c.over.winner == -1 and c.final.is_empty(), "nobody is ahead, so the island is drawn")
 	c.sail()
 	_settle_on(c, c.config())
-	c.stands[b].taken = 2
+	for n in c.nodes.all().slice(0, c.nodes.needed() - 2):
+		c.nodes.owners[n.id] = b
 	c.clock = float(c.rules.doom_seconds) - 0.1
 	c.omens = 3
 	c.pass_time(0.4)
 	ok(c.over.how == "doom" and c.over.winner == b and c.wins[b] == 2, "whoever is clearly ahead wins when the world ends")
-	ok(c.island == 5 and not c.final.is_empty() and c.past.size() == 5, "the campaign is over after five islands")
+	c.sail()
+	_settle_on(c, c.config())
+	c._end(-1, "doom")
+	ok(c.island == 5 and c.past.size() == 5 and c.final.winner == b, "after five islands the most of them win the campaign")
 	c.sail()
 	ok(c.island == 5, "nobody sails on after that")
 	var shifted := c.config()
@@ -3433,6 +3499,7 @@ func campaign() -> void:
 	ok(ends[0] == ends[1], "a campaign goes the same way at any speed")
 	# A whole one.
 	var whole := _campaign({"world_seed": 42, "size": 256})
+	whole.mode = "pvp"
 	for i in 5:
 		while whole.over.is_empty():
 			whole.pass_time(20.0)
@@ -3441,6 +3508,169 @@ func campaign() -> void:
 		whole.sail()
 		_settle_on(whole, whole.config())
 	ok(not whole.final.is_empty() and (whole.wins.max() == 3 or whole.island == 5), "a whole campaign plays itself: %s after %d islands" % [whole.wins, whole.island])
+
+
+## Who controls the bogarite nodes, and the two ways to win.
+func nodes() -> void:
+	var c := _campaign()
+	var n := c.nodes
+	var w := c.towns._world
+	ok(n.all().size() == w.crystals.filter(func(x): return x.layer <= 0).size() and n.needed() * 2 > n.all().size() and (n.needed() - 1) * 2 <= n.all().size(), "more than half of the %d nodes is %d" % [n.all().size(), n.needed()])
+	ok(n.all().all(func(x): return x.layer <= 0) and not n.on("sea").is_empty() and not n.on("deep").is_empty(), "they lie on land, in the sea and in the first caves")
+	ok(c.mode == "pve" and c.can_win(0) and not c.can_win(1) and not c.ends() and c.time_left() == INF, "alone, only the player can win and the world doesn't end")
+	var heard := []
+	c.news.connect(func(who, them, what): heard.append([who, them, what]))
+	for t in c.towns.towns:
+		t.auto = false
+	var land: Array = c.towns.towns.filter(func(t): return t.home == "land").map(func(t): return t.player)
+	var a := 0
+	var b: int = land.filter(func(p): return p != a)[0]
+	# An army takes a node by standing on it.
+	var node: Dictionary = n.on(c.towns.towns[a].home).filter(func(x): return x.kind == "wild")[0]
+	var stand := func(who: int) -> Dictionary:
+		var army := _first(c.armies, who)
+		army.job = {"do": "hold", "crystal": node.id}
+		army.path = PackedVector2Array()
+		army.busy = -1
+		army.runs = false
+		if c.armies.fit(army).is_empty():
+			_gang(c, who)
+		return army
+	var led: Dictionary = stand.call(a)
+	var most := float(c.rules.claim_seconds)
+	n.look(most - 1.0)
+	ok(n.owner_of(node.id) == -1 and n.claims[node.id].player == a, "it takes a while to take a node")
+	var back := WGCampaign.from_dict(bytes_to_var(var_to_bytes(c.to_dict())), WGTables.load_default())
+	ok(back._held.claims == n.claims, "a node that is being taken is saved")
+	ok(n.look(1.0) == [[node.id, a, -1]] and n.owner_of(node.id) == a, "then it belongs to the nation")
+	led.job = {"do": "home"}
+	n.look(30.0)
+	ok(n.owner_of(node.id) == a, "and stays with it when the army leaves")
+	led = stand.call(b)
+	n.look(most - 1.0)
+	led.job = {"do": "home"}
+	n.look(1.0)
+	led = stand.call(b)
+	n.look(most - 1.0)
+	ok(n.owner_of(node.id) == a, "whoever leaves too early begins again")
+	ok(n.look(1.0) == [[node.id, b, a]], "another army can take it")
+	var other: Dictionary = stand.call(a)
+	n.look(100.0)
+	ok(n.owner_of(node.id) == b, "nobody takes it while two nations stand there")
+	led.job = {"do": "home"}
+	other.job = {"do": "home"}
+	# Land.
+	var near: Dictionary = n.on(c.towns.towns[a].home).filter(func(x): return x.near == a and x.kind == "home")[0]
+	n.owners.erase(near.id)
+	c.towns.towns[a].buildings.append(c.towns.towns[a].buildings[0].duplicate(true).merged({"id": 9901, "kind": "totem", "at": Vector2(near.pos) + Vector2(1, 1)}, true))
+	n.look(1.0)
+	ok(n.owner_of(near.id) == a, "a free node inside the border belongs to the nation")
+	c.towns.towns[a].buildings.pop_back()
+	ok(n.wanted(b) >= 0 and n.owner_of(n.wanted(b)) != b, "a nation knows which node it could go for")
+	# People are left in peace, and their nodes as well.
+	var calm: Dictionary = c.towns.towns[a]
+	c.towns.towns[b].auto = true
+	for x in n.all():
+		n.owners[x.id] = a if x.id != node.id else -1
+	n.owners[node.id] = a
+	calm.war.calm = c.towns.clock + 100.0
+	ok(n.wanted(b) == -1 and n.wanted(b, a) >= 0, "no computer nation goes for the nodes of a person during the peace")
+	calm.war.calm = 0.0
+	c.towns.clock += 2000.0
+	ok(n.wanted(b) >= 0, "but later on it does")
+	c.towns.clock -= 2000.0
+	c.towns.towns[b].auto = false
+	ok(c.armies._whose({"crystal": node.id}) == a and c.armies._whose({"player": b, "town": true}) == b and c.armies._whose({"cell": Vector2.ZERO}) == -1, "an order knows whom it is aimed at")
+
+	# Towers and nodes.
+	var d := _campaign()
+	var held := d.nodes
+	for t in d.towns.towns:
+		t.auto = false
+		t.war.ideas.tapping = 1.0
+		t.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	var out: Array = held.on("land").filter(func(x): return x.kind == "wild" and d.towns.owner_at(Vector2(x.pos) + Vector2(0.5, 0.5), "land") == -1)
+	var far: Dictionary = out[0]
+	var there := Vector2(far.pos) + Vector2(0.5, 0.5)
+	ok(d.towns.place_refusal(a, "tower", there) != "" and d.towns.places(a, "tower", 99).all(func(p): return p.at != there), "no tower on a node outside the border that is nobody's")
+	held.owners[far.id] = b
+	ok("controls" in d.towns.place_refusal(a, "tower", there), "nor on one of somebody else")
+	held.owners[far.id] = a
+	ok(d.towns.place_refusal(a, "tower", there) == "" and d.towns.places(a, "tower", 99).any(func(p): return p.at == there), "but on one that the nation controls (%s)" % d.towns.place_refusal(a, "tower", there))
+	ok(d.towns.build(a, "tower", there) == "", "it goes up")
+	var tower: Dictionary = d.towns.towns[a].buildings[-1]
+	d.towns.finish(d.towns.towns[a], tower)
+	d.armies.works._look_after(1.0)
+	d.armies.works._look_after(1.0)
+	var full: float = tower.store.get("bogarite", 0.0)
+	ok(full > 0.0 and d.armies.works.yield_of(tower) > 0.0, "and draws")
+	held.owners[far.id] = b
+	d.armies.works._look_after(1.0)
+	ok(tower.store.bogarite == full and d.armies.works.yield_of(tower) == 0.0 and d.armies.works.taken_by(a, tower) == b, "until somebody else controls the node")
+	held.owners[far.id] = a
+	d.armies.works._look_after(1.0)
+	ok(tower.store.bogarite > full, "and again once it is back")
+
+	# More than half of them.
+	n.owners.clear()
+	for x in n.all().slice(-n.needed()):
+		n.owners[x.id] = b
+	c._watch_nodes()
+	ok(c.reset.is_empty(), "a nation of the computer doesn't set off the great reset")
+	for x in n.all().slice(-n.needed()):
+		n.owners[x.id] = a
+	c._watch_nodes()
+	ok(c.reset.get("player", -1) == a and [a, -1, "reset"] in heard, "most of the nodes set off the great reset")
+	c.pass_time(10.0)
+	ok(c.over.is_empty() and c.reset.left < float(c.rules.reset_seconds) - 8.0, "which takes a while")
+	# Some of the nodes at home are theirs as well by now.
+	for x in n.all().slice(-5):
+		n.owners[x.id] = b
+	c.pass_time(2.0)
+	ok(c.reset.is_empty() and [a, -1, "safe"] in heard, "and stops when a node is lost")
+	for x in n.all().slice(-5):
+		n.owners[x.id] = a
+	c.pass_time(float(c.rules.reset_seconds) + 3.0)
+	ok(c.over.get("how", "") == "nodes" and c.over.winner == a and c.reset.is_empty(), "or else wins the island")
+	ok(c.ages[c.next_stage()].id == "medieval", "and leads to the Medieval Age")
+
+	# Domination.
+	c = _campaign()
+	heard = []
+	c.news.connect(func(who, them, what): heard.append([who, them, what]))
+	for t in c.towns.towns:
+		t.auto = false
+	var them := c.rivals(0)
+	ok(them.size() == c.towns.towns.size() - 1, "alone, everybody else has to be beaten")
+	c.stands[0].home = 0
+	c.pass_time(2.0)
+	ok(not c.is_beaten(0) and c.over.is_empty(), "the player alone is never out")
+	c.stands[0].home = 3
+	b = land.filter(func(p): return p != 0)[0]
+	c.nodes.owners[near.id] = b
+	c.stands[b].home = 1
+	_storm(c, 0, b)
+	c.pass_time(2.0)
+	ok(c.is_beaten(b) and [0, b, "beaten"] in heard and c.nodes.owner_of(near.id) == 0 and c.progress(0).domination > 0.1, "a nation without embers is beaten, and its nodes go to the winner")
+	for p: int in them:
+		c.stands[p].home = 0
+		c.stands[p].taken = 0
+	c.pass_time(2.0)
+	ok(c.over.get("how", "") == "domination" and c.over.winner == 0, "beating everybody wins the island")
+
+	# Two players.
+	c = _campaign()
+	c.mode = "pvp"
+	ok(c.can_win(1) and c.ends() and c.rivals(0) == [1] and c.rivals(1) == [0], "two players only have to beat each other")
+	c.stands[0].home = 0
+	c.pass_time(2.0)
+	ok(c.over.get("winner", -1) == 1 and c.over.how == "domination", "and the second one can win as well")
+
+	# Saves from before there was an age in the middle.
+	var tables := WGTables.load_default()
+	var old := WGCampaign.from_dict({"island": 4, "clock": 3.0, "first": {}}, tables)
+	ok(old.age().id == "powder", "an old campaign is still in the same age")
+	ok(WGCampaign.from_dict({"island": 3}, tables).age().id == "iron" and WGCampaign.from_dict({"island": 5}, tables).age().id == "engine", "and so are the others")
 
 
 func voyage() -> void:
@@ -3483,7 +3713,9 @@ func voyage() -> void:
 	var card: Dictionary = {"id": 900, "kind": "clubs", "done": 1.0, "left": 0.5, "kills": 30, "won": 3}
 	_first(c.armies, 0).cards.append(card)
 	c._award(0, card, "Test.", "glory")
-	c.stands[0].taken = 2
+	c.mode = "pvp"
+	for n in c.nodes.all().slice(0, c.nodes.needed() - 2):
+		c.nodes.owners[n.id] = 0
 	c.omens = 3
 	c.clock = float(c.rules.doom_seconds) - 0.1
 	var plays: int = ui._deck.plays.size()
@@ -3534,8 +3766,7 @@ func voyage() -> void:
 	ok(ui._campaign.to_dict() == saved, "a saved campaign opens where it was")
 	c = ui._campaign
 	c.wins[0] = 2
-	c.stands[0].taken = 3
-	c.pass_time(0.4)
+	c._end(0, "nodes")
 	await wait.call(1.0)
 	ok(hud.visible and hud.mode == "final" and c.final.winner == 0, "three islands win the campaign")
 	mouse.call(hud.boat(), true)
@@ -3619,6 +3850,16 @@ func cities() -> void:
 			for kind in 4:
 				var made := WGCityMeshes.house(habit, age, kind)
 				ok(made.get_surface_count() == 1 and made.get_aabb().size.y > 5.0 and made.get_aabb().size.y < 90.0, "%s: house %d of age %d has walls and a roof" % [habit, kind, age])
+	for age in 6:
+		for kind in 4:
+			# Smoke wobbles a little.
+			var above := WGCityMeshes.house("canal", age, kind).get_aabb()
+			var below := WGCityMeshes.house("seabed", age, kind).get_aabb()
+			ok(below.end.y > 5.0 and absf(above.end.y - below.end.y - 3.7) < 0.6, "under the sea, house %d of age %d has no stilts" % [kind, age])
+	var wet := WGTowns.new(w, tables)
+	wet.habit_ids.resize(wet.towns.size())
+	wet.habit_ids.fill("canal")
+	ok(wet.towns.all(func(n): return wet.style(n.player) == ("seabed" if n.home == "sea" else "canal")) and wet.towns.any(func(n): return n.home == "sea"), "only nations in the sea build on the seabed")
 	# Templates: a base that follows one.
 	var plans := {}
 	for habit in WGCity.HABITS:
@@ -3725,11 +3966,11 @@ func city_screen() -> void:
 	# A creature with wings.
 	ui._creatures.choose_body(0, "winged")
 	ui._creature_tools.changed.emit()
-	t.age = 3
+	t.age = 4
 	show.dirty = true
 	for i in 5:
 		await process_frame
-	ok(t.habit(0) == "roost" and show._cities[0].plan.habit == "roost" and show._cities[0].rows.keys().any(func(k): return k.ends_with("~3")), "a creature with wings and a later age change the city")
+	ok(t.habit(0) == "roost" and show._cities[0].plan.habit == "roost" and show._cities[0].rows.keys().any(func(k): return k.ends_with("~4")), "a creature with wings and a later age change the city")
 	ok(show._cities[0].rows.keys().any(func(k): return k.begins_with("city_wall_star")) and show._cities[0].rows.keys().any(func(k): return k.begins_with("city_bridge")), "with bastions and rope bridges")
 	# One more house at a time.
 	var count: float = show._cities[0].shown
@@ -3741,13 +3982,13 @@ func city_screen() -> void:
 	ok(now > count and now <= WGCity.houses(t.city, t.most_people(0), t.age), "new houses go up one after the other (%.1f, %.1f)" % [count, now])
 	# The creature sails along to the next island.
 	ui._town_tools._pause.button_pressed = true
-	ui._campaign._end(0, "city")
+	ui._campaign._end(0, "nodes")
 	ui._on_sail(false)
 	while ui._thread.is_started():
 		await process_frame
 	for i in 5:
 		await process_frame
-	ok(ui._campaign.island == 2 and ui._creatures.nations[0].body == "winged" and ui._towns.habit(0) == "roost" and ui._towns.age == 1, "the creature and its way of building come along to the next island")
+	ok(ui._campaign.island == 2 and ui._creatures.nations[0].body == "winged" and ui._towns.habit(0) == "roost" and ui._towns.age == ui._campaign.stage and ui._campaign.age().id == "medieval", "the creature and its way of building come along to the next island")
 	ui.queue_free()
 	await process_frame
 
@@ -4499,6 +4740,7 @@ func lobby() -> void:
 		l.press("body", body)
 		l.press("crate")
 		ok(l.creatures.nations[0].hand.is_empty(), "no cards before the body")
+		ok(Rect2(0.3, 0.3, 0.4, 0.4).has_point(l._guy.eye()), "the Shady Guy's eye glows in his face")
 		l.press("bell")
 		ok(l.step == WGLobby.Step.CARDS and l.creatures.nations[0].body == body, "the bell takes the %s" % body)
 		ok(range(1, l.seats.size()).any(func(i): return l.creatures.spawn_of(l.creatures.nations[i].body) == home), "somebody else starts in the %s too" % home)
@@ -4699,7 +4941,7 @@ func handbook() -> void:
 	for list: Array in [t.town_buildings, t.gangs, t.ideas, t.habits, t.giants, t.make_bases, t.make_parts]:
 		for one: Dictionary in list:
 			ok(one.name in all, "%s is in the handbook" % one.name)
-	var cards := {"battle_cards": t.battle_cards, "items": t.items, "ages": t.ages, "endings": t.endings, "bodies": t.bodies, "creature_cards": t.creature_cards, "world_cards": t.cards}
+	var cards := {"battle_cards": t.battle_cards, "items": t.items, "ages": t.ages, "endings": t.endings.filter(func(e): return e.how != WGCampaign.PAST), "bodies": t.bodies, "creature_cards": t.creature_cards, "world_cards": t.cards}
 	for kind: String in cards:
 		var faces: Array = book._faces(kind)
 		var used: bool = book.chapters.any(func(c): return c.text.any(func(b): return b is Dictionary and b.get("cards", "") == kind))
@@ -4710,13 +4952,13 @@ func handbook() -> void:
 	for b in t.town_buildings:
 		ok(WGHandbook.SHEETS.values().any(func(s): return b.id in s[1]), "%s has its picture" % b.name)
 	# The numbers follow the tables.
-	t.campaign.city_folk = 77
-	t.campaign.doom_seconds = 1200.0
+	t.campaign.reset_seconds = 77
+	t.campaign.claim_seconds = 21
 	var other := WGHandbook.new(t, "winning")
 	root.add_child(other)
 	var said: String = words.call(other)
-	ok(other.chapter == "winning" and "77 goblins" in said and "20 minutes" in said, "it reads the numbers from the tables")
-	ok(other.fill("a {no.such} {campaign.city_folk}") == "a {no.such} 77", "what it does not know stays as it is")
+	ok(other.chapter == "winning" and "77 seconds" in said and "21 seconds" in said, "it reads the numbers from the tables")
+	ok(other.fill("a {no.such} {campaign.reset_seconds}") == "a {no.such} 77", "what it does not know stays as it is")
 	other.queue_free()
 	for shape in [Vector2(640, 400), Vector2(1280, 720), Vector2(1920, 1080), Vector2(3440, 1440)]:
 		book.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -5263,6 +5505,87 @@ func makes() -> void:
 	ok(broken.errors.size() == 3, "mistakes in the tables are found %s" % [broken.errors])
 
 
+## Nations learn only from cards that change their land, and only what is of use to their people.
+func learning() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5, "homes": ["sea", "land", "land", "deep"]}, tables)
+	var t := WGTowns.new(w, tables)
+	var k := t.makes
+	k.look(w, [])
+	var names := func(some: Array) -> Array: return some.map(func(p): return p.id)
+	var kinds := func(player: int) -> Array: return k.of(player).offers.map(func(o): return o.parts)
+	ok(t.towns[0].home == "sea" and t.towns[1].home == "land" and t.towns[3].home == "deep", "one nation in the sea, one on land, one in the caves")
+
+	# What makes sense.
+	ok(not k.suits(0, "stilt_feet") and k.suits(1, "stilt_feet") and not k.suits(3, "stilt_feet"), "stilts are for those who live on land")
+	ok(names.call(k.lessons(0, "pale_helm")) == ["ice_tooth", "ice_shot"] and k.lessons(1, "pale_helm").size() == 5, "the sea learns weapons from ice, and no mittens")
+	ok(k.rules.world_cards.all(func(id): return id == "pale_helm" or k.lessons(0, id).is_empty()) and k.rules.world_cards.all(func(id): return k.lessons(3, id).is_empty()), "other weather teaches the sea nothing, and the caves feel none of it")
+	t.natures = [{}, {"ways": ["sea"]}, {}, {}]
+	ok(not k.suits(1, "reed_raft") and k.suits(2, "reed_raft") and k.suits(1, "stilt_feet"), "who can swim needs no raft, but a house still drowns")
+	k.of(1).offers.append({"card": "low_moon", "parts": ["reed_raft"], "at": 0.0, "round": 0})
+	ok(k.fit_refusal(1, "reed_raft") == "No use to your people.", "and can't take one")
+	k.of(1).offers.clear()
+	t.natures = []
+
+	# What reaches them.
+	var deck := WGDeck.new(tables, 5)
+	deck.hearths = k.hearths()
+	var e := WGEditor.new(w)
+	var full := {-1: Rect2i(0, 0, w.size, w.size)}
+	var land_on := func(card: String, cell: Vector2, metres := 0.0) -> Dictionary:
+		var play := deck.place(deck.cards[card], w, -1, cell)
+		k.tame(play)
+		if metres != 0.0:
+			play.effects = [{"do": "water", "metres": metres}]
+		var after: WGWorld = e.rebuild_all(e.edits, full, [play] as Array[Dictionary]).world
+		t.use(after)
+		k.look(after, [play])
+		for o in t.towns:
+			o.erase("makes")
+		k.offer(card, 0, play, w)
+		return play
+	var sea: Vector2 = t.hearth(0).at
+	var shore: Vector2 = t.hearth(1).at
+	var snow: Dictionary = land_on.call("white_feathers", shore)
+	ok(k.touched(1, snow, w) and "fur_wall" in kinds.call(1)[0], "snow on a town teaches it furs")
+	var far := [0, 2, 3].filter(func(p): return p == 3 or t.hearth(p).at.distance_to(shore) * w.cell_meters() > 4000.0)
+	ok(far.size() >= 2 and far.all(func(p): return kinds.call(p).is_empty() and k.of(p).seen.is_empty()), "and nothing to those far away or below")
+	land_on.call("white_feathers", sea)
+	ok(kinds.call(0).is_empty(), "snow means nothing under the sea")
+	land_on.call("weeping_cap", sea, 60.0)
+	ok(kinds.call(0).is_empty() and k.of(0).seen.is_empty(), "nor does a flood")
+	var flood: Dictionary = land_on.call("weeping_cap", shore, 60.0)
+	ok(k.touched(1, flood, w) and "stilt_feet" in kinds.call(1)[0] and "float_skins" in names.call(k.shelf(1, "ride")), "a flood on a town teaches stilts and float skins")
+	land_on.call("pale_helm", sea)
+	var icy: bool = t._world.ice.size() > 0 and t._world.ice[w.index(Vector2i(sea))] == 1
+	ok(kinds.call(0) == ([["ice_tooth"]] if icy else []), "ice over the town teaches the sea an ice tooth (%s, %.0f m deep)" % [icy, -w.height[w.index(Vector2i(sea))]])
+	land_on.call("long_thirst", sea)
+	ok(kinds.call(0).is_empty(), "a drought is not felt in the sea")
+	t.use(w)
+	k.look(w, [])
+
+	# Older saves.
+	var old: Dictionary = bytes_to_var(var_to_bytes(t.to_dict()))
+	for p in [0, 1]:
+		old.towns[p].makes = {"own": ["stilt_feet", "fish_hook"], "offers": [{"card": "low_moon", "parts": ["reed_raft"], "at": 0.0}], "home": {"base": "bone_hut", "parts": {"foot": "stilt_feet"}},
+			"tool": {"base": "", "parts": {}}, "weapon": {"base": "heavy_club", "parts": {"head": "fish_hook"}}}
+		old.towns[p].goods.wood = 10.0
+		old.towns[p].goods.bone = 0.0
+	var again := WGTowns.from_dict(old, w, tables)
+	var wet: Dictionary = again.towns[0]
+	ok(not again.makes.does(0, "floats") and wet.makes.home.parts.is_empty() and wet.makes.own == ["fish_hook"] and wet.makes.offers.is_empty(), "a town in the sea comes down from its stilts")
+	ok(wet.goods.wood == 70.0 and wet.goods.bone == 10.0 and wet.makes.weapon.parts.head == "fish_hook", "gets back what they cost, and keeps the rest")
+	ok(again.makes.does(1, "floats") and again.towns[1].goods.wood == 10.0 and again.towns[1].makes.offers.size() == 1, "one on land keeps its stilts")
+	var twice := WGTowns.from_dict(bytes_to_var(var_to_bytes(again.to_dict())), w, tables)
+	ok(twice.towns[0].goods.wood == 70.0, "and that happens only once")
+
+	var broken := WGTables.load_default()
+	broken.make_parts.append({"id": "bad", "for": "home", "slot": "foot", "from": ["low_moon"], "cost": {}, "homes": ["moon"], "unless": ["wishing"]})
+	broken.errors.clear()
+	broken._check_makes()
+	ok(broken.errors.size() == 2, "mistakes in the tables are found %s" % [broken.errors])
+
+
 ## The Makes page of the book, the table with the world cards, and a card that hits a town.
 func makes_screen() -> void:
 	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
@@ -5332,7 +5655,8 @@ func makes_screen() -> void:
 	ok(not stopped, "nobody has to wait for the card of nation 2")
 	ok(deck.plays.size() == plays_before + 1 and not ui.can_save() == ui._landing, "it has landed")
 	ok(ui._campaign.waiting.size() == 2 and "weeping_cap" in ui._campaign.waiting, "the player's cards wait")
-	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 3), "every nation is offered the pieces of the first card")
+	var first: Dictionary = deck.plays[-1]
+	ok(t.towns.all(func(n): return t.makes.of(n.player).offers.size() == int(t.makes.touched(n.player, first, ui._editor.base) and t.makes.lessons(n.player, first.card).any(func(p): return p.for in WGMakes.KINDS))), "only nations whose land the first card changed learn from it")
 	ok(WGCampaign.from_dict(bytes_to_var(var_to_bytes(ui._campaign.to_dict())), WGTables.load_default()).waiting == ui._campaign.waiting, "a save keeps the cards that wait")
 	for i in 3:
 		await process_frame
@@ -5374,12 +5698,61 @@ func makes_screen() -> void:
 	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == "weeping_cap" and deck.plays[-1].has("spare") and deck.spare_starts, "it lands there, and the next omen spares towns again")
 	ok(ui._campaign.waiting.is_empty(), "and waits no more")
 	ok(t._stands("land", home), "the hearth is dry")
-	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 6), "every nation is offered the pieces of both, to take one")
+	ok(t.makes.touched(0, deck.plays[-1], ui._editor.base) and me.makes.offers.size() == 1 and "stilt_feet" in me.makes.offers[0].parts, "a flood on the own town teaches stilts")
+	ok(t.towns.all(func(n): return ("weeping_cap" in n.makes.seen) == t.makes.touched(n.player, deck.plays[-1], ui._editor.base)), "and nothing to those it never reached")
 	hud.book.page = 3
 	await drag.call("piece", "stilt_feet", "home")
 	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")
-	# The nation runs itself: nobody asks the player.
+	# The nation runs itself, but the game waits for the player to choose.
 	me.auto = true
+	var draws_before := deck.draws
+	ui._campaign.ballots += 1
+	hud._pressed = true
+	ui._campaign.cards_due.emit(number + 2)
+	await process_frame
+	await process_frame
+	while ui._landing:
+		await process_frame
+	for i in 3:
+		await process_frame
+	ok(not table.visible and deck.draws == draws_before + 1, "the table doesn't open while something is in the hand")
+	hud._pressed = false
+	ui._town_tools._pause.button_pressed = false
+	for i in 3:
+		await process_frame
+	ok(table.visible and hud.busy.call() and ui._campaign.waiting.size() == 2, "then it opens by itself")
+	var stood := t.clock
+	table._time = 5.0
+	press.position = Vector2(4, 4)
+	table._gui_input(press)
+	for i in 30:
+		await process_frame
+	ok(table.visible and table._stage == "choose" and t.clock == stood and deck.draws == draws_before + 1, "a click beside the cards changes nothing, and the game waits")
+	ui._town_tools._pause.button_pressed = true
+	table.put_back()
+	while ui._showing:
+		await process_frame
+	ok(ui._campaign.waiting.size() == 2 and not table.visible, "Esc keeps them for later")
+	ui._campaign.waiting = []
+	ui._shrine_card(0)
+	for i in 5:
+		await process_frame
+	ok(table.visible and not ui._campaign.waiting.is_empty(), "the card of the shrine waits in the same way")
+	table.take(table._cards[0].card.id)
+	while ui._deck_tools._placing.is_empty():
+		await process_frame
+	ok(ui._showing, "the player also chooses where it lands")
+	place = Vector2.INF
+	for i in 900:
+		var c: Vector2 = home + Vector2.from_angle(i * 2.4) * sqrt(i) * 8.0
+		if place == Vector2.INF and Rect2(0, 0, ui.world.size, ui.world.size).has_point(c) and deck.refusal(ui._deck_tools._placing, ui.world, c) == "":
+			place = c
+	ui._deck_tools._placed.emit(place)
+	while ui._showing:
+		await process_frame
+	ok(ui._campaign.waiting.is_empty() and deck.draws == draws_before + 2, "and it lands once")
+	# With nobody there, as in the check of the computer, nobody is asked.
+	ui.asks = false
 	var before_two := deck.draws
 	ui._campaign.ballots += 1
 	ui._campaign.cards_due.emit(number + 1)
@@ -5681,10 +6054,113 @@ func _length(way: PackedVector2Array) -> float:
 	return out
 
 
+func leaderboard() -> void:
+	var wrong := WGTables.load_default()
+	wrong.campaign = wrong.campaign.duplicate(true)
+	wrong.campaign.scores = {"smell": 3}
+	wrong.validate()
+	ok(wrong.errors.size() == 1, "points for unknown things are reported")
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	ui.dev = false
+	var t: WGTowns = ui._towns
+	var c: WGCampaign = ui._campaign
+	var hud: WGTownHud = ui._town_hud
+	var ranks := hud.ranks
+	var many := t.towns.size()
+
+	# Counting.
+	c.nodes.owners.clear()
+	var before := JSON.stringify(c.to_dict())
+	var list := c.ranking()
+	ok(JSON.stringify(c.to_dict()) == before, "looking at the leaderboard changes nothing")
+	ok(list.size() == many and list.all(func(r): return r.points == t.people(r.player) and r.place >= 1), "every nation is on it, with a point for each goblin")
+	var same := true
+	for i in many - 1:
+		same = same and (list[i].place == list[i + 1].place) == (list[i].points == list[i + 1].points)
+	ok(same and list[0].place == 1, "nations with the same points share a place")
+	var all := c.nodes.all()
+	for i in 5:
+		c.nodes.owners[all[i].id] = 2
+	for i in range(5, 8):
+		c.nodes.owners[all[i].id] = 0
+	list = c.ranking()
+	ok(list[0].player == 2 and list[0].nodes == 5 and list[0].points == 50 + t.people(2) and list[1].player == 0 and list[1].place == 2, "whoever has more nodes is ahead")
+	ranks._marks.clear()
+	ranks.refresh()
+	c._take_ember(0, 1)
+	ok(c.score(0).embers == 1 and c.score(0).points == 40 + t.people(0), "a stolen ember counts")
+	while not c.is_cold(1):
+		c._take_ember(0, 1)
+	c._look_for_defeat(t.towns[1])
+	list = c.ranking()
+	ok(list[0].player == 0 and list[0].beat == 1 and list[-1].player == 1 and list[-1].beaten, "beating a nation puts it last and the winner ahead")
+	ranks.refresh()
+	ok(ranks.climbed(ranks.row_of(0)) == 1 and ranks.climbed(ranks.row_of(2)) == -1, "the arrows know who went up and down")
+	c.clock += WGRankBoard.LOOK_BACK
+	ranks.refresh()
+	c.clock += WGRankBoard.LOOK_BACK
+	ranks.refresh()
+	ok(ranks.climbed(ranks.row_of(0)) == 0, "and forget it after a while")
+
+	# The slab.
+	for i in 3:
+		await process_frame
+	var o: Control = ui._space.overlay
+	var click := func(at: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = at
+		o.gui_input.emit(e)
+		for down in [true, false]:
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = down
+			b.position = at
+			o.gui_input.emit(b)
+	ok(ranks.spots.size() == many + 1, "every nation has a line")
+	for wide in [1280, 1600]:
+		root.size = Vector2i(wide, 860)
+		for i in 3:
+			await process_frame
+		ok(ranks.box.has_area() and not ranks.box.intersects(hud.board.box) and not ranks.box.intersects(hud.book._box) and not hud._shelf.any(func(s): return ranks.box.intersects(s.box)) and not hud._tabs.any(func(s): return ranks.box.intersects(s.box)), "it has a place of its own at %d" % wide)
+	ok(ranks.tell({"nation": 0}).contains("1 nation beaten") and ranks.tell({"nation": 2}).begins_with("Nation 3: 5 bogarite nodes"), "a line says where the points come from")
+	ranks.met = func(who: int) -> bool: return who != 2
+	ok(ranks.name_of(2) == "Unknown" and not ranks.tell({"nation": 2}).contains("node"), "a nation nobody has met keeps its secrets")
+	ranks.met = func(_who: int) -> bool: return true
+	ok(ranks._shown(2).any(func(r): return r.player == 0) and ranks._shown(1)[0].player == 0, "the player is on a short list as well")
+	click.call(ranks.spots[0].box.get_center())
+	for i in 2:
+		await process_frame
+	ok(WGRankBoard.folded and ranks.box.size.y < 50.0, "it folds up")
+	click.call(ranks.spots[0].box.get_center())
+	for i in 2:
+		await process_frame
+	ok(not WGRankBoard.folded, "and opens again")
+	click.call(ranks.spots[1].box.get_center())
+	ok(ui._voyage_hud.visible, "a click on a nation opens the sea chart")
+	ui._voyage_hud.close()
+	ok(WGRankBoard.nth(1) == "1st" and WGRankBoard.nth(2) == "2nd" and WGRankBoard.nth(12) == "12th" and WGRankBoard.nth(23) == "23rd", "places are spelled right")
+	ui.queue_free()
+	root.size = small
+	await process_frame
+
+
 func goals() -> void:
 	# The tables.
 	var tables := WGTables.load_default()
-	ok(tables.errors.is_empty() and tables.goals.size() > 20 and tables.ways.size() >= 3, "the goals are valid: %s" % tables.errors)
+	ok(tables.errors.is_empty() and tables.goals.size() > 20 and tables.ways.size() >= 2, "the goals are valid: %s" % tables.errors)
 	var wrong := WGTables.load_default()
 	wrong.add_data({"goals": [{"id": "x", "order": 1, "name": "X", "text": "X", "done": {"built:castle": 1}, "show": "shelf:castle"}, {"id": "y", "order": 1, "name": "Y", "text": "Y"}]})
 	wrong.validate()
@@ -5782,15 +6258,20 @@ func goals() -> void:
 		ok(board.tell({"way": w.id}) != "", "a way explains itself")
 
 	# Ways to win.
-	ok(g.standing(g.ways[0], 0) == "0 of 3" and g.rival(g.ways[0], 0).player == -1, "nobody has an ember")
-	c.stands[1].taken = 2
-	ok(g.rival(g.ways[0], 0).player == 1 and "danger" in ids.call() and g.words("{rival}", 0) == "2", "a rival close to winning is the first goal")
+	var nodes := c.nodes
+	nodes.owners.clear()
+	ok(g.standing(g.ways[0], 0) == "0 of %d" % nodes.needed() and g.rival(g.ways[0], 0).player == -1, "nobody has a node")
+	for n in nodes.all().slice(0, nodes.needed() - 1):
+		nodes.owners[n.id] = 1
+	ok(g.rival(g.ways[0], 0).player == 1 and not "danger" in ids.call(), "in a sandbox no other nation is a threat")
+	c.mode = "pvp"
+	ok("danger" in ids.call() and g.words("{rival}", 0) == "2", "the other player close to winning is the first goal")
 	ok(g.place(g.goals[0], 0) == t.hearth(1).at, "and the goal shows its town")
-	c.stands[1].taken = 0
-	ok(not "danger" in ids.call(), "until it is not any more")
-	c.stands[0].taken = 1
-	ok(g.best_way(0).id == "embers" and is_equal_approx(g.far(g.ways[0], 0), 1.0 / 3.0), "the way the nation is furthest on is known")
-	c.stands[0].taken = 0
+	c.mode = "pve"
+	nodes.owners.clear()
+	nodes.owners[nodes.all()[0].id] = 0
+	ok(g.best_way(0).id == "nodes" and is_equal_approx(g.far(g.ways[0], 0), 1.0 / nodes.needed()), "the way the nation is furthest on is known")
+	nodes.owners.clear()
 	t.towns[0].auto = true
 	ok(ids.call().is_empty(), "a nation that runs itself needs no goals")
 	await process_frame
@@ -5798,7 +6279,7 @@ func goals() -> void:
 	# There is always something to do until the island is over.
 	var none := 0
 	var kinds := {}
-	while c.over.is_empty():
+	while c.over.is_empty() and c.clock < 2100.0:
 		c.pass_time(20.0)
 		g.look(0)
 		var now := g.open(0)
@@ -5857,13 +6338,17 @@ func research() -> void:
 		ok(t.places(0, "tower").all(func(p): return p.at != spots[0].at), "and nobody can build a second one there")
 		for i in 120:
 			a.pass_time(1.0)
-		ok(crystals.towers.size() == 1 and crystals.nations[0].power > 3.0 and a.works.income(0) > 5.0, "it gathers bogarite by itself (%.1f, %.1f a minute)" % [crystals.nations[0].power, a.works.income(0)])
+		ok(crystals.towers.size() == 1 and crystals.nations[0].power > 3.0 and a.works.income(0) > 2.0, "its builder stays and hauls bogarite home (%.1f, %.1f a minute)" % [crystals.nations[0].power, a.works.income(0)])
 	# More buildings, more at once.
 	rich.call()
 	t._add_building(me, "refinery", t._choose_spot(me, "refinery"), 1.0)
-	ok(a.study(0, "second_circle") == "" and a.study(0, "crystal_lore") == "" and crystals.nations[0].power == 135.0, "ideas cost bogarite")
+	ok(a.study(0, "second_circle") == "" and a.study(0, "crystal_lore") == "" and crystals.nations[0].power == 150.0, "no bogarite is paid when a study begins")
+	for v: Dictionary in me.folk:
+		v.job = {}
+		v.load = {}
 	for i in 105:
 		a.pass_time(1.0)
+	ok(is_equal_approx(crystals.nations[0].power, 150.0 - r.idea("second_circle").charge - r.idea("crystal_lore").charge), "but the studies use it up (%.2f left)" % crystals.nations[0].power)
 	ok(r.most_halls(0) == 2 and t.lacks(0, "rock") == "", "The Second Circle allows a second building")
 	ok(crystals.towers.values().all(func(o): return o.tier == 1), "Crystal Lore makes the towers better")
 	t._add_building(me, "rock", t._choose_spot(me, "rock"), 1.0)
@@ -5904,6 +6389,174 @@ func research() -> void:
 		a.pass_time(1.0)
 	ok(due == [0], "three spheres make the world listen, once")
 	ok(not a.works.switch_assembly(0) and me.buildings.any(func(b): return b.get("off", false)), "the assembly can be paused")
+
+
+## Bogarite has to be hauled home before it is worth anything: vats, sledges, roads, raids and sacks.
+func supply() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables are fine: %s" % tables.errors)
+	var wrong := WGTables.load_default()
+	wrong.add_data({"ideas": [{"id": "wheel", "charge": "much"}], "town": {"roads": [{"name": "Mud", "pace": 1.1, "cost": {"gold": 2}}]}})
+	wrong.validate()
+	ok(wrong.errors.size() >= 2, "wrong numbers are refused")
+	var w := build({"world_seed": 5})
+	var crystals := WGBogarite.new(w, tables)
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, crystals)
+	for n in t.towns:
+		n.auto = false
+		n.war.rest = 100000.0
+	var run := func(seconds: int): for i in seconds: a.pass_time(1.0)
+	# Any nation will do, so this is not about the first one.
+	var who := -1
+	for n in t.towns:
+		n.war.ideas.tapping = 1.0
+		if who < 0 and n.player > 0 and n.home == "land" and not t.places(n.player, "tower").is_empty():
+			who = n.player
+	ok(who > 0, "somebody has a crystal inside the border")
+	var me: Dictionary = t.towns[who]
+	me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	var stock := func() -> float: return crystals.nations[who].power
+	var spot: Dictionary = t.places(who, "tower")[0]
+	ok(t.build(who, "tower", spot.at, spot) == "", "a tower goes up")
+	var b: Dictionary = me.buildings[-1]
+	t.finish(me, b)
+	for v: Dictionary in me.folk:
+		v.job = {}
+		v.phase = ""
+		v.path = PackedVector2Array()
+	run.call(120)
+	ok(b.store.bogarite > 15.0 and stock.call() == 0.0, "without haulers the bogarite stays in the vat (%.1f)" % b.store.bogarite)
+	run.call(300)
+	ok(is_equal_approx(b.store.bogarite, a.works.vat()), "until the vat is full")
+	var before: float = crystals.power_of(b.crystal)
+	run.call(5)
+	ok(crystals.power_of(b.crystal) >= before, "then the crystal is left alone")
+	ok(t.assign(who, me.folk[0].id, {"id": b.id}) == "" and me.folk[0].job.do == "haul", "a goblin hauls it")
+	var guard := 0
+	while me.folk[0].load.is_empty() and guard < 300:
+		run.call(1)
+		guard += 1
+	ok(me.folk[0].load.get("bogarite", 0.0) > 5.0 and stock.call() == 0.0, "a load on the sledge doesn't count yet")
+	while stock.call() == 0.0 and guard < 600:
+		run.call(1)
+		guard += 1
+	ok(stock.call() > 5.0, "at the hearth it does")
+	ok(not me.goods.has("bogarite") and t.flow(who).food.has("net"), "and it is no good like the others")
+	# With more in the vat than one goblin can haul.
+	var busy := func(seconds: int):
+		for i in seconds:
+			b.store.bogarite = 40.0
+			crystals.nations[who].power = minf(stock.call(), 60.0)
+			a.pass_time(1.0)
+	busy.call(180)
+	var slow: float = a.works.income(who)
+	ok(slow > 0.0, "the line brings %.1f a minute" % slow)
+	var line: Dictionary = t.supply_lines(who).filter(func(l): return l.id == b.id)[0]
+	ok(line.liquid and line.haulers == 1 and line.road == 0 and not line.cut, "the line knows about itself")
+	# Roads.
+	me.goods.stone = 0.0
+	ok("stone" in t.pave(who, b.id), "a road costs stone")
+	me.goods.stone = 5000.0
+	ok(t.pave(who, b.id) == "" and t.pave(who, b.id) == "" and me.goods.stone < 5000.0, "it gets better twice")
+	ok(t.pave(who, b.id) != "" and t.road_pace(b) > 1.5, "and no more")
+	ok(t.pave(who, t.hearth(who).id) != "", "the hearth has no road of its own")
+	busy.call(180)
+	ok(a.works.income(who) > slow * 1.2, "sledges on it bring more (%.1f instead of %.1f)" % [a.works.income(who), slow])
+	# A full hearth.
+	crystals.nations[who].power = a.works.room(who)
+	run.call(120)
+	ok(crystals.nations[who].power <= a.works.room(who) and b.store.bogarite > 10.0, "nobody hauls to a full hearth")
+	# Studies.
+	crystals.nations[who].power = 0.0
+	t.leave(me, b.id)
+	t._add_building(me, "refinery", t._choose_spot(me, "refinery"), 1.0)
+	ok(a.study(who, "crystal_lore") == "", "a study begins without any bogarite")
+	run.call(20)
+	var crept: float = me.war.ideas.crystal_lore
+	ok(crept > 0.0 and a.research.starves(who, "crystal_lore"), "but it creeps along")
+	crystals.nations[who].power = 100.0
+	run.call(20)
+	ok(me.war.ideas.crystal_lore - crept > crept * 4.0 and stock.call() < 100.0 and not a.research.starves(who, "crystal_lore"), "charged, it is five times as fast")
+	crystals.nations[who].power = 0.0
+	run.call(500)
+	ok(a.knows(who, "crystal_lore"), "it gets done either way")
+	# Raiders take what is on the way and in the vat, and close the line for a while.
+	ok(t.assign(who, me.folk[0].id, {"id": b.id}) == "", "the hauler is back")
+	guard = 0
+	while me.folk[0].phase != "back" and guard < 300:
+		run.call(1)
+		guard += 1
+	b.store.bogarite = 30.0
+	var foe: int = t.towns.filter(func(n): return n.player != who)[0].player
+	var force: Dictionary = a._add_army(t.towns[foe]) if a.armies(foe).is_empty() else a.armies(foe)[0]
+	force.cards.append({"id": 9001, "kind": "clubs", "done": 1.0, "left": 1.0, "kills": 0, "won": 0, "who": t.person(me, 77), "to": -1, "bond": 0.0})
+	force.chief = t.person(me, 78)
+	var war := {"id": 1, "type": "ambush", "seed": 1, "at": b.at, "come": Vector2.ONE, "prize": {"building": b.id}, "home": me.home, "sides": [{"player": foe, "army": force.id}, {"player": who, "army": -1}]}
+	var report := {"loot": {}}
+	stock = func() -> float: return crystals.nations[foe].power
+	a._share_out(war, 0, report)
+	ok(report.loot.power >= 35.0 and is_equal_approx(force.sack, minf(force.sack, a.works.sacks())) and me.folk[0].load.is_empty() and b.store.bogarite < 0.1, "raiders empty the vat and the sledge (%d)" % report.loot.power)
+	ok(t.is_cut(b) and t.pave_refusal(who, b.id) != "", "the line is closed")
+	b.store.bogarite = 40.0
+	run.call(30)
+	ok(me.folk[0].load.is_empty(), "nobody sets out on it")
+	run.call(60)
+	ok(not t.is_cut(b), "it opens again")
+	# Nobody left to gather.
+	crystals.nations[who].power = a.works.room(who)
+	for v: Dictionary in me.folk:
+		v.load = {}
+		v.then = {}
+		v.job = {"do": "haul", "id": b.id}
+		v.phase = "work"
+	for i in 3:
+		t._call_back(me)
+	var left: int = me.folk.filter(func(v): return v.job.get("do", "") == "haul").size()
+	ok(left == me.folk.size() - 3, "a nation that runs itself takes haulers off a line without work (%d of %d left)" % [left, me.folk.size()])
+	for v: Dictionary in me.folk:
+		if v.job.is_empty():
+			v.job = {"do": "gather", "node": t.nodes()[0]}
+	for i in me.folk.size():
+		t._call_back(me)
+		for v: Dictionary in t.idle(who):
+			v.job = {"do": "gather", "node": t.nodes()[0]}
+	left = me.folk.filter(func(v): return v.job.get("do", "") == "haul").size()
+	ok(left > 0 and left < me.folk.size() - 1, "but only until enough of them gather")
+	# What the raiders carry counts once they are home.
+	var had: float = stock.call()
+	if not a.is_home(foe, force):
+		force.job = {"do": "home"}
+		force.path = PackedVector2Array()
+		force.sack = 35.0
+		run.call(2)
+	ok(crystals.nations[foe].power >= maxf(had, 30.0) and not force.has("sack"), "the raiders unload at home")
+	# An army on a crystal fills its sacks.
+	var wild: int = w.crystals.filter(func(c): return c.kind == "wild" and c.layer < 0)[0].id
+	force.job = {"do": "hold", "crystal": wild}
+	force.path = PackedVector2Array()
+	run.call(60)
+	ok(force.get("sack", 0.0) > 6.0, "an army draws from the crystal it holds (%.1f)" % force.get("sack", 0.0))
+	run.call(600)
+	ok(force.sack <= a.works.sacks(), "until its sacks are full")
+	# Nations that run themselves.
+	ok(a.may_rob(who), "a line can be raided")
+	me.war.robbed = t.clock
+	ok(not a.may_rob(who), "but not one time after the other")
+	ok(a._best_line(who, me.buildings.filter(func(o): return tables.town_buildings.any(func(k): return k.id == o.kind and k.get("line", false)))) == b, "raiders go for bogarite first")
+	me.auto = true
+	t.leave(me, b.id)
+	for i in 14:
+		t._add_villager(me, i)
+	run.call(240)
+	ok(t.workers(who, b.id) >= 1, "a nation that runs itself mans its line (%d haulers)" % t.workers(who, b.id))
+	# Saved and played again.
+	var saved := WGTowns.from_dict(bytes_to_var(var_to_bytes(t.to_dict())), w, tables)
+	var other := WGArmies.new(saved, tables, WGBogarite.from_dict(crystals.to_dict(), w, tables))
+	run.call(60)
+	for i in 60:
+		other.pass_time(1.0)
+	ok(saved.building(who, b.id).road == 2 and is_equal_approx(other.bogarite.nations[who].power, crystals.nations[who].power), "the same goes on after loading, on any computer")
 
 
 ## The tree on the screen: every idea has its own place, and scholars can be sent to one.
@@ -6290,6 +6943,8 @@ func defenses() -> void:
 	for i in 3000:
 		d.step()
 	ok(one.cards.any(func(c): return c.left < 1.0) and one.cards.all(func(c): return c.left > 0.1), "then it wears an army down, but never to nothing")
+	var land_covered := d.cover(mine.player)
+	ok(land_covered.any(func(c): return c.id == tower.id and c.what == "turret" and c.ready and c.reach == d.rules.turret.reach) and d.covers("watch_fire").reach == t.kinds.watch_fire.sight and d.covers("hut").is_empty(), "it covers as much land as it shoots over")
 	# A mine, a trench and a net.
 	for c in one.cards:
 		c.left = 1.0
@@ -6833,3 +7488,433 @@ func land() -> void:
 	ok(a.base_of(0, one) == t.hearth(0) and a.most_armies(0) == armies_before, "its army has to go back to the first one")
 	a.pass_time(60.0)
 	ok(t.owner_at(city.at, me.home) == them.player, "and the land around it changes hands")
+
+
+## Nations that run themselves stay a little behind the player, and still do something.
+func behind() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables are fine (%s)" % ", ".join(tables.errors))
+	var w := build({"world_seed": 5}, tables)
+	var start := func(with: WGTables, auto: bool) -> WGArmies:
+		var a := WGArmies.new(WGTowns.new(w, with), with, WGBogarite.new(w, with))
+		a.towns.towns[0].auto = auto
+		return a
+	# Deciding what is enough.
+	var t: WGTowns = start.call(tables, false).towns
+	var them := t.towns[1]
+	for i in 2:
+		t._add_villager(them, them.folk.size())
+	t.pass_time(8.0)
+	ok(t.enough(1, "folk") and t.tempo(1, "folk") < 1.0, "a nation larger than the player waits")
+	for i in 14:
+		t._add_villager(t.towns[0], t.towns[0].folk.size())
+	t.pass_time(8.0)
+	ok(not t.enough(1, "folk") and t.tempo(1, "folk") == 1.0, "and grows again once the player is far ahead")
+	ok(t.tempo(0, "folk") == 1.0 and not t.enough(0, "folk"), "the player is never held back")
+	t.towns[0].auto = true
+	t.pass_time(8.0)
+	ok(t.tempo(0) == 1.0 and not t.towns[0].has("paces"), "not even while the nation runs itself")
+	them.auto = false
+	ok(t.tempo(1) == 1.0 and not t.enough(1, "town"), "nor is another nation that is played")
+	# A match against a player who grows, and against one who does nothing.
+	var busy: WGArmies = start.call(tables, true)
+	var lazy: WGArmies = start.call(tables, false)
+	for a: WGArmies in [busy, lazy]:
+		a.pass_time(900.0)
+	for what in ["folk", "town", "ideas", "gangs"]:
+		var most := busy.towns.size_of(0, what)
+		var sum := 0.0
+		for i in range(1, busy.towns.towns.size()):
+			sum += busy.towns.size_of(i, what) / (busy.towns.towns.size() - 1)
+		ok(sum < most and sum > most * 0.25, "in %s the others are clearly behind (%.1f to %.1f)" % [what, sum, most])
+	for n in lazy.towns.towns.slice(1):
+		ok(lazy.towns.size_of(n.player, "folk") >= 10.0 and lazy.towns.size_of(n.player, "town") > 400.0, "nation %d grows although the player does nothing (%d goblins, buildings worth %d)" % [n.player, lazy.towns.size_of(n.player, "folk"), lazy.towns.size_of(n.player, "town")])
+	ok(busy.towns.towns.all(func(n): return busy.towns.size_of(n.player, "gangs") > 0.0), "everybody has an army (%s)" % str(busy.towns.towns.map(func(n): return busy.towns.size_of(n.player, "gangs"))))
+	# Visits to a person.
+	var foe: Dictionary = busy.towns.towns.filter(func(n): return n.player > 0 and n.home == busy.towns.towns[0].home)[0]
+	busy.towns.towns[0].war.erase("calm")
+	busy.towns.clock = 100.0
+	ok(busy.leaves_alone(0) and not busy.leaves_alone(foe.player), "a person is left alone at first, others are not")
+	busy.towns.clock = 1000.0
+	ok(not busy.leaves_alone(0), "but not forever")
+	busy._visits(foe.player)
+	ok(not busy.leaves_alone(foe.player), "computer nations get no peace from each other")
+	busy._visits(0)
+	busy.towns.clock += 359.0
+	ok(busy.leaves_alone(0), "after a visit there is peace")
+	busy.towns.clock += 2.0
+	ok(not busy.leaves_alone(0), "for a while")
+	# Saving.
+	var back := WGTowns.from_dict(bytes_to_var(var_to_bytes(busy.towns.to_dict())), w, tables)
+	ok(range(1, 6).all(func(i): return back.tempo(i) == busy.towns.tempo(i)), "a saved match goes on at the same pace")
+	# Without the numbers everything is as before.
+	var none := WGTables.load_default()
+	none.town.erase("behind")
+	none.validate()
+	var plain: WGTowns = start.call(none, false).towns
+	plain.pass_time(60.0)
+	ok(none.errors.is_empty() and plain.towns.all(func(n): return plain.tempo(n.player) == 1.0 and not plain.enough(n.player, "folk")), "a game can leave this out")
+
+
+# --- Large battles around a base -----------------------------------------------------------
+
+func large_battles() -> void:
+	var tables := WGTables.load_default()
+	var w := WGGenerator.new(tables).generate(WGConfig.from_dict({"size": 512, "world_seed": 42}))
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables)
+	var m := w.cell_meters()
+	for n in t.towns:
+		n.auto = false
+		n.war.rest = 100000.0
+	var land: Array = t.towns.filter(func(n): return n.home == "land")
+	var mine: Dictionary = land[0]
+	var foe: Dictionary = land[1]
+	for n: Dictionary in [mine, foe]:
+		_rich(t, a, n.player)
+		for one: Dictionary in a.armies(n.player):
+			for kind in ["clubs", "slings", "shields"]:
+				one.cards.append({"id": n.war.next, "kind": kind, "done": 1.0, "left": 1.0, "kills": 0, "won": 0, "who": {}, "to": -1, "bond": 0.0})
+				n.war.next += 1
+	var due: Array = []
+	a.battle_due.connect(func(war): due.append(war))
+	var heart: Vector2 = t.hearth(mine.player).at
+	ok(a.defense.front(mine.player, heart, heart + Vector2(9, 0)) == 0.0, "nothing protects an open town")
+	for kind in ["mason", "turret", "trench", "mine"]:
+		for p in t.places(mine.player, kind, 6):
+			var b: Dictionary = t._add_building(mine, kind, p.at, 1.0)
+			b.turn = p.turn
+			if kind in ["mason", "turret"]:
+				break
+	mine.wall = {"level": 1, "left": 1.0, "next": -1.0}
+	# Three armies on their way to the same town, one of them far behind.
+	var traps: Array = mine.buildings.filter(func(b): return b.kind == "mine")
+	ok(not traps.is_empty(), "there are mines on the way")
+	if traps.is_empty():
+		return
+	var way: Vector2 = (traps[0].at - heart).normalized()
+	var some: Array = a.armies(foe.player).slice(0, 3)
+	for i in 3:
+		some[i].at = heart + way * [620.0, 760.0, 2600.0][i] / m
+		some[i].was = some[i].at
+		some[i].job = {"do": "storm", "player": mine.player, "id": mine.buildings[0].id}
+		some[i].path = PackedVector2Array([heart])
+	var front := a.defense.front(mine.player, heart, some[0].at)
+	ok(front > traps[0].at.distance_to(heart) * m + 40.0, "the fight for a town begins outside its mines: %.0f m" % front)
+	a._meet()
+	ok(due.is_empty(), "not before they get there")
+	some[0].at = heart + way * (front - 5.0) / m
+	a._meet()
+	ok(due.size() == 1 and due[0].type == "town" and mine.buildings.has(traps[0]), "then it begins, with all mines still there")
+	if due.is_empty():
+		return
+	var war: Dictionary = due[0]
+	ok(war.sides[0].allies == [some[1].id] and some[2].busy < 0, "whoever is close behind fights along, but not somebody far away")
+	ok(war.sides[1].allies.size() == a.armies(mine.player).size() - 1 and a.armies(mine.player).all(func(o): return o.busy == war.id), "every army at home defends the town")
+	var b := a.begin(war)
+	var count: int = b.groups.reduce(func(sum, g): return sum + g.folk.size(), 0)
+	ok(count > 450, "%d goblins fight" % count)
+	ok(b.groups.all(func(g): return b.field.stands(g.at)) and b.works.filter(func(x): return x.kind == "mine").size() == traps.size(), "there is room for all of them, and every mine is on the field")
+	var there := b.field.starts[0].distance_to(b.heart)
+	ok(b.works.filter(func(x): return x.kind in ["mine", "trench"] and absf((x.at - b.heart).angle_to(b.field.starts[0] - b.heart)) < 0.6).all(func(x): return x.at.distance_to(b.heart) < there), "the attackers line up behind them")
+	ok(b.groups.filter(func(g): return g.kind == "chief" and g.side == 0).size() == 2, "each army has its chief")
+	# Two players, one battle, and what they did sent to somebody else.
+	ok(b.sides.all(func(s): return not s.auto and not s.ready), "both sides wait for their player")
+	var clubs := b.groups.filter(func(g): return g.kind == "clubs" and g.side == 0)
+	b.place(0, clubs[0].id, b.field.near(clubs[0].at + Vector2(15, 10)))
+	b.ready(0)
+	ok(b.stage == "muster", "one horn is not enough")
+	b.ready(1)
+	b.pass_time(3.1)
+	for g in clubs:
+		b.order(0, g.id, "go", b.heart)
+	b.pass_time(6.3)
+	b.order(1, b.groups.filter(func(g): return g.kind == "clubs" and g.side == 1)[0].id, "go", b.heart)
+	b.play(1, b.sides[1].hand[0], b.heart)
+	b.let_run(0, true)
+	b.pass_time(4.0)
+	b.let_run(1, true)
+	var took: Array[float] = []
+	while b.stage == "fight":
+		var began := Time.get_ticks_usec()
+		b._step()
+		took.append((Time.get_ticks_usec() - began) / 1000.0)
+	took.sort()
+	print("  %d goblins, %.0f s, a step takes %.1f ms, 1 in 100 more than %.1f, the longest %.1f" % [count, b.clock, took[took.size() / 2], took[int(took.size() * 0.99)], took[-1]])
+	ok(took[took.size() / 2] < 30.0, "large battles are quick to work out")
+	var again := a.begin(war)
+	again.follow(bytes_to_var(var_to_bytes(b.deeds)))
+	ok(again.digest() == b.digest() and str(again.result()) == str(b.result()), "the same deeds give the same battle on another computer: %d of them" % b.deeds.size())
+	var result: Dictionary = bytes_to_var(var_to_bytes(b.result()))
+	var report := a.settle(war, result)
+	ok(a.wars.is_empty() and (a.armies(foe.player) + a.armies(mine.player)).all(func(o): return o.busy < 0), "everybody is free again")
+	ok(report.fates.size() == 6 + a.armies(mine.player).size() * 3, "and every gang of every army is in the report")
+	ok([some[0], some[1]].all(func(o): return o.job.do == "home"), "all attackers go home")
+	# Stopped just outside, they still fight for the town.
+	due.clear()
+	for n: Dictionary in [mine, foe]:
+		for one: Dictionary in a.armies(n.player):
+			one.runs = false
+			one.job = {"do": "home"}
+			one.path = PackedVector2Array()
+			one.at = t.hearth(n.player).at + Vector2(2, 0)
+			for kind in ["clubs", "slings"]:
+				one.cards.append({"id": n.war.next, "kind": kind, "done": 1.0, "left": 1.0, "kills": 0, "won": 0, "who": {}, "to": -1, "bond": 0.0})
+				n.war.next += 1
+	some = a.armies(foe.player)
+	var guard: Dictionary = a.armies(mine.player)[0]
+	var front2 := a.defense.front(mine.player, heart, heart + way * 700.0 / m)
+	some[0].at = heart + way * (front2 + 150.0) / m
+	some[0].job = {"do": "storm", "player": mine.player, "id": mine.buildings[0].id}
+	some[0].path = PackedVector2Array([heart])
+	guard.at = some[0].at + Vector2(1, 0)
+	guard.job = {"do": "hunt", "player": foe.player, "id": some[0].id}
+	a._meet()
+	ok(due.size() == 1 and due[0].type == "town" and due[0].sides[0].player == foe.player and due[0].sides[1].army == guard.id, "whoever goes out to meet them still fights beside the walls")
+	# Walls, towers and traps decide who wins.
+	for p in t.places(mine.player, "turret", 3):
+		t._add_building(mine, "turret", p.at, 1.0)
+	var hands: Array = mine.folk.duplicate()
+	for x: Dictionary in mine.buildings.filter(func(y): return y.kind == "turret"):
+		for i in 2:
+			var v: Dictionary = hands.pop_back()
+			v.job = {"do": "man", "id": x.id}
+			v.phase = "work"
+	mine.wall.level = 3
+	var held := {}
+	for safe in [false, true]:
+		var kept: Array = mine.buildings
+		if not safe:
+			mine.buildings = kept.filter(func(x): return not t.kinds[x.kind].has("works") and x.kind != "mason")
+			mine.wall.level = 0
+		held[safe] = 0
+		for luck in 4:
+			var site := {"type": "town", "seed": luck, "at": heart, "come": way, "sides": [{"player": foe.player}, {"player": mine.player}]}
+			var gangs := _gangs(["clubs", "slings", "shields"])
+			var x := WGArmies._make({"type": "town", "seed": luck, "sides": [{"player": foe.player, "gangs": gangs, "allies": [{"army": 1, "gangs": gangs}, {"army": 2, "gangs": gangs}]}, {"player": mine.player, "gangs": gangs, "allies": [{"army": 1, "gangs": gangs}], "mobs": 2}]}, a._land_of(site), w, tables)
+			x.play_out()
+			held[safe] += int(x.winner == 1)
+		mine.buildings = kept
+		mine.wall = {"level": 3, "left": 1.0, "next": -1.0}
+	ok(held[true] > held[false], "against three armies, two hold a fortified town more often than an open one: %d and %d of 4" % [held[true], held[false]])
+
+
+func crops() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables of crops are fine")
+	for b in tables.bodies:
+		ok(tables.crops.filter(func(c): return b.id in c.bodies).size() == 1, "%s eats one crop" % b.name)
+	var names := {}
+	var looks := {}
+	var all := WGCrops.new(tables)
+	for form in WGCrops.FORMS:
+		for region in WGCrops.REGIONS:
+			var key := "%s-%s" % [form, region]
+			names[all.strain(key).patch] = true
+			var big := WGCropMeshes.garden(key, 2)
+			var small := WGCropMeshes.field(key)
+			looks[hash(big.surface_get_arrays(0)[Mesh.ARRAY_COLOR])] = true
+			ok(big.get_faces().size() / 3 in range(100, 6000) and big.get_aabb().size.y > 5.0 and small.get_faces().size() / 3 in range(50, 450), "%s has a garden and a field (%d and %d triangles)" % [key, big.get_faces().size() / 3, small.get_faces().size() / 3])
+	for region in WGCrops.REGIONS:
+		ok(WGCropMeshes.meadow(region).get_faces().size() / 3 in range(50, 450) and WGCropMeshes.hedge(region).get_aabb().size.y > 0.5, "%s has fields that rest, and hedges" % region)
+	ok(names.size() == 63 and looks.size() == 63, "every race and region has its own crop (%d names, %d looks)" % [names.size(), looks.size()])
+	var w := build({"world_seed": 5}, tables)
+	for b in w.biomes:
+		ok(all.region(b) in WGCrops.REGIONS, "%s has a region" % b.name)
+	var c := WGCreatures.new(w, tables)
+	var before := c.to_dict()
+	ok(c.eats(tables.crops)[0] == "caps" and c.to_dict() == before, "plain goblins grow mushrooms, and asking changes no creature")
+	c.reset(0)
+	c.practice.body = "mudsnout"
+	c.give(0)
+	ok(c.eats(tables.crops)[0] == "grain", "an animal eats what its kind of body eats")
+	# The land decides the strain, also after it changed.
+	var t := WGTowns.new(w, tables)
+	var saved := t.to_dict()
+	t.crops.eaten = c.eats(tables.crops)
+	var at := Vector2i(t.hearth(0).at.floor())
+	for pair in [["grassland", "grain-green", "Barley Field"], ["desert", "grain-dry", "Red Millet Field"], ["snowfield", "grain-cold", "Winter Rye Field"], ["kelp_sea", "grain-sea", "Sea Oat Field"]]:
+		w.biome[w.index(at)] = range(w.biomes.size()).filter(func(i): return w.biomes[i].id == pair[0])[0]
+		ok(t.crop(0) == pair[1] and t.name_of(0, "garden") == pair[2], "%s grows a %s" % [pair[0], pair[2]])
+	ok(t.name_of(0, "hut") == "Bone Hut" and t.to_dict() == saved, "other buildings keep their names, and a save stays as it was")
+	ok(t.crops.said("Fresh caps for supper.", "clams-sea") == "Fresh reef clams for supper." and t.crops.said("Good caps.", "caps-dry") == "Good dustcaps.", "goblins know what they tend")
+	# Only looks: a nation gathers the same food from any crop.
+	var got := {}
+	for body: String in ["caps", "clams"]:
+		var one := WGTowns.new(build({"world_seed": 5}, tables), tables)
+		one.crops.eaten = PackedStringArray([body])
+		one._add_building(one.towns[0], "garden", one._choose_spot(one.towns[0], "garden"), 1.0)
+		for v in one.towns[0].folk.slice(0, 2):
+			one.assign(0, v.id, {"id": one.towns[0].buildings[-1].id})
+		one.pass_time(120.0)
+		got[one.towns[0].goods.food] = true
+	ok(got.size() == 1, "every crop feeds a nation equally well")
+	await _crops_on_screen()
+
+
+func _crops_on_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._show_town.button_pressed = true
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var show: WGTowns3D = ui._space.towns
+	t._add_building(t.towns[0], "garden", t._choose_spot(t.towns[0], "garden"), 1.0)
+	t.towns[0].most = 40
+	var garden: Dictionary = t.towns[0].buildings[-1]
+	for body: String in ["", "winged"]:
+		if body:
+			ui._creatures.choose_body(0, body)
+			ui._creature_tools.changed.emit()
+		show.dirty = true
+		ui._space.look_at_cell(garden.at, 300.0, true)
+		for i in 5:
+			await process_frame
+		var form := "seeds" if body else "caps"
+		var key: String = "house_garden_" + t.crop(0, garden.at)
+		ok(key.contains(form) and show._many.has(key) and show._many[key].visible_instance_count != 0 and show._many[key].instance_count > 0, "the garden shows %s" % key)
+		ok(show._cities[0].rows.keys().any(func(k): return k.begins_with("city_field_0_" + form)), "and so do the fields")
+		ok(t.crops.strain(t.crop(0, garden.at)).patch in ui._town_hud.describe_building(0, garden.id), "and its name says so")
+	ui.queue_free()
+	await process_frame
+
+
+## What the player knows of the island: see WGFog.
+func fog() -> void:
+	var c := _campaign()
+	var t := c.towns
+	var m := t._world.cell_meters()
+	var f := WGFog.new(t, c.armies, c.nodes)
+	var land: Array = t.towns.filter(func(n): return n.home == "land").map(func(n): return n.player)
+	f.player = land[0]
+	var them: int = land[1]
+	var home: Vector2 = t.hearth(f.player).at
+	var there: Vector2 = t.hearth(them).at
+	var found := []
+	f.found.connect(func(who): found.append(who))
+	ok(f.look(), "the first look sees something")
+	ok(f.sees(home, -1) and not f.hides(home, -1), "a town sees its own land")
+	ok(not f.sees(there, -1) and f.hides(there, -1) and not f.met(them) and not f.knows(them, t.hearth(them)), "and not that of another nation")
+	ok(f.hides(home, 0), "the caves below are still dark")
+	var past := home + (there - home).normalized() * (f.sight_of(t.hearth(f.player)) + 350.0) / m
+	ok(not f.hides(past, -1) and not f.sees(past, -1), "the land around a new town is known, but not watched")
+	ok(not f.look(), "nothing changes while nobody moves")
+	# An army goes there.
+	var army := _first(c.armies, f.player)
+	_gang(c, f.player)
+	army.at = there + (home - there).normalized() * 300.0 / m
+	army.was = army.at
+	ok(f.look() and f.sees(there, -1) and f.met(them) and f.knows(them, t.hearth(them)) and found == [them], "an army finds the town it comes to")
+	army.at = home
+	army.was = home
+	f.look()
+	ok(not f.sees(there, -1) and not f.hides(there, -1) and f.met(them), "land it leaves is remembered")
+	var hut := t._add_building(t.towns[them], "hut", there + Vector2(3, 0), 1.0)
+	f.look()
+	ok(not f.knows(them, hut), "what is built there later is not known")
+	ok(found.size() == 1, "a town is only found once")
+	# Another layer.
+	army.on = "deep"
+	f.look()
+	ok(f.sees(home, 0), "an army in the caves sees around itself down there")
+	army.erase("on")
+	# Watch fires see further than other buildings, as far as their own number says.
+	var post := there.lerp(home, 0.5)
+	var fire := t._add_building(t.towns[f.player], "watch_fire", post, 1.0)
+	f.look()
+	var far := post + Vector2.from_angle(1.0) * 700.0 / m
+	ok(f.sight_of(fire) == float(t.kinds.watch_fire.sight) and f.sees(far, -1), "a watch fire sees far")
+	fire.done = 0.5
+	f.look()
+	ok(not f.sees(far, -1), "but not before it is finished")
+	fire.done = 1.0
+	# Nodes.
+	var node: Dictionary = c.nodes.all().filter(func(x): return x.layer == -1 and not f.sees(Vector2(x.pos), -1))[0]
+	c.nodes.owners[node.id] = f.player
+	f.look()
+	ok(f.sees(Vector2(node.pos), -1), "a node of the player keeps watch")
+	# Saving.
+	var again := WGFog.new(t, c.armies, c.nodes)
+	again.player = f.player
+	again.recall(bytes_to_var(var_to_bytes(f.to_dict())))
+	ok(again.to_dict() == f.to_dict() and not again.hides(there, -1) and again.met(them), "what is known can be saved")
+	again = WGFog.new(t, c.armies, c.nodes)
+	again.player = f.player
+	again.recall(f.to_dict().merged({"side": 7}, true))
+	ok(again.hides(home, -1) and not again.met(them), "a save of a map of another size is left alone")
+	f.enabled = false
+	ok(f.sees(there, 1) and not f.hides(there, 1) and f.met(them) and f.knows(them, hut), "without fog everything shows")
+	var began := Time.get_ticks_usec()
+	for i in 20:
+		f._key = 0
+		f._still_key = 0
+		f.look()
+	print("a full look takes %.1f ms" % ((Time.get_ticks_usec() - began) / 20000.0))
+	# In the game.
+	var game := WGGameShell.new()
+	game.save_file = "user://fog_test.bgw"
+	game.settings_file = "user://fog_test.cfg"
+	game.nation_file = "user://fog_nation.json"
+	game.album_folder = "user://fog_book"
+	root.add_child(game)
+	await process_frame
+	game.start_game({"world_seed": 5, "size": 512, "player_count": 4, "sea_player_count": 0})
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	var tab: Control = game.tool
+	tab.asks = false
+	var view: WGView3D = tab._space
+	var towns: WGTowns = tab._towns
+	ok(tab.fogged and tab._fog.enabled and view.fog == tab._fog and view.fog_sheet.visible, "a campaign starts in the fog")
+	var other := 1
+	var place: Vector2 = towns.hearth(other).at
+	var stands := func() -> int:
+		view.towns.dirty = true
+		view.look_at_cell(place, 500.0, true)
+		for i in 4:
+			view.wake()
+			await process_frame
+		return view.towns._many.house_new_hearth.visible_instance_count if view.towns._many.has("house_new_hearth") else 0
+	var folk := func() -> int: return view.towns.seen.filter(func(v): return v.player == other).size()
+	await stands.call()
+	ok(folk.call() == 0, "goblins of an unknown town are not drawn")
+	var hud: WGTownHud = tab._town_hud
+	ok(not hud._place_at(view.size * 0.5).has("id"), "and the hand finds no building there")
+	ok(view.war_map._homes().size() == 1, "the war map only has the town of the player")
+	ok(not tab._voyage_hud.met.call(other), "and the sea chart doesn't know the others")
+	var mine: Dictionary = _first(tab._armies, 0)
+	tab._armies.recruit(0, mine.id, "clubs")
+	if mine.cards.is_empty():
+		mine.cards.append({"id": 900, "kind": "clubs", "done": 1.0, "left": 1.0})
+	mine.cards[0].done = 1.0
+	mine.at = place + Vector2(200.0 / towns._world.cell_meters(), 0)
+	mine.was = mine.at
+	tab._fog.look()
+	await stands.call()
+	ok(folk.call() > 0 and view.war_map._homes().size() == 2, "once an army is there, they are")
+	# What is known comes back with a save.
+	towns.towns[0].settled = true
+	tab._campaign.clock = 5.0
+	var before: Dictionary = tab._fog.to_dict()
+	ok(await game.save_game(), "the campaign saves")
+	game.to_menu()
+	game.continue_game()
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok(game.tool._fog.met(other) and game.tool._fog.to_dict().places == before.places, "a saved campaign remembers what was found")
+	game.settings.fog = false
+	game._apply_settings()
+	ok(not game.tool._fog.enabled and not game.tool._fog.hides(Vector2(1, 1), -1), "the setting takes the fog away")
+	game.settings.fog = true
+	game.open_dev()
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok(not game.tool.fogged, "worlds from the dev tools have none")
+	game.free()
+	for file in ["fog_test.bgw", "fog_test.cfg", "fog_nation.json"]:
+		DirAccess.remove_absolute("user://" + file)

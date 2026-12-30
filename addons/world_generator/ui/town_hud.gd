@@ -30,6 +30,8 @@ const SAY_SECONDS := 3.4
 var towns: WGTowns
 var player := 0
 var view: WGView3D
+## The road a click has asked about: { id (of the building), at (time), road (its step then) }.
+var _paving := {}
 ## The player opens the chart of the campaign.
 signal chart_wanted
 ## The player picks up the world card that waits for them.
@@ -63,6 +65,9 @@ var _draws := false
 var _line_cells := PackedVector2Array()
 var _plan := {}
 var _known := {}
+## What towers cover, as long as it is on show, see WGDefense.cover().
+var _covered: Array = []
+var _cover_shown := hash([])
 var _held_id := -1
 ## Where the button went down, on something that a click opens: { at, id (a goblin or -1) }, or {}.
 var _click := {}
@@ -109,6 +114,8 @@ var book := WGWarBook.new()
 var _held := {}
 ## What to do next and how far every way to win is.
 var board := WGGoalBoard.new()
+## Who is ahead on this island.
+var ranks := WGRankBoard.new()
 ## A building on the shelf that a goal points at: { kind, left }.
 var _nudge := {}
 var _checked := Vector2.INF
@@ -127,6 +134,8 @@ func _init() -> void:
 	add_to_group(WGView3D.GROUP)
 	texture_filter = WGView3D.canvas_filter()
 	clip_contents = true
+	# With fog of war, only nations that were seen have a name on the leaderboard.
+	ranks.met = func(who: int) -> bool: return view == null or view.get("fog") == null or view.get("fog").met(who)
 	visible = false
 
 
@@ -143,6 +152,7 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	campaign = in_campaign if in_campaign and in_campaign.exists() else null
 	book.armies = armies
 	book.campaign = campaign
+	ranks.open(campaign, player)
 	board.goals = null
 	board.shown.clear()
 	board.ticks.clear()
@@ -196,11 +206,16 @@ func show_hand(on: bool) -> void:
 		return
 	_on = on
 	visible = on
+	if not on:
+		_covered = []
+		_cover_shown = hash([])
+		view.terrain.show_cover([])
 	view.war_map.player = player if on else -1
 	view.wake()
 	_let_go()
 	book.player = player
 	board.player = player
+	ranks.player = player
 	view.towns.eyes = player
 	if on and armies and book.art == null:
 		book.art = WGUnitArt.new()
@@ -219,7 +234,7 @@ func paint_makes() -> void:
 	if book.make_art == null:
 		book.make_art = WGMakeArt.new()
 		add_child(book.make_art)
-	book.make_art.paint(towns.makes, player, towns.habit(player), towns.age_of(player))
+	book.make_art.paint(towns.makes, player, towns.style(player), towns.age_of(player))
 
 
 ## Draws the pictures for the unit cards once the people are sculpted.
@@ -245,6 +260,7 @@ func _process(delta: float) -> void:
 		if a.left <= 0.0:
 			_alarms.erase(a)
 	board.pass_time(delta)
+	ranks.pass_time(delta)
 	if _nudge:
 		_nudge.left -= delta
 		if _nudge.left <= 0.0:
@@ -271,6 +287,7 @@ func _process(delta: float) -> void:
 		var push := Vector2(float(_mouse.x > size.x - 26.0) - float(_mouse.x < 26.0), float(_mouse.y > size.y - 14.0) - float(_mouse.y < 26.0))
 		if push != Vector2.ZERO and not (_draws and _line_cells.is_empty()) and not _shelf.any(func(s): return s.box.has_point(_mouse)) and book.find(_mouse).is_empty():
 			view.push(push, delta)
+	_show_cover()
 	queue_redraw()
 
 
@@ -466,7 +483,8 @@ func _on_news(who: int, them: int, what: String) -> void:
 	match what:
 		"ember":
 			if who == player:
-				announce("You captured an ember from nation %d. %d of %d." % [them + 1, campaign.stands[who].taken, int(campaign.rules.embers_to_win)])
+				var left: int = campaign.stands[them].home + campaign.stands[them].taken
+				announce("You captured an ember from nation %d. %s" % [them + 1, "Its hearth has %d left." % left if left > 0 else "It was the last one."])
 			elif them == player:
 				announce("%s has stolen an ember from your hearth!" % nation)
 			else:
@@ -474,17 +492,28 @@ func _on_news(who: int, them: int, what: String) -> void:
 		"cold":
 			if them == player:
 				announce("Your hearth has gone cold. Storm a town and bring back an ember.")
-		"city":
-			var short: bool = campaign.embers_for_city(who) > campaign.stands[who].taken
-			announce(("Your town has become a city." + (" Capture an ember to claim victory with it." if short else " Hold it to win the island.")) if who == player else "%s has built a city." % nation)
+			elif who == player and armies.towns.hearths(them).size() > 1:
+				announce("The hearth of nation %d is cold. Take its other cities to beat it." % (them + 1))
+		"beaten":
+			announce("You have beaten nation %d. Its bogarite nodes are yours." % (them + 1) if who == player else "Nation %d has been beaten." % (them + 1))
+		"node":
+			view.landmarks.dirty = true
+			var mine: int = campaign.nodes.of(player).size()
+			if who == player:
+				announce("You control another bogarite node. %d of %d." % [mine, campaign.nodes.needed()])
+			elif them == player:
+				announce("%s has taken a bogarite node from you. %d of %d." % [nation, mine, campaign.nodes.needed()])
+		"reset":
+			announce(("You control most of the bogarite. Keep it for %d seconds, and the great reset wins the island." if who == player else nation + " controls most of the bogarite. Take a node back within %d seconds!") % int(campaign.rules.reset_seconds))
+		"safe":
+			announce("You lost a node, and the great reset has stopped." if who == player else "%s lost a node, and the great reset has stopped." % nation)
 		"age":
 			announce(("Your nation has entered the %s. Your people can build a Shipyard now." if who == player else nation + " has entered the %s.") % campaign.age_of(who).name)
 			if who == player:
 				show_models()
 				paint_makes()
 			view.towns.dirty = true
-		"sits": announce("You have held the crystals for half of the time needed to win." if who == player else "%s has held the crystals for half of the time needed to win." % nation)
-		"ahead": announce("You are close to winning the island. The other nations are turning on you." if who == player else "%s is close to winning the island!" % nation)
+		"ahead": announce("You are close to winning the island. The other nations can see it too." if who == player else "%s is close to winning the island!" % nation)
 
 
 func _on_awarded(one: Dictionary, how: String) -> void:
@@ -508,9 +537,17 @@ func say(id: int, kind: String) -> void:
 	for s in _says.duplicate():
 		if s.id == id:
 			_says.erase(s)
-	_says.append({"id": id, "text": str(some[_said % some.size()]), "left": SAY_SECONDS})
+	_says.append({"id": id, "text": _spoken(id, kind, str(some[_said % some.size()])), "left": SAY_SECONDS})
 	if _says.size() > 4:
 		_says.pop_front()
+
+
+## Goblins call what they tend by its name.
+func _spoken(id: int, kind: String, line: String) -> String:
+	if kind != "farm":
+		return line
+	var b := towns.building(player, towns.villager(player, id).get("job", {}).get("id", -1))
+	return towns.crops.said(line, towns.crop(player, b.get("at", Vector2.INF)))
 
 
 ## Tells something that must not get lost behind something else.
@@ -640,7 +677,7 @@ func _on_input(event: InputEvent) -> void:
 			if settling() and not (_over.has("book") or _over.has("switch") or _over.has("ladder") or _over.has("chart") or _over.has("stock") or _over.has("kind") or _over.has("board") or _over.has("tab")):
 				_over = {}
 			# The land stays put under the book, the switch and the battles to watch.
-			view.aiming = _over.has("book") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.has("board") or _over.has("ladder")
+			view.aiming = _over.has("book") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.has("board") or _over.has("ranks") or _over.has("ladder")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = event.position
@@ -648,7 +685,7 @@ func _on_input(event: InputEvent) -> void:
 			_click = {}
 			if _draws:
 				var on := _find(_mouse)
-				if not ["kind", "tab", "book", "switch", "card", "war", "board", "stock", "chart", "alarm"].any(func(key): return on.has(key)):
+				if not ["kind", "tab", "book", "switch", "card", "war", "board", "ranks", "stock", "chart", "alarm"].any(func(key): return on.has(key)):
 					var from := view.cell_under(_mouse)
 					if from != Vector2.INF:
 						_line_cells = PackedVector2Array([from])
@@ -721,6 +758,9 @@ func _find(at: Vector2) -> Dictionary:
 	var step := board.find(at)
 	if step:
 		return {"board": step}
+	var rank := ranks.find(at)
+	if rank:
+		return {"ranks": rank}
 	for w in _watch:
 		if w.box.has_point(at):
 			return {"war": w.war}
@@ -791,6 +831,8 @@ func _place_at(at: Vector2) -> Dictionary:
 			if t.player != player and towns.kinds[b.kind].get("works", "") == "mine":
 				# Nobody can see the mines of others.
 				continue
+			if view.fog and not view.fog.knows(t.player, b):
+				continue
 			var r := float(towns.kinds[b.kind].radius)
 			var off: float = minf(cell.distance_to(b.at) * m / (r + 5.0), _screen_far(b.at, r * 0.5, at) / 34.0)
 			if off < reach:
@@ -801,7 +843,7 @@ func _place_at(at: Vector2) -> Dictionary:
 	for y in range(-wide, wide + 1):
 		for x in range(-wide, wide + 1):
 			var c := here + Vector2i(x, y)
-			if towns.node(c).get("left", 0) <= 0 or towns.layer_at(c) != layer:
+			if towns.node(c).get("left", 0) <= 0 or towns.layer_at(c) != layer or _hidden(c, layer):
 				continue
 			var middle := Vector2(c) + Vector2(0.5, 0.5)
 			var off := minf(cell.distance_to(middle) * m / 24.0, _screen_far(middle, 10.0, at) / 26.0)
@@ -811,7 +853,7 @@ func _place_at(at: Vector2) -> Dictionary:
 	if best.is_empty() and at_home():
 		for i in towns.grounds.size():
 			var g := towns.grounds[i]
-			if g.home == towns.towns[player].home and cell.distance_to(g.at) * m < WGTowns.GROUND_ROOM and towns.works_on(g).is_empty():
+			if g.home == towns.towns[player].home and not _hidden(g.at, layer) and cell.distance_to(g.at) * m < WGTowns.GROUND_ROOM and towns.works_on(g).is_empty():
 				return {"ground": i}
 	return best
 
@@ -847,12 +889,19 @@ func _grab(at: Vector2) -> void:
 		run_itself(not towns.towns[player].auto)
 	elif _studies_at(on) != "":
 		_click = {"at": at, "study": _studies_at(on)}
+	elif _is_line(on):
+		_pave(on.id)
 	elif _is_works(on, "assembly"):
 		tell("The Orb Assembly is at work again." if armies.works.switch_assembly(player) else "The Orb Assembly is paused.")
 	elif _is_market(on):
 		_click = {"at": at, "market": true}
 	elif on.has("board"):
 		_open_goal(on.board)
+	elif on.has("ranks"):
+		if on.ranks.has("fold"):
+			WGRankBoard.folded = not WGRankBoard.folded
+		elif on.ranks.has("nation"):
+			chart_wanted.emit()
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief") or on.get("book", {}).has("raise"):
 		if armies and armies.guild.exists():
 			_click = {"at": at, "id": -1}
@@ -990,6 +1039,39 @@ func _is_works(on: Dictionary, what: String) -> bool:
 		return false
 	var b := towns.building(player, on.id)
 	return b.get("done", 0.0) >= 1.0 and towns.kinds[b.kind].get("liquid", "") == what
+
+
+## Whether a supply line of the player begins at this building.
+func _is_line(on: Dictionary) -> bool:
+	if not on.has("id") or on.get("player", -1) != player:
+		return false
+	var b := towns.building(player, on.id)
+	return b.get("done", 0.0) >= 1.0 and not b.get("ruin", false) and towns.kinds[b.kind].get("line", false)
+
+
+## A click on a camp or a tower asks about its road, and a second one builds it.
+func _pave(id: int) -> void:
+	var b := towns.building(player, id)
+	var cost := towns.road_cost(player, b)
+	if cost.is_empty():
+		tell("The road from here is as good as it gets.")
+		return
+	var name: String = towns.roads()[int(b.get("road", 0))].name
+	var why := towns.pave_refusal(player, id)
+	if why != "":
+		tell("%s. %s" % [name, why])
+	elif _paving.get("id", -1) == id and towns.clock - _paving.at < 20.0 and _paving.road == int(b.get("road", 0)):
+		_paving = {}
+		towns.pave(player, id)
+		view.towns.dirty = true
+		tell("%s finished. Sledges on it are %d%% faster than on a path." % [name, roundi(towns.road_pace(b) * 100.0 - 100.0)])
+	else:
+		_paving = {"id": id, "at": towns.clock, "road": int(b.get("road", 0))}
+		tell("%s to your hearth for %s. Click again to build it." % [name, _price_text(cost)])
+
+
+static func _price_text(cost: Dictionary) -> String:
+	return " and ".join(cost.keys().map(func(good): return "%d %s" % [int(cost[good]), good]))
 
 
 ## Whether this is the finished market of the player.
@@ -1158,7 +1240,7 @@ func _army_target(cell: Vector2) -> Dictionary:
 		return {"cell": armies._open_spot(towns.towns[player], g.at, 55.0), "ground": chip}
 	for c in towns._world.crystals:
 		var spot := Vector2(c.pos) + Vector2(0.5, 0.5)
-		if c.layer == shown_layer() and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
+		if c.layer == shown_layer() and not _hidden(spot, c.layer) and (cell.distance_to(spot) * towns._world.cell_meters() < 60.0 or _screen_far(spot, 12.0, _mouse) < 30.0):
 			return {"crystal": c.id}
 	var out := {"cell": cell, "on": "deep"}
 	if shown_layer() < 0:
@@ -1238,7 +1320,8 @@ func _held_text() -> String:
 	if _target.has("raze"):
 		return "Tear down the %s of nation %d" % [towns.kinds[towns.building(_target.player, _target.raze).kind].name, _target.player + 1]
 	if _target.has("crystal"):
-		return "Hold this crystal"
+		var who := campaign.nodes.owner_of(_target.crystal) if campaign else -1
+		return "Hold this node, it is yours" if who == player else ("Take this node from nation %d" % (who + 1) if who >= 0 else "Take this node")
 	if _target.has("camp"):
 		return "Raid the sledges of nation %d" % (_target.player + 1)
 	if _target.has("spy"):
@@ -1307,6 +1390,53 @@ func _carry() -> void:
 			_target = {"cell": cell}
 		if _target.get("player", player) != player:
 			_why = "That belongs to nation %d." % (_target.player + 1)
+
+
+## Which sorts of cover are on show: that of the tower in the hand or under it, or all of them while the defenses lie on the shelf.
+func _covers_wanted() -> PackedStringArray:
+	if armies == null or settling() or view.terrain.relief == null or view.terrain.relief.layer != towns.layer_of(player):
+		return []
+	var kind := _held_kind
+	if kind == "" and _over.has("kind"):
+		kind = _over.kind
+	elif kind == "" and _over.has("id") and _over.get("player", -1) == player:
+		kind = towns.building(player, _over.id).get("kind", "")
+	var one := armies.defense.covers(kind)
+	if one:
+		return [one.what]
+	return WGDefense.COVERS if tab == "defense" and _held.is_empty() and _held_id < 0 else PackedStringArray()
+
+
+## Lays what the towers cover on the ground, together with what the one in the hand would.
+func _show_cover() -> void:
+	var wanted := _covers_wanted()
+	_covered = []
+	if not wanted.is_empty():
+		_covered = armies.defense.cover(player).filter(func(c): return c.what in wanted)
+		var one := armies.defense.covers(_held_kind)
+		if one and view.towns.ghost.has("cell"):
+			_covered.push_front(one.merged({"at": view.towns.ghost.cell, "id": -1, "ready": view.towns.ghost.fits}))
+	var now := hash(_covered)
+	if now != _cover_shown:
+		_cover_shown = now
+		view.terrain.show_cover(_covered)
+		view.wake()
+
+
+## What the colors on the ground mean.
+func _draw_cover_key(y: float) -> void:
+	var words := ["Ballista range", "Net range", "Watched land"]
+	var sorts := range(words.size()).filter(func(i): return _covered.any(func(c): return c.what == WGDefense.COVERS[i]))
+	if _covered.any(func(c): return not c.ready and c.id >= 0):
+		words.append("Dotted: unfinished or no crew")
+		sorts.append(words.size() - 1)
+	var x := floorf((size.x - sorts.reduce(func(sum, i): return sum + _wide(words[i], 15) + 36.0, -4.0)) * 0.5)
+	for i: int in sorts:
+		var wide := _wide(words[i], 15) + 32.0
+		WGStone.strip(self, Rect2(x, y, wide, 22))
+		draw_rect(Rect2(x + 7, y + 6, 11, 11), WGTerrain3D.COVER_COLORS[i] if i < 3 else TEXT, i < 3, -1.0 if i < 3 else 2.0)
+		_line(Vector2(x + 23, y + 16), words[i], 15)
+		x += wide + 4.0
 
 
 ## Whether this is something that is drawn as a line.
@@ -1479,7 +1609,7 @@ func _draw_models() -> void:
 	for kind: String in towns.kinds:
 		if not towns.kinds[kind].get("start", false):
 			_order.append(kind)
-			some.append([WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model(), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, {"mine": 0.085, "trench": 0.028, "turret": 0.026, "net_cage": 0.03}.get(towns.kinds[kind].get("works", ""), 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036))])
+			some.append([_shelf_model(kind), {"totem": 0.024, "watch_fire": 0.029, "new_hearth": 0.026, "thorn_fence": 0.027, "war_camp": 0.028, "refinery": 0.026, "tower": 0.017, "assembly": 0.027, "storage": 0.026, "shrine": 0.029, "shipyard": 0.029, "hut": 0.024 if towns.habit(player) == "roost" else 0.036}.get(kind, {"mine": 0.085, "trench": 0.028, "turret": 0.026, "net_cage": 0.03}.get(towns.kinds[kind].get("works", ""), 0.033 if towns.kinds[kind].get("shelf", "town") == "land" else 0.036))])
 	for good in WGTowns.ALL:
 		_order.append(good)
 		some.append([WGTownMeshes.heap(good), 0.56])
@@ -1544,9 +1674,15 @@ func _draw_models() -> void:
 	_cut_out(_models)
 
 
+func _shelf_model(kind: String) -> ArrayMesh:
+	if kind == "garden":
+		return WGCropMeshes.garden(towns.crop(player), towns.age_of(player))
+	return WGTownMeshes.building(kind, towns.age_of(player)) if kind != "hut" else _hut_model()
+
+
 func _hut_model() -> ArrayMesh:
 	var own := WGMakeMeshes.home(towns.makes.base(player, "home").get("id", ""))
-	return own if own else WGCityMeshes.hut(towns.habit(player), towns.age_of(player))
+	return own if own else WGCityMeshes.hut(towns.style(player), towns.age_of(player))
 
 
 ## Takes the background out of the drawn models, from the edges inward, so they can stand on stone.
@@ -1612,6 +1748,7 @@ func _draw() -> void:
 	_draw_switch()
 	_draw_ladder()
 	board.paint(self, _switch.end.y + 12.0, _over.get("board", {}), _settling)
+	_draw_ranks()
 	_draw_waiting()
 	_draw_shelf()
 	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), {"goblin": _held_id} if _held_id >= 0 else _held)
@@ -1778,6 +1915,9 @@ func _draw_chart() -> void:
 	draw_rect(Rect2(box.position.x + 14, box.position.y - 2, 12, box.size.y + 4), INK)
 	draw_rect(Rect2(box.position.x + 16, box.position.y, 8, box.size.y), view.towns.colors[player % view.towns.colors.size()])
 	_ink(box.position + Vector2(36, 26), "Island %d of %d" % [campaign.island, int(campaign.rules.islands)], 21)
+	if not campaign.ends():
+		# Nothing burns down where the world doesn't end.
+		return
 	var left := campaign.time_left() / float(campaign.rules.doom_seconds)
 	var foot := box.position + Vector2(box.size.x + 32, box.size.y + 2)
 	var high := 8.0 + 34.0 * left
@@ -1850,12 +1990,12 @@ func _draw_grounds() -> void:
 	var flat := view.war_map.shown()
 	for i in towns.grounds.size():
 		var g := towns.grounds[i]
-		if g.home != towns.towns[player].home or towns.layer_of(player) != (view.terrain.relief.layer if view.terrain.relief else -1):
+		if g.home != towns.towns[player].home or towns.layer_of(player) != (view.terrain.relief.layer if view.terrain.relief else -1) or _hidden(g.at, shown_layer()):
 			continue
 		var p: Vector2 = view.war_map.spot(g.at) if flat else _on_screen(view.terrain.to_world(g.at, true) + Vector3(0, 46, 0))
 		if p == Vector2.INF or not Rect2(Vector2.ZERO, size).has_point(p):
 			continue
-		var owner := towns.owner_at(g.at, g.home)
+		var owner := _known_owner(g.at, g.home)
 		var r := 15.0 if flat else 18.0
 		draw_circle(p, r + 5.0, INK)
 		draw_circle(p, r + 3.0, view.towns.colors[owner % view.towns.colors.size()] if owner >= 0 else PAPER_SHADE)
@@ -1865,6 +2005,17 @@ func _draw_grounds() -> void:
 		_chips.append({"box": Rect2(p - Vector2.ONE * (r + 5.0), Vector2.ONE * (r + 5.0) * 2.0), "i": i})
 
 
+## Whether the player has never seen a place. See WGFog.
+func _hidden(cell: Vector2, layer: int) -> bool:
+	return view.fog != null and view.fog.hides(cell, layer)
+
+
+## Whose land a place is as far as the player can know, or -1.
+func _known_owner(cell: Vector2, home: String) -> int:
+	var owner := towns.owner_at(cell, home)
+	return owner if owner < 0 or view.fog == null or view.fog.met(owner) or view.fog.sees(cell, WGWorld.layer_of(home)) else -1
+
+
 func _ground_name(i: int) -> String:
 	return str(towns.stuff(towns.grounds[i].good).get("ground", towns.grounds[i].good))
 
@@ -1872,7 +2023,7 @@ func _ground_name(i: int) -> String:
 ## What there is to know about a deposit.
 func describe_ground(i: int) -> String:
 	var g := towns.grounds[i]
-	var owner := towns.owner_at(g.at, g.home)
+	var owner := _known_owner(g.at, g.home)
 	var works := towns.works_on(g)
 	var kind := {}
 	for id: String in towns.kinds:
@@ -1884,6 +2035,17 @@ func describe_ground(i: int) -> String:
 	if owner >= 0:
 		return text + "Held by nation %d" % (owner + 1)
 	return text + "Nobody owns it. March an army here and raise a totem"
+
+
+## The leaderboard, beside the book and below the news. There is nothing to compare before the hearth is set down.
+func _draw_ranks() -> void:
+	if _settling:
+		ranks.spots.clear()
+		ranks.box = Rect2()
+		return
+	ranks.paint(self, Vector2(size.x - (WGWarBook.WIDE + 34.0 if armies else 14.0), 62.0), size.y - 190.0, _over.get("ranks", {}))
+
+
 ## The world card of the player lies under the switch until they take it, and rocks a little.
 func _draw_waiting() -> void:
 	_card = Rect2()
@@ -1910,7 +2072,7 @@ func _draw_waiting() -> void:
 		_card = box if _card.size == Vector2.ZERO else _card.merge(box)
 
 
-## A world card of another nation, or of this one while it runs itself, has landed somewhere.
+## A world card of another nation, or of this one if nobody was asked, has landed somewhere.
 func world_card(by: int, play: Dictionary) -> void:
 	var name: String = book.hud_cards.get(play.card, {}).get("name", "A world card")
 	var cell: Vector2 = play.at * towns._world.size
@@ -1944,6 +2106,8 @@ func _draw_shelf() -> void:
 			_line(box.position + Vector2(0, 20), title, 18, AMBER if part == tab else TEXT, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 			_tabs.append({"box": box, "tab": part})
 			x += box.size.x + 6.0
+	if not _covered.is_empty():
+		_draw_cover_key(plank.position.y - side - 68.0)
 	for i in some.size():
 		var kind: String = some[i]
 		var over: bool = _over.get("kind", "") == kind and not _pressed
@@ -1991,14 +2155,15 @@ func _draw_card(kind: String, under: Rect2, short: String) -> void:
 	var k: Dictionary = towns.kinds[kind]
 	var wide := 250.0
 	var home := towns.makes.base(player, "home") if kind == "hut" and towns.makes else {}
-	var texts := [str(home.get("text", k.get("text", ""))), str(home.get("rule", k.get("rule", ""))), short]
+	var strain := towns.crops.strain(towns.crop(player)) if k.get("farm", "") == "food" else {}
+	var texts := [str(strain.get("text", home.get("text", k.get("text", "")))), str(home.get("rule", k.get("rule", ""))), short]
 	var high := 34.0
 	for text: String in texts:
 		if text != "":
 			high += WGStone.lines_high(text, 17, wide - 20.0) + 5.0
 	var box := Rect2(clampf(under.get_center().x - wide * 0.5, 8.0, size.x - wide - 8.0), under.position.y - high - 14.0, wide, high)
 	_sheet(box)
-	WGStone.heading(self, box.position + Vector2(10, 23), k.name if home.is_empty() else home.name, 21)
+	WGStone.heading(self, box.position + Vector2(10, 23), towns.name_of(player, kind) if home.is_empty() else home.name, 21)
 	var y := box.position.y + 30.0
 	for i in 3:
 		if texts[i] != "":
@@ -2107,11 +2272,17 @@ func advice() -> String:
 		if b.done < 1.0 and towns.workers(player, b.id) == 0 and not (b.has("army") and towns._army_at(player, b.at)):
 			return "A building is unfinished. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
-			return "Your Storage Camp needs a hauler. Drop a goblin on it."
+			return "Your %s needs a hauler. Drop a goblin on it." % towns.kinds[b.kind].name
+		if b.done >= 1.0 and towns.carries_liquid(b) and armies and armies.works.exists() and b.store.get(WGTowns.LIQUID, 0.0) >= armies.works.vat() - 0.5 and not towns.is_cut(b) and armies.works.stock(player) < armies.works.room(player):
+			return "The vat of an Extraction Tower is full. Drop another goblin on it, or click it for a better road."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("trade", false) and towns.workers(player, b.id) == 0 and towns.trade.find(player):
 			return "Another nation wants to trade. Drop a goblin on your Market."
 		if b.done >= 1.0 and towns.kinds[b.kind].has("crew") and towns.workers(player, b.id) == 0:
 			return "Your Ballista Tower has no crew. Drop a goblin on it."
+	if armies and armies.works.exists():
+		for a: Dictionary in armies.armies(player):
+			if a.job.do == "hold" and a.path.is_empty() and a.get("sack", 0.0) >= armies.works.sacks() - 0.5:
+				return "The sacks of your %s are full of bogarite. Send it home to unload." % _army_name(a.id).to_lower()
 	return board.advice()
 
 
@@ -2137,10 +2308,12 @@ func _draw_watch() -> void:
 		var text := _war_text(war)
 		var wide := _wide(text, 19) + 132.0
 		var across := size.x - WGWarBook.WIDE - 24.0
-		var beside := across - 296.0 > wide
+		# In the middle, but never under the leaderboard.
+		var end := ranks.box.position.x - 12.0 if ranks.box.has_area() else across
+		var beside := end - 296.0 > wide
 		if y < 0.0:
 			y = 56.0 if beside else (board.box.end.y if board.box.has_area() else _switch.end.y) + 10.0
-		var box := Rect2(Vector2(maxf((across - wide) * 0.5, 296.0) if beside else 14.0, y).floor(), Vector2(wide, 38))
+		var box := Rect2(Vector2(clampf((across - wide) * 0.5, 296.0, end - wide) if beside else 14.0, y).floor(), Vector2(wide, 38))
 		var over: bool = _over.get("war", {}).get("id", -1) == war.id
 		WGStone.plate(self, box, over)
 		_line(box.position + Vector2(14, 25), text, 19)
@@ -2210,6 +2383,8 @@ func _draw_tag() -> void:
 		text = "Your world card. Pick it up to choose where it lands"
 	elif _over.has("war"):
 		text = "Watch this battle. Your chief is in command"
+	elif _over.has("ranks"):
+		text = ranks.tell(_over.ranks)
 	elif _over.has("ground"):
 		text = describe_ground(_over.ground)
 	elif _over.has("switch"):
@@ -2221,13 +2396,15 @@ func _draw_tag() -> void:
 		_draw_goal(board.tell(_over.board))
 		return
 	elif _over.has("chart"):
-		text = "Sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "Your boat is ready to sail"
+		text = "Your boat is ready to sail" if not campaign.over.is_empty() else ("Sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.ends() else "Sea chart")
 	elif _over.has("spy"):
 		var s := armies.spies.spy(_over.spy)
 		text = "Your spy. %s%s" % [WGWarBook.spy_state(s), ". Discovered, betrayed by " + WGSpies.MARKS.get(s.how, "") if not s.seen.is_empty() else ""] if _over.spy == player else "Spy of nation %d, betrayed by %s" % [_over.spy + 1, WGSpies.MARKS.get(s.get("how", ""), "luck")]
 	elif _over.has("army"):
 		var a := armies.army(_over.player, _over.army)
 		text = ("%s%s. %s" % [_army_name(a.id), " under " + a.chief.name if not a.chief.is_empty() else "", WGWarBook.state(armies, player, a)] if _over.player == player else "Army of nation %d" % (_over.player + 1)) + ", %d gangs" % armies.fit(a).size()
+		if _over.player == player and a.get("sack", 0.0) >= 1.0:
+			text += ", carries %d bogarite" % int(a.sack)
 		if _over.player != player and armies.spies.exists() and armies.spies.watches(player, _over.player):
 			text += ". " + WGWarBook.state(armies, _over.player, a).replace("nation %d" % (player + 1), "you")
 	elif _over.has("villager"):
@@ -2244,6 +2421,9 @@ func _draw_tag() -> void:
 	var at := _mouse + Vector2(30, 22)
 	at.x = minf(at.x, size.x - wide - 8.0)
 	at.y = minf(at.y, size.y - 34.0)
+	if _over.has("ranks") and _held.is_empty():
+		# Beside the leaderboard, not on top of it.
+		at = Vector2(maxf(ranks.box.position.x - wide - 14.0, 8.0), _mouse.y - 12.0)
 	var box := Rect2(at.floor(), Vector2(wide, 24))
 	_sheet(box)
 	_line(box.position + Vector2(8, 17), text, 17, BAD if bad else TEXT)
@@ -2272,13 +2452,17 @@ func _order_text(target: Dictionary) -> String:
 		if b.done < 1.0:
 			return "Build it"
 		if k.has("farm"):
-			return "Work here" if k.has("on") else "Tend the mushrooms"
+			return "Work here" if k.has("on") else "Tend the " + _crop_word(player, b)
 		if k.get("trade", false):
 			return "Trade with other nations"
 		if k.has("crew"):
 			return "Man the ballista"
-		return "Haul to the hearth" if k.get("line", false) else "Rest here"
+		return "Haul bogarite to the hearth" if towns.carries_liquid(b) else ("Haul to the hearth" if k.get("line", false) else "Rest here")
 	return "Stand here" if target else ""
+
+
+func _crop_word(who: int, b: Dictionary) -> String:
+	return towns.crops.strain(towns.crop(who, b.at)).get("many", "crops")
 
 
 ## What a villager is doing, in a few words.
@@ -2286,9 +2470,10 @@ func describe(who: int, id: int) -> String:
 	var v := towns.villager(who, id)
 	if v.is_empty():
 		return ""
-	var text: String = {"gather": "Gathers", "build": "Builds", "farm": "Tends the mushrooms", "haul": "Hauls goods to the hearth", "man": "Mans the ballista", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
-	if v.job.get("do", "") == "farm" and towns.kinds[towns.building(who, v.job.id).kind].has("on"):
-		text = "Works at the %s" % towns.kinds[towns.building(who, v.job.id).kind].name
+	var text: String = {"gather": "Gathers", "build": "Builds", "haul": "Hauls to the hearth", "man": "Mans the ballista", "trade": "Waits at the market for a trade"}.get(v.job.get("do", ""), "Idle")
+	if v.job.get("do", "") == "farm":
+		var there := towns.building(who, v.job.id)
+		text = "Works at the %s" % towns.kinds[there.kind].name if towns.kinds[there.kind].has("on") else "Tends the " + _crop_word(who, there)
 	if v.has("deal"):
 		text = "On the way to trade with nation %d" % (v.deal.them + 1)
 	elif v.job.get("do", "") == "trade" and v.phase == "back":
@@ -2314,7 +2499,7 @@ func _each_minute(folk: Array) -> String:
 			for good: String in some:
 				sums[good] = sums.get(good, 0.0) + some[good]
 	var parts: PackedStringArray = []
-	for good in WGTowns.ALL:
+	for good: String in Array(WGTowns.ALL) + [WGTowns.LIQUID]:
 		if roundi(sums.get(good, 0.0)) > 0:
 			parts.append("%d %s" % [roundi(sums[good]), good])
 	return "" if parts.is_empty() else ". %s a minute" % " and ".join(parts)
@@ -2325,7 +2510,7 @@ func describe_building(who: int, id: int) -> String:
 	if b.is_empty():
 		return ""
 	var k: Dictionary = towns.kinds[b.kind]
-	var text: String = k.name if b.kind != "hut" or towns.makes.base(who, "home").is_empty() else str(towns.makes.base(who, "home").name)
+	var text: String = towns.name_of(who, b.kind, b.at) if b.kind != "hut" or towns.makes.base(who, "home").is_empty() else str(towns.makes.base(who, "home").name)
 	if b.get("ruin", false):
 		if who == player:
 			var why := towns.makes.ruin_refusal(player, b)
@@ -2335,6 +2520,8 @@ func describe_building(who: int, id: int) -> String:
 			text = "Ruins of a " + text
 	elif b.done < 1.0:
 		text += ", %d%% built" % int(b.done * 100.0)
+	elif towns.carries_liquid(b):
+		text += _tower_text(who, b)
 	elif k.get("line", false):
 		var parts: PackedStringArray = []
 		for good in WGTowns.ALL:
@@ -2344,7 +2531,7 @@ func describe_building(who: int, id: int) -> String:
 		var hands := towns.workers(who, id)
 		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". No haulers"
 		if who == player:
-			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id))
+			text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == id)) + _road_text(b)
 	elif armies and armies.is_base(b) and who == player:
 		var some: Array = armies.armies(player).filter(func(a): return armies.base_of(player, a) == b).map(func(a): return _army_name(a.id).to_lower())
 		text += ". Home of the " + " and the ".join(PackedStringArray(some)) if some else ". Drop an army here to make this its home"
@@ -2372,6 +2559,34 @@ func describe_building(who: int, id: int) -> String:
 	return text if who == player else "Nation %d. %s" % [who + 1, text]
 
 
+## How an Extraction Tower and its supply line are doing.
+func _tower_text(who: int, b: Dictionary) -> String:
+	if armies == null or not armies.works.exists() or not armies.bogarite.towers.has(b.get("crystal", -1)):
+		return ""
+	var works := armies.works
+	var hands := towns.workers(who, b.id)
+	var text := ". Vat %d of %d" % [int(b.store.get(WGTowns.LIQUID, 0.0)), int(works.vat())]
+	if who == player:
+		var foe := works.taken_by(who, b)
+		if foe >= 0:
+			text = ". Stands still, nation %d controls this node. Take it back with an army%s" % [foe + 1, text]
+		else:
+			text = ". Draws %d a minute, vat %d of %d" % [roundi(works.yield_of(b)), int(b.store.get(WGTowns.LIQUID, 0.0)), int(works.vat())]
+		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". No haulers"
+		text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == b.id))
+		text += _road_text(b)
+	return text
+
+
+## What there is to know about the road of a camp or a tower of the player.
+func _road_text(b: Dictionary) -> String:
+	if towns.is_cut(b):
+		return ". Blocked by raiders for %d seconds" % ceili(b.cut - towns.clock)
+	var step := int(b.get("road", 0))
+	var text: String = ". %s" % towns.roads()[step - 1].name if step > 0 else ""
+	return text + (". Click it for a better road" if step < towns.roads().size() else "")
+
+
 ## What a building of the works or of research is busy with.
 func _works_text(who: int, b: Dictionary) -> String:
 	var k: Dictionary = towns.kinds[b.kind]
@@ -2382,10 +2597,6 @@ func _works_text(who: int, b: Dictionary) -> String:
 		return ". %s. Click it to open the research tree" % ("Studies " + ", ".join(at.map(func(id): return armies.idea(id).name)) if at else "Nothing is studied here")
 	var n := armies.bogarite.nations[player]
 	match k.get("liquid", ""):
-		"tower":
-			for c in towns._world.crystals:
-				if Vector2(c.pos).distance_to(b.at) < 2.0 and armies.bogarite.towers.has(c.id):
-					return ", %s. %d bogarite a minute, %d left in the crystal" % [armies.bogarite.tower_rules(c.id).name.to_lower(), roundi(armies.bogarite.flow_of(c.id, armies.bogarite.tower_rules(c.id).gather * armies.bogarite.times("gather"))), int(armies.bogarite.power_of(c.id))]
 		"assembly":
 			if n.distilling > 0.0:
 				return ". A sphere is ready in %d seconds" % ceili(n.distilling)
@@ -2398,7 +2609,7 @@ func _works_text(who: int, b: Dictionary) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed or (_settling and not _place.is_empty())
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _is_yard(_over) or _is_docks(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("ladder") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _is_market(_over) or _is_yard(_over) or _is_docks(_over) or _studies_at(_over) != "" or _is_works(_over, "assembly") or _is_line(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("tab") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("ladder") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var one := {} if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card)
 		if _held.has("unit") or one:

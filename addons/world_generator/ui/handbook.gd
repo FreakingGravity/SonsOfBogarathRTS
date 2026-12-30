@@ -25,7 +25,7 @@ const SHEETS := {
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
 const SENSES := {"eyes": "True sight", "nose": "Scents spies", "web": "Feels spies in its webs", "steps": "Hears spies on its floors"}
-const HOW := {"embers": "Embers", "city": "City", "crown": "King of the hill", "doom": "World's end"}
+const HOW := {"nodes": "Bogarite nodes", "domination": "Domination", "doom": "World's end"}
 
 var chapter := ""
 var chapters: Array = []
@@ -514,7 +514,7 @@ func _add_list(id: String, notes: Dictionary) -> void:
 					_add_unit(g, fill(str(notes.get(g.id, ""))))
 		"ideas":
 			for i in t.ideas:
-				var words := [_name(i.name, "%s seconds" % number(i.seconds)), _prose(i.rule), _price(i.cost)]
+				var words := [_name(i.name, "%s seconds" % number(i.seconds)), _prose(i.rule), _price(i.cost, "uses up %s bogarite" % number(i.charge) if i.get("charge", 0) > 0 else "")]
 				var first: Array = i.needs if i.get("needs") is Array else ([i.needs] if i.get("needs", "") != "" else [])
 				if not first.is_empty():
 					words.append(_prose("Requires %s." % " and ".join(first.map(func(n): return "**%s**" % _title_of(t.ideas, n))), WGStone.MUTED, 14))
@@ -584,11 +584,13 @@ func _faces(id: String) -> Array:
 			return t.items.map(func(i): return [{"label": "Relic", "corner": "For a gang" if i.for == "gang" else "For the town"}.merged(i), i.id])
 		"ages":
 			var out := []
-			for i in t.ages.size():
-				out.append([{"label": "Island %d" % (i + 1), "corner": ""}.merged(t.ages[i]), "age_" + str(t.ages[i].id)])
+			var number := 0
+			for a: Dictionary in t.ages:
+				number += int(not a.get("reset", false))
+				out.append([{"label": "Great reset" if a.get("reset", false) else "Age %d" % number, "corner": ""}.merged(a), "age_" + str(a.id)])
 			return out
 		"endings":
-			return t.endings.map(func(e): return [{"name": e.name, "text": e.text, "rule": e.after, "color": e.color, "label": e.mark, "corner": HOW[e.how]}, e.picture])
+			return t.endings.filter(func(e): return HOW.has(e.how)).map(func(e): return [{"name": e.name, "text": e.text, "rule": e.after, "color": e.color, "label": e.mark, "corner": HOW[e.how]}, e.picture])
 		"bodies":
 			return t.bodies.map(func(b): return [{"rule": "Moves on %s." % " and ".join(b.get("moves", ["land"]).map(func(m): return {"sea": "water", "deep": "cave floors"}.get(m, m))).replace(" and air", " and in the air"),
 				"label": "Spawns: %s" % WGCreatures.SPAWNS[b.get("spawn", "land")], "corner": "Draws %s, plays %s" % [number(b.draw), number(b.play)], "color": "#8f978a"}.merged(b), "body_" + str(b.id)])

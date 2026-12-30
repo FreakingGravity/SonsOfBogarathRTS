@@ -102,10 +102,10 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	out is gone for good, and one that runs away limps home.
 
 15. **A campaign** goes over five islands, and whoever wins three first has won. Click on the rolled chart under your
-	goods to see who is how far. There are three ways to win an island: carry home three embers by storming the
-	hearths of others, be a city of 55 goblins for four minutes with at least one stolen ember, or let your armies sit
-	on wild crystals for twelve minutes. The candle on the chart burns for 35 minutes. Then the world ends, and
-	whoever is clearly ahead wins, or nobody. Drag the boat to the next island. It lies in the next age and
+	goods to see who is how far. There are two ways to win an island: control more than
+	half of all bogarite nodes for 90 seconds, or beat every other nation by taking all embers of its hearth. An army
+	takes a node by standing on it for 15 seconds. Playing alone is a sandbox without a time limit, and the other nations
+	can't win. A victory sets off the great reset, which skips ahead to the Medieval Age. Drag the boat to the next island. It lies in the next age and
 	remembers how the last ones ended.
 16. **Relics** are earned through great feats in battle and rare strokes of luck. They are on the
 	Relics page of the book. Drop one on a gang that is at home. Gangs with an item sail along to the next island. If
@@ -124,7 +124,8 @@ toolbar. The World deck, driving and editing still need it.
 
 **Runs itself**, the switch under the chart, sets `auto` of the player's nation, so it decides for itself like the others. Its
 battles are then settled without the battle screen, after `WGArmies.FAR_BATTLE` seconds. Until then a plate offers to watch
-them: `WGArmies.watch()` hands the battle to the screen, which plays the same one with the chief in charge. The same switch is in the dev tools, for any nation.
+them: `WGArmies.watch()` hands the battle to the screen, which plays the same one with the chief in charge. World cards are the exception:
+the table opens and the game waits for the player, unless `asks` of the World tab is off. The same switch is in the dev tools, for any nation.
 
 **Pixelated look** in Settings turns the large pixels off and draws everything smoothly in full resolution.
 
@@ -255,6 +256,8 @@ and the book. What creatures say when poked or changed is under `creature_lines`
   - `trait`: multiplies `speed`, `strength`, `toughness`, `sight` or `stealth`, or sets `healing`.
   - `moves`: `add` `land`, `sea` or `air`. `size` and `herd`: by `times`. `element`: a name. `mind`: `graze`,
 	`shy`, `guard`, `roam`, `hunt` or `hide`, which sets how it wanders.
+- `carapace`, `claws`, `stalk` and `feelers` in a `shape` give any body the hard shell of the Claw Brute, see
+  `view3d/wg_shell_meshes.gd`. `claws` needs `arms`, and `"tail_tip": "paddles"` is a lobster's tail fan.
 - For a picture, add `world_cards/<id>.png`, or `world_cards/body_<id>.png` for a body or an animal.
 
 ## Add giants, or change the dragon
@@ -284,6 +287,10 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 
 `tables/70_towns.json` has everything about towns. `town` holds the rules: goods to begin with, seconds to gather,
 walking speed, what a villager eats, how many metres a hearth may be carried at the start (`settle`, 0 for not at all), and the `plan` that nations follow when they run themselves.
+`behind` keeps those nations clearly smaller than yours: `share` is how much of your size they aim for (lowest and highest,
+each nation has its own), `slowest` and `fastest` limit their speed, `pull` is how sharply they react, and `alone` is what
+they reach in every minute whatever you do, for `alone_minutes`. Leave `behind` out and they grow as fast as they can.
+In `80_battles.json`, `visit_after` is when they first march on a person, and `calm_seconds` how long all of them wait after that.
 `town_buildings` lists what can be built. `cost` is in any of the six goods, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
 be hauled on) `train` (armies and spies train there) and `muster` (commanders are picked there) say what it does. `plot` says where it belongs on
@@ -300,7 +307,9 @@ the deposits lie, `city_apart` how far cities stay from each other and `city_fol
 `tables/75_makes.json` has the homes, tools and weapons. `make_bases` are the bases: what they are `for` (home, tool or
 weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
 the `price` of a hut. `make_parts` are the pieces: the `slot` they go in, the world cards they come `from`, and what they
-do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). `makes.woes` says
+do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). A nation only learns from a card that changed its land: a building, or
+`touch_share` of the rest. `homes` says where a piece is of use (land, sea or deep, all if it is missing), and `unless` which ways to get
+around make it useless. `makes.woes` says
 which cards and biomes slow down a town and by how much, and `card_seconds` (how often) and `world_cards` are for the cards that the two players get.
 `card_size` makes them smaller than omens, `card_town_share` is how often the computer aims at a town, `card_wild_metres`
 how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
@@ -310,9 +319,13 @@ of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_ma
 rules of the gang that uses them, in the same words as `gangs`. `needs` names the research that opens a base, and `age`
 the age. `makes.mount` makes one more base out of every animal, with the pace and health for the slowest and fastest,
 frailest and toughest. Pieces with an empty `from` are always for sale, the others after one of those world cards has
-landed. A `siege` gang shoots as far as `far`, not closer than `near`, hurts everyone within `splash`, and needs `load`
+changed the land of the nation. A `siege` gang shoots as far as `far`, not closer than `near`, hurts everyone within `splash`, and needs `load`
 seconds for each shot. A rig with `shells` can shell towns, see `army.shell`. The models are in
 `view3d/wg_engine_meshes.gd`.
+
+`tables/73_crops.json` says what every race grows. A crop lists the `bodies` that eat it, and under `strains` its name and
+colors in each of the seven regions. `crop_rules` puts every biome into a region, by its own name or else by its zone. The shapes
+are in `view3d/wg_crop_meshes.gd`. Crops change how gardens and fields look and what they are called, never how much food they give.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
@@ -328,6 +341,12 @@ Buildings with `row` are drawn as lines, with a stretch every so many metres, an
 has to stand to dig, how many `hands` work on a line, and the widest gap (`choke`) that other nations close.
 
 ### Research, bogarite and warships
+
+`charge` of an idea is the bogarite it uses up while it is studied, and `uncharged` in `research` is the pace without any. What
+a tower draws waits in its vat (`vat` in the `match` numbers of `bogarite`) until goblins haul it to a hearth, `haul_liquid` (in
+`town`) at a time. `roads` in `town` are the steps of `WGTowns.pave(player, building)`: `pace` for the sledges and `cost` for
+every 100 m. `cut_seconds` and `rob_every` in `army` say how long a raid closes a line, and how often the nations that run
+themselves raid the same nation.
 
 `tables/88_research.json` has the research tree, the bogarite buildings and the warships. An idea in any file finds its own
 place in the tree: `branch` is `tech`, `evolution` or `bogarite`, `needs` is one idea or a list, `last` puts it at the end of
@@ -369,10 +388,27 @@ worth, and `rebels` how small the nation of a defector starts and stays.
 ## Change campaigns
 
 `tables/90_campaign.json` has the number of islands, what it takes to win one, the seconds until the world ends
-(`doom_seconds`) and how good or lucky one has to be for a relic (`feats`). `ages` and `items` give boons, as
+(`doom_seconds`, only where the match has `ends`) and how good or lucky one has to be for a relic (`feats`). `ages` and `items` give boons, as
 factors: `battle` and items for a `gang` change the numbers of a unit, `town` and items for a `town` change `gather`,
 `grow`, `build`, `march`, `heal`, `train`, `study` and `slots`. `endings` say how an island can end, and what that
 does to all later ones: `shift` changes the settings of the world, and `cards` are world cards that lie there for good.
+
+`modes` are the kinds of match: `players` are the nations that can win, and `ends` says whether the world ends by itself.
+`claim_seconds` is how long an army needs to take a bogarite node, `reset_seconds` how long most of the nodes have to be kept,
+and `least_nodes` how many a world needs for that way to win. An age with `reset` is left out until a victory leads to it.
+`scores` is what counts on the leaderboard: points for each of the `nodes`, `goblins`, stolen `embers` and beaten nations (`beat`).
+Without it there is no leaderboard. In code, `campaign.ranking()` has every nation in order. `armies.nodes.owner_of(id)` says who controls a crystal, see `core/wg_nodes.gd`.
+
+## Change the fog of war
+
+`fog` in `tables/70_towns.json` says how far everybody sees, in metres: the land known at the `start`, a `hearth`, any other
+`building`, goblins (`folk`), an `army`, the `spy` and a bogarite `node`. A building with a `sight` of its own, such as the watch
+fire, sees that far. The eyes of the nation's creature change how far goblins, armies and the spy see.
+
+The fog only changes what the player is shown. The other nations and the rules of the match don't know about it. It is saved
+with the campaign and can be turned off in the settings. Worlds opened from **Dev stuff** have none, and the **Fog** box in
+the toolbar turns it on there. In code, `view.fog` is a `WGFog` (`core/wg_fog.gd`) or null: `hides(cell, layer)` and
+`sees(cell, layer)` ask about a place, and `met(nation)` says whether the player has found that nation.
 
 ## Change the goals
 
@@ -393,7 +429,7 @@ Facts that need no code: `built:<building>`, `goods:<good>`, `idea:<research>`, 
 `rule:<number of the campaign>`, `way:<way to win>` (1 for the one a nation is furthest on), and the names in `_init()` of `core/wg_goals.gd`,
 such as `folk`, `minutes`, `armies` and `embers`. Code adds more with
 `goals.facts["markets"] = func(player: int) -> float: ...`, and places with `goals.places["market"] = func(player: int) -> Vector2: ...`.
-In texts, `{folk}` is a fact, `{min:rule:hold_seconds}` one in minutes, `{name:camp}` a building and `{rival}` the nation closest to winning.
+In texts, `{folk}` is a fact, `{min:rule:doom_seconds}` one in minutes, `{name:camp}` a building and `{rival}` the nation closest to winning.
 
 `ways` are the bars. Each has `steps`, a `fact` and the number it takes (`of`), and `seen`, how far another nation has to be
 before everybody knows. They only show the ways to win. The rules for winning are in `core/wg_campaign.gd`.
@@ -608,6 +644,11 @@ campaign.ended.connect(func(outcome):            # { winner, how, ending }
 )
 campaign.pass_time(delta)                        # Instead of armies.pass_time()
 ```
+
+Everything the players do is noted in `WGBattle.deeds` as plain values, which can be sent to another computer. `follow(deeds)`
+plays the same battle there, and `do_deed()` does one of them. `settle()` only needs the plain `result()`.
+A side of a war has an `army` and `allies`, more armies that fight along: see `join` and `join_storm` under `army` in
+`tables/80_battles.json`. `WGDefense.front()` says how far from a hearth the fight for it begins.
 
 `WGBattle` needs no screen. The same orders at the same time give the same battle on every computer. `result()` also
 says which gang did best.

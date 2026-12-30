@@ -53,6 +53,10 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	facts["gangs"] = func(p): return _gangs(p).size()
 	facts["ideas"] = func(p): return armies.ideas.filter(func(i): return armies.knows(p, i.id)).size() if armies else 0
 	facts["studying"] = func(p): return armies.towns.towns[p].war.studies.size() if armies else 0
+	facts["tapped"] = func(p): return int(armies.knows(p, "tapping")) if armies else 0
+	facts["power_lines"] = func(p): return towns.towns[p].buildings.filter(func(b): return b.done >= 1.0 and towns.carries_liquid(b) and towns.workers(p, b.id) > 0).size()
+	facts["roads"] = func(p): return towns.towns[p].buildings.filter(func(b): return b.get("road", 0) > 0).size()
+	facts["starved"] = func(p): return int(armies.towns.towns[p].war.studies.any(func(id): return armies.research.starves(p, id))) if armies else 0
 	facts["spies"] = func(p): return int(not armies.spies.spy(p).is_empty()) if armies and armies.spies.exists() else 0
 	facts["rivals"] = func(p): return _rivals(p).size()
 	facts["crystals"] = func(p): return _crystals(p).size()
@@ -67,10 +71,13 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	if campaign:
 		facts["embers"] = func(p): return campaign.stands[p].taken
 		facts["embers_home"] = func(p): return campaign.stands[p].home
-		facts["embers_for_city"] = func(p): return campaign.embers_for_city(p)
-		facts["held_seconds"] = func(p): return campaign.stands[p].sat
-		facts["city_seconds"] = func(p): return campaign.stands[p].city
-		facts["minutes_left"] = func(_p): return campaign.time_left() / 60.0
+		facts["nodes"] = func(p): return campaign.nodes.of(p).size()
+		facts["far_nodes"] = func(p): return campaign.nodes.of(p).filter(func(c): return c.kind != "home").size()
+		facts["nodes_needed"] = func(_p): return campaign.nodes.needed()
+		facts["nodes_all"] = func(_p): return campaign.nodes.all().size()
+		facts["beaten"] = func(p): return campaign.rivals(p).filter(campaign.is_beaten).size() if campaign.can_win(p) else 0
+		facts["to_beat"] = func(p): return campaign.rivals(p).size() if campaign.can_win(p) else 0
+		facts["minutes_left"] = func(_p): return minf(campaign.time_left() / 60.0, 999.0)
 		facts["age"] = func(p): return towns.age_of(p) + 1
 		facts["danger"] = func(p): return danger(p).far
 		facts["ahead"] = func(p): return int(campaign._leader() == p)
@@ -96,9 +103,9 @@ func _rivals(player: int) -> Array:
 	return towns.towns.filter(func(t): return t.player != player and t.home == home and not t.has("rebel"))
 
 
-## The wild crystals that armies of this nation can hold.
+## The wild crystals that armies of this nation can still take.
 func _crystals(player: int) -> Array:
-	return towns._world.crystals.filter(func(c): return c.kind == "wild" and c.layer == towns.layer_of(player))
+	return towns._world.crystals.filter(func(c): return c.kind == "wild" and c.layer == towns.layer_of(player) and (campaign == null or campaign.nodes.owner_of(c.id) != player))
 
 
 ## How many deposits of rare goods a nation works on.
@@ -210,7 +217,7 @@ func count(g: Dictionary, player: int) -> Dictionary:
 	return {"now": 0.0, "of": 0.0, "time": false}
 
 
-## The words of a goal or a way with the numbers in them. {folk} is a fact, {min:rule:hold_seconds} one in minutes,
+## The words of a goal or a way with the numbers in them. {folk} is a fact, {min:rule:reset_seconds} one in minutes,
 ## {name:camp} a building and {rival} the number of the nation that is closest to winning.
 func words(text: String, player: int) -> String:
 	var out := ""
@@ -227,7 +234,7 @@ func _word(key: String, player: int) -> String:
 	if key == "rival":
 		return str(danger(player).player + 1)
 	if key.begins_with("name:"):
-		return towns.kinds.get(key.trim_prefix("name:"), {}).get("name", "")
+		return towns.name_of(player, key.trim_prefix("name:"))
 	if key.begins_with("min:"):
 		return str(roundi(fact(key.trim_prefix("min:"), player) / 60.0))
 	return str(int(fact(key, player)))
@@ -285,11 +292,11 @@ func best_way(player: int) -> Dictionary:
 
 
 ## The other nation that is furthest on a way, as far as everybody can see: { player, far }. player is -1 if there is
-## nothing to see. Below "seen" only a spy would know.
-func rival(way: Dictionary, player: int) -> Dictionary:
+## nothing to see. Below "seen" only a spy would know. With "threat" only nations count that can win the island.
+func rival(way: Dictionary, player: int, threat := false) -> Dictionary:
 	var out := {"player": -1, "far": 0.0}
 	for t in towns.towns:
-		if t.player == player or t.has("rebel"):
+		if t.player == player or t.has("rebel") or (threat and campaign and not campaign.can_win(t.player)):
 			continue
 		var much := far(way, t.player)
 		if much > out.far and much >= float(way.get("seen", 0.0)):
@@ -301,7 +308,7 @@ func rival(way: Dictionary, player: int) -> Dictionary:
 func danger(player: int) -> Dictionary:
 	var out := {"player": -1, "far": 0.0}
 	for w in ways:
-		var one := rival(w, player)
+		var one := rival(w, player, true)
 		if one.far > out.far:
 			out = one
 	return out

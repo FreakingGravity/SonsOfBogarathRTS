@@ -1,10 +1,10 @@
 {
 	"city": {
 		"from": 8,
-		"houses": [0.7, 1.4, 2.4, 3.4, 4.4],
+		"houses": [0.7, 1.4, 2.4, 2.9, 3.4, 4.4],
 		"most": 260,
-		"walls": ["fence", "palisade", "stone", "star", "star"],
-		"wall_folk": [30, 20, 18, 16, 14],
+		"walls": ["fence", "palisade", "stone", "stone", "star", "star"],
+		"wall_folk": [30, 20, 18, 17, 16, 14],
 		"field_folk": 5
 	},
 	"habits": [
@@ -12,7 +12,7 @@
 		{"id": "herd", "name": "Farmstead Town", "grows": "Every building gets a yard of its own, and a road to the next one.", "text": "A broad, open town of wide roads and large yards.", "sense": "nose", "bodies": ["four_legged"], "cards": ["too_much_porridge"]},
 		{"id": "roost", "name": "Tower Town", "grows": "Close flocks between the curved streets. Three homes, then a workshop.", "text": "A town of tall houses that keeps watch over the land.", "sense": "eyes", "bodies": ["winged", "gloomwing"], "cards": ["wings_of_the_belfry", "stolen_goosewings"]},
 		{"id": "coil", "name": "Spiral Town", "grows": "Everything along the one street: two homes, then a workshop.", "text": "A single street that winds outward from the hearth.", "sense": "nose", "bodies": ["serpent"], "cards": ["the_long_way"]},
-		{"id": "canal", "name": "Canal Town", "grows": "Homes between the canals, work beside the crossings.", "text": "A town built on the water, where every street is a canal.", "bodies": ["swimmer"], "cards": ["tidal_feet"]},
+		{"id": "canal", "name": "Canal Town", "grows": "Homes between the canals, work beside the crossings.", "text": "A town built on the water, where every street is a canal.", "bodies": ["swimmer", "claw_brute"], "cards": ["tidal_feet"]},
 		{"id": "web", "name": "Web Town", "grows": "Homes and work take turns, wedge by wedge.", "text": "A town strung together by walkways and threads.", "sense": "web", "bodies": ["many_legged"], "cards": ["more_legs"]},
 		{"id": "burrow", "name": "Burrow Town", "grows": "Homes along the lanes, work where they fork.", "text": "A town dug into the hillside, mostly out of sight.", "sense": "steps", "bodies": ["cellar_mole", "digger"], "cards": ["miners_hands", "not_at_home"]}
 	]

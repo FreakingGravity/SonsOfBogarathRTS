@@ -1,0 +1,85 @@
+{
+	"crop_rules": {
+		"zones": {"land": "green", "coast": "dry", "mountain": "cold", "ocean": "sea", "deep_ocean": "sea", "underground": "cave", "flooded_cave": "cave"},
+		"regions": {
+			"dry": ["savanna", "desert", "steppe", "badlands", "beach"],
+			"cold": ["tundra", "snowfield", "rocky_shore", "bare_peaks", "snowy_peaks"],
+			"wet": ["jungle", "swamp", "mushroom_court"],
+			"ash": ["blighted_land", "volcanic_ridge", "rusted_front", "burnt_land", "fresh_lava", "ember_fissures"]
+		}
+	},
+	"crops": [
+		{"id": "caps", "bodies": ["two_legged"], "patch": "%s Patch", "text": "Damp soil and steady care, and the caps never stop growing.", "strains": {
+			"green": {"name": "Mushroom", "many": "mushrooms", "say": "caps", "main": "#b5533c", "leaf": "#e3d3ac", "mark": "#a45f98"},
+			"dry": {"name": "Dustcap", "many": "dustcaps", "main": "#d59a4a", "leaf": "#efdfb8", "mark": "#b9703a"},
+			"cold": {"name": "Frostcap", "many": "frostcaps", "main": "#8fb0c4", "leaf": "#eef0e6", "mark": "#d9e6ea"},
+			"wet": {"name": "Bogcap", "many": "bogcaps", "main": "#7a8f35", "leaf": "#d6cf9c", "mark": "#a5a540"},
+			"ash": {"name": "Cindercap", "many": "cindercaps", "main": "#4a3c42", "leaf": "#b7a79a", "mark": "#e8622a"},
+			"cave": {"name": "Glowcap", "many": "glowcaps", "main": "#4fb8a4", "leaf": "#cfe6d4", "mark": "#8fe6c4"},
+			"sea": {"name": "Saltcap", "many": "saltcaps", "main": "#d98a86", "leaf": "#f0e2cc", "mark": "#e8b9a0"}}},
+		{"id": "grain", "bodies": ["four_legged"], "patch": "%s Field", "text": "Sown in rows, trampled in circles, and eaten where it stands.", "strains": {
+			"green": {"name": "Barley", "many": "barley", "main": "#e0b548", "leaf": "#a9a544", "mark": "#f0d07a"},
+			"dry": {"name": "Red Millet", "many": "red millet", "main": "#b8532f", "leaf": "#c2a553", "mark": "#d67a45"},
+			"cold": {"name": "Winter Rye", "many": "winter rye", "main": "#c9c3a0", "leaf": "#7f9a80", "mark": "#e6e2c8"},
+			"wet": {"name": "Marsh Rice", "many": "marsh rice", "main": "#d9cf7a", "leaf": "#6fa040", "mark": "#eee6a4"},
+			"ash": {"name": "Soot Oat", "many": "soot oats", "main": "#5a4a48", "leaf": "#7d6a58", "mark": "#d9702f"},
+			"cave": {"name": "Pale Barley", "many": "pale barley", "main": "#d8d4e4", "leaf": "#8c86ac", "mark": "#f2eefa"},
+			"sea": {"name": "Sea Oat", "many": "sea oats", "main": "#d8a860", "leaf": "#4f9a7a", "mark": "#f0cc8c"}}},
+		{"id": "seeds", "bodies": ["winged"], "patch": "%s Field", "text": "Planted for the seeds. The petals are what the wind takes.", "strains": {
+			"green": {"name": "Sunflower", "many": "sunflowers", "main": "#f0b62e", "leaf": "#6f9238", "mark": "#5a3a22"},
+			"dry": {"name": "Rustflower", "many": "rustflowers", "main": "#d2602c", "leaf": "#a59a4a", "mark": "#4a2c20"},
+			"cold": {"name": "Snow Daisy", "many": "snow daisies", "main": "#f2f0e4", "leaf": "#5f8468", "mark": "#d9a83a"},
+			"wet": {"name": "Marsh Lily", "many": "marsh lilies", "main": "#e08ab0", "leaf": "#4f8a45", "mark": "#f0d070"},
+			"ash": {"name": "Emberbloom", "many": "emberblooms", "main": "#e8501f", "leaf": "#5c4c46", "mark": "#2c2024"},
+			"cave": {"name": "Lampflower", "many": "lampflowers", "main": "#9fd8e8", "leaf": "#5f7a92", "mark": "#fff0a8"},
+			"sea": {"name": "Sea Star", "many": "sea stars", "main": "#e8784a", "leaf": "#4a8f78", "mark": "#f2d08c"}}},
+		{"id": "berries", "bodies": ["gloomwing"], "patch": "%s Patch", "text": "Picked at night, when nobody else is looking.", "strains": {
+			"green": {"name": "Nightberry", "many": "nightberries", "main": "#4a4a8c", "leaf": "#5f8a3c", "mark": "#8a86cc"},
+			"dry": {"name": "Thornberry", "many": "thornberries", "main": "#d2452f", "leaf": "#9a9a4c", "mark": "#f08a5a"},
+			"cold": {"name": "Iceberry", "many": "iceberries", "main": "#7fb6d8", "leaf": "#4c7360", "mark": "#d8f0f8"},
+			"wet": {"name": "Bogberry", "many": "bogberries", "main": "#a83058", "leaf": "#4a7a34", "mark": "#e07a9a"},
+			"ash": {"name": "Coalberry", "many": "coalberries", "main": "#e06a2a", "leaf": "#4c4246", "mark": "#ffb25a"},
+			"cave": {"name": "Gloomberry", "many": "gloomberries", "main": "#8fe0ff", "leaf": "#4d5078", "mark": "#d8f6ff"},
+			"sea": {"name": "Sea Grape", "many": "sea grapes", "main": "#8fc04a", "leaf": "#3f7f66", "mark": "#d2ec90"}}},
+		{"id": "gourds", "bodies": ["serpent"], "patch": "%s Patch", "text": "Round, heavy and just wide enough to swallow whole.", "strains": {
+			"green": {"name": "Pumpkin", "many": "pumpkins", "main": "#df8431", "leaf": "#64862f", "mark": "#b8642a"},
+			"dry": {"name": "Sand Melon", "many": "sand melons", "main": "#dcc06a", "leaf": "#9a9c50", "mark": "#a98a3c"},
+			"cold": {"name": "Frost Gourd", "many": "frost gourds", "main": "#a9c4c0", "leaf": "#527a62", "mark": "#7c9ea4"},
+			"wet": {"name": "Swamp Melon", "many": "swamp melons", "main": "#5f9438", "leaf": "#3f7434", "mark": "#a9c85a"},
+			"ash": {"name": "Cinder Gourd", "many": "cinder gourds", "main": "#5c4044", "leaf": "#6a5850", "mark": "#e8622a"},
+			"cave": {"name": "Moon Gourd", "many": "moon gourds", "main": "#d9d2ec", "leaf": "#6a6a9a", "mark": "#a79cd0"},
+			"sea": {"name": "Sea Apple", "many": "sea apples", "main": "#b0506a", "leaf": "#4c8a70", "mark": "#e08a94"}}},
+		{"id": "kelp", "bodies": ["swimmer"], "patch": "%s Bed", "text": "It grows toward the light, and is cut from below.", "strains": {
+			"green": {"name": "Pond Weed", "many": "pond weed", "main": "#6f9a3c", "leaf": "#8fb44a", "mark": "#c9d070"},
+			"dry": {"name": "Tide Weed", "many": "tide weed", "main": "#a8823c", "leaf": "#c2a050", "mark": "#e0c878"},
+			"cold": {"name": "Ice Kelp", "many": "ice kelp", "main": "#4f8a84", "leaf": "#78b0a4", "mark": "#d0ece4"},
+			"wet": {"name": "Marsh Weed", "many": "marsh weed", "main": "#4f7a34", "leaf": "#6f9a40", "mark": "#b0c060"},
+			"ash": {"name": "Vent Weed", "many": "vent weed", "main": "#7a3a34", "leaf": "#a04a38", "mark": "#f0843c"},
+			"cave": {"name": "Blind Kelp", "many": "blind kelp", "main": "#a892b8", "leaf": "#c6b4d2", "mark": "#8fe0ff"},
+			"sea": {"name": "Kelp", "many": "kelp", "main": "#6b7a35", "leaf": "#8a983f", "mark": "#d0b850"}}},
+		{"id": "clams", "bodies": ["claw_brute"], "patch": "%s Bed", "text": "They keep their mouths shut until the claw comes down.", "strains": {
+			"green": {"name": "Mussel", "many": "mussels", "main": "#4c5a78", "leaf": "#6f7f9c", "mark": "#f0dcc0"},
+			"dry": {"name": "Sand Clam", "many": "sand clams", "main": "#d8b078", "leaf": "#b98a54", "mark": "#fff0d0"},
+			"cold": {"name": "Ice Oyster", "many": "ice oysters", "main": "#a4bcc8", "leaf": "#7894a4", "mark": "#f4f8f4"},
+			"wet": {"name": "Mud Mussel", "many": "mud mussels", "main": "#6a6a3c", "leaf": "#8a8a4c", "mark": "#ecdcb0"},
+			"ash": {"name": "Vent Clam", "many": "vent clams", "main": "#8a3c34", "leaf": "#5a3034", "mark": "#ffb060"},
+			"cave": {"name": "Blind Clam", "many": "blind clams", "main": "#c4b0d0", "leaf": "#9482a8", "mark": "#a8f0f0"},
+			"sea": {"name": "Reef Clam", "many": "reef clams", "main": "#d9786a", "leaf": "#b85a64", "mark": "#fbeede"}}},
+		{"id": "pods", "bodies": ["many_legged"], "patch": "%s Frames", "text": "They climb anything that holds still for long enough.", "strains": {
+			"green": {"name": "Beanpod", "many": "beanpods", "main": "#9cc04a", "leaf": "#5f8a34", "mark": "#d0a04a"},
+			"dry": {"name": "Rattlepod", "many": "rattlepods", "main": "#c8843c", "leaf": "#a8a050", "mark": "#8a5a30"},
+			"cold": {"name": "Icepod", "many": "icepods", "main": "#9cc8c8", "leaf": "#4f7a66", "mark": "#e4f4f0"},
+			"wet": {"name": "Jungle Pod", "many": "jungle pods", "main": "#c04a5a", "leaf": "#3f7f34", "mark": "#f0c050"},
+			"ash": {"name": "Smokepod", "many": "smokepods", "main": "#d8602c", "leaf": "#5a4a48", "mark": "#3a2c30"},
+			"cave": {"name": "Silkpod", "many": "silkpods", "main": "#ece6f4", "leaf": "#77709c", "mark": "#a8f0d8"},
+			"sea": {"name": "Eggpod", "many": "eggpods", "main": "#e0a83c", "leaf": "#3f8068", "mark": "#fff0b8"}}},
+		{"id": "roots", "bodies": ["digger"], "patch": "%s Patch", "text": "The best part is underground, as always.", "strains": {
+			"green": {"name": "Turnip", "many": "turnips", "main": "#b0669a", "leaf": "#6f9a3c", "mark": "#f0e6d0"},
+			"dry": {"name": "Clay Yam", "many": "clay yams", "main": "#b8683a", "leaf": "#a39c4a", "mark": "#dca06a"},
+			"cold": {"name": "Snow Radish", "many": "snow radishes", "main": "#f0eee2", "leaf": "#5a8468", "mark": "#d88a98"},
+			"wet": {"name": "Mud Taro", "many": "mud taro", "main": "#8a6a52", "leaf": "#4a8a3c", "mark": "#c8a888"},
+			"ash": {"name": "Coal Beet", "many": "coal beets", "main": "#6a2a34", "leaf": "#7a4a3c", "mark": "#e0602c"},
+			"cave": {"name": "Ghost Root", "many": "ghost roots", "main": "#dcd0e8", "leaf": "#6c8a9c", "mark": "#a89cc8"},
+			"sea": {"name": "Sand Root", "many": "sand roots", "main": "#e0b080", "leaf": "#4f9478", "mark": "#f4dcb0"}}}
+	]
+}

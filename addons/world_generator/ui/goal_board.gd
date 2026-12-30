@@ -137,6 +137,13 @@ func paint(hud: WGTownHud, y: float, over: Dictionary, waits: bool) -> void:
 		_bar(hud, w, Rect2(left, line + 20.0, wide, 8.0))
 		spots.append({"box": row, "what": {"way": w.id}})
 		line += 36.0
+	if goals.campaign.reset:
+		var by: int = goals.campaign.reset.player
+		hud._line(Vector2(left, line + 14.0), "The great reset in %d seconds" % ceili(goals.campaign.reset.left), 17, WGStone.GOOD if by == player else WGStone.BAD, wide)
+		return
+	if not goals.campaign.ends():
+		hud._line(Vector2(left, line + 14.0), "Sandbox: take all the time you want", 17, WGStone.MUTED, wide)
+		return
 	var minutes := ceili(goals.campaign.time_left() / 60.0)
 	var who := goals.campaign._leader()
 	hud._line(Vector2(left, line + 14.0), "World ends in %d min" % minutes, 17, WGStone.BAD if minutes <= 8 else WGStone.TEXT)

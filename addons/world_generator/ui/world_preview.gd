@@ -30,6 +30,19 @@ var settles := false:
 		if _town_hud:
 			_town_hud.settles = v
 
+## Whether land that the player has never seen is hidden. See WGFog.
+var fogged := false:
+	set(on):
+		fogged = on
+		if _fog:
+			_fog.enabled = on
+			_space.towns.dirty = true
+			_space.landmarks.dirty = true
+			_space.visitors.dirty = true
+			_space.wake()
+		if _show_fog:
+			_show_fog.set_pressed_no_signal(on)
+
 ## How the nation of the player looks and speaks. Change it with wear().
 var nation := WGNation.new()
 ## The tables that have the lines to choose from.
@@ -85,6 +98,8 @@ var _battles: Array[Dictionary] = []
 var _show_town: Button
 ## The campaign of WGCampaign, its chart, and the world cards it still has to show: [card, caption].
 var _campaign: WGCampaign
+var _fog: WGFog
+var _show_fog: CheckBox
 var _voyage_hud: WGVoyageHud
 var _guild_hud: WGGuildHud
 var _market_hud: WGMarketHud
@@ -98,6 +113,9 @@ var _round := 0
 var _sails := false
 ## Whether the player's nation goes on running itself on the next island.
 var _runs_on := false
+## Whether the player chooses their world cards also while their nation runs itself. Off when nobody sits there, as in
+## tests/pc_check.gd.
+var asks := true
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -182,7 +200,29 @@ func _keep_edits() -> void:
 	if _editor.edits.is_empty() and _deck.draws == 0 and _bogarite.untouched() and _creatures.untouched() and _giants.untouched() and _dragon.untouched() and _towns.untouched() and _campaign.untouched():
 		_kept.erase(_editor.base.config.world_seed)
 	else:
-		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict(), _towns.to_dict(), _campaign.to_dict()]
+		_kept[_editor.base.config.world_seed] = [_editor.edits, _deck.to_dict(), _bogarite.to_dict(), _creatures.to_dict(), _giants.to_dict(), _dragon.to_dict(), _towns.to_dict(), _campaign_notes()]
+
+
+## The campaign, with what the player has seen of this island.
+func _campaign_notes() -> Dictionary:
+	var out := _campaign.to_dict()
+	if _fog and _fog.exists():
+		out.fog = _fog.to_dict()
+	return out
+
+
+## Starts to look at a new island with the eyes of the player. known is what they saw of it before.
+func _open_fog(known: Dictionary) -> void:
+	_fog = WGFog.new(_towns, _armies, _armies.nodes)
+	_fog.enabled = fogged
+	_fog.player = _town_hud.player
+	if _fog.exists():
+		_fog.keen = clampf(_creatures.creature(_fog.player).get("traits", {}).get("sight", 1.0), 0.7, 1.6)
+	_fog.recall(known)
+	_fog.look()
+	_fog.found.connect(func(them: int): _town_hud.announce("You have found the town of nation %d." % (them + 1)))
+	_space.fog = _fog
+	_voyage_hud.met = _fog.met
 
 
 ## With a voyage, the world is the next island of that campaign, and the islands before have left their marks on it.
@@ -301,6 +341,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	if _sails and _runs_on and not _towns.towns.is_empty():
 		_towns.towns[0].auto = true
 	_towns.habit_ids = _creatures.habits(tables.habits)
+	_towns.crops.eaten = _creatures.eats(tables.crops)
 	_towns.sharp = _creatures.sharp()
 	_towns.natures = _creatures.natures(_towns.rules.get("nature", {}))
 	_space.towns.world = w
@@ -312,6 +353,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_armies.battle_due.connect(func(war: Dictionary): _battles.append(war); _next_battle.call_deferred())
 	_space.towns.armies = _armies
 	_campaign = WGCampaign.from_dict(editor.base.campaign, tables)
+	var known: Dictionary = editor.base.campaign.get("fog", {})
 	editor.base.campaign = {}
 	_campaign.open(_armies, w.config)
 	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
@@ -325,11 +367,13 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_research_tree.close()
 	_town_hud.open(_towns, _armies, _campaign)
 	_town_tools.open(_towns, _armies, _campaign)
+	_open_fog(known)
 	_voyage_hud.arrive(_campaign, _space.towns.colors)
 	wear(nation)
 	_visitor_tools.open(_giants, _dragon)
 	_space.landmarks.bogarite = _bogarite
 	_space.landmarks.towns = _towns
+	_space.landmarks.nodes = _armies.nodes
 	_space.landmarks.color = Color(str(tables.bogarite.color))
 	_space.landmarks.world = w
 	_space.war_map.show_world(w, _campaign)
@@ -399,7 +443,8 @@ func _ballot_card(id: String) -> Dictionary:
 
 
 ## A new round of world cards. That of the player waits beside the map until they take it, and the other one lands at
-## once. The game goes on meanwhile. The other nations only live with it.
+## once. The game goes on meanwhile. The other nations only live with it. While the nation of the player runs itself, the
+## game stops for their card instead, see _ask_card().
 func _play_round(number: int) -> void:
 	var makes := _towns.makes
 	var campaign := _campaign
@@ -417,7 +462,7 @@ func _play_round(number: int) -> void:
 	var ages := true
 	for hand in makes.deal(_deck, number):
 		var by: int = hand.player
-		if by == me and not _towns.towns[me].auto:
+		if by == me and (asks or not _towns.towns[me].auto):
 			campaign.waiting = Array(hand.cards)
 			continue
 		var play: Dictionary = await _deck_tools.play_quietly(makes.choice(by, hand.cards, number), makes.tame,
@@ -425,16 +470,31 @@ func _play_round(number: int) -> void:
 		ages = false
 		if play:
 			_town_hud.world_card(by, play)
-			makes.offer(play.card, round)
+			makes.offer(play.card, round, play, _editor.base)
 	if ages:
 		await _deck_tools.play_quietly("")
-	if campaign.waiting:
-		_town_hud.announce("A world card has reached you. Pick it up when you are ready.")
 	_landing = false
+	if campaign.waiting:
+		if _towns.towns[me].auto:
+			_ask_card()
+		else:
+			_town_hud.announce("A world card has reached you. Pick it up when you are ready.")
+
+
+## Puts the card of the player on the table by itself, and the game waits for them. Whoever lets their nation run itself
+## may not be looking for a card beside the map. Something in the hand, a ride or an open window comes first.
+func _ask_card() -> void:
+	var campaign := _campaign
+	while _landing or _visitor_tools.busy.call() or _town_hud._pressed or _space.driving or _space.editing:
+		await get_tree().process_frame
+		if campaign != _campaign:
+			return
+	_take_card(true)
 
 
 ## The player picks up their world card. Only now the game waits, until it has landed or they put it back.
-func _take_card() -> void:
+## With unasked, the table opened by itself.
+func _take_card(unasked := false) -> void:
 	var makes := _towns.makes
 	var me: int = _town_hud.player
 	if _showing or _landing or _campaign.waiting.is_empty() or not _campaign.over.is_empty():
@@ -444,9 +504,9 @@ func _take_card() -> void:
 	var ids := PackedStringArray(_campaign.waiting)
 	var lessons := {}
 	for id in ids:
-		lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
+		lessons[id] = makes.lessons(me, id)
 	_town_hud.paint_makes()
-	var taken := await _vote_hud.ask([{"player": me, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": true}], lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art)
+	var taken := await _vote_hud.ask([{"player": me, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": true}], lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art, unasked)
 	if taken != "":
 		_campaign.waiting = []
 		_deck.hearths = makes.hearths()
@@ -498,8 +558,11 @@ func _shrine_card(who: int) -> void:
 	var cards: PackedStringArray = hands[0].cards if hands else PackedStringArray()
 	if cards.is_empty():
 		return
-	if who == _town_hud.player and not _towns.towns[who].auto:
+	if who == _town_hud.player and (asks or not _towns.towns[who].auto):
 		campaign.waiting = Array(cards)
+		if _towns.towns[who].auto:
+			_ask_card()
+			return
 		_town_hud.announce("Your shrine has been heard. Pick up the world card and choose where it lands.")
 		return
 	_landing = true
@@ -777,6 +840,10 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 	var middle := Vector2(0.5, 0.5)
 	# The war map has signs of its own for all but the resources and the cards.
 	var inked := canvas != _map and _space.war_map.shown()
+	# The flat map is only for making worlds, so it shows everything.
+	var everywhere := place
+	if canvas != _map and _fog and _fog.enabled:
+		place = func(cell: Vector2) -> Vector2: return Vector2.INF if _fog.hides(cell, layer) else everywhere.call(cell)
 	if _show_resources.button_pressed:
 		for n in world.resources:
 			if n.layer != layer:
@@ -822,7 +889,7 @@ func _draw_markers(canvas: Control, dot: float, place: Callable) -> void:
 			if WGWorld.layer_of(s.home) != layer:
 				continue
 			var p: Vector2 = place.call(Vector2(s.pos) + middle)
-			if p == Vector2.INF or (_show_town.button_pressed and canvas != _map and _space.distance() < 2500.0):
+			if p == Vector2.INF or canvas != _map and _fog and not _fog.met(s.player) or (_show_town.button_pressed and canvas != _map and _space.distance() < 2500.0):
 				continue
 			if s.home == "sea":
 				canvas.draw_circle(p, 17.0, SEA_RING)
@@ -848,6 +915,8 @@ func _draw_visitors(canvas: Control, place: Callable) -> void:
 	if _dragon.exists() and not _dragon.nations.is_empty():
 		some.append({"name": _dragon.data.name, "color": _dragon.data.color, "at": _dragon.whereabouts().at})
 	for v in some:
+		if not flat and _fog and not _fog.sees(v.at, -1):
+			continue
 		var p: Vector2 = place.call(v.at)
 		if p == Vector2.INF:
 			continue
@@ -991,6 +1060,8 @@ func wear(new: WGNation) -> void:
 	_space.towns.fly(nation, PLAYER_COLORS)
 	_towns.lines = nation.lines(_words, "town")
 	_voyage_hud.colors = _space.towns.colors
+	_space.landmarks.colors = _space.towns.colors
+	_space.landmarks.dirty = true
 	_voyage_hud.flags = _space.towns.flags
 	_guild_hud.flags = _space.towns.flags
 	_market_hud.flags = _space.towns.flags
@@ -1022,7 +1093,7 @@ func save_to(path: String) -> Error:
 	if not _towns.untouched():
 		world.towns = _towns.to_dict()
 	if not _campaign.untouched():
-		world.campaign = _campaign.to_dict()
+		world.campaign = _campaign_notes()
 	if not _editor.edits.is_empty() or not _editor.plays.is_empty():
 		world.base = _editor.base
 		world.edits = _editor.edits
@@ -1222,6 +1293,12 @@ func _build_ui() -> void:
 	old_map.tooltip_text = "From far away, show the world as an old inked map"
 	old_map.toggled.connect(func(on: bool): _space.war_map.enabled = on)
 	_tools_3d.add_child(old_map)
+	_show_fog = CheckBox.new()
+	_show_fog.text = "Fog"
+	_show_fog.button_pressed = fogged
+	_show_fog.tooltip_text = "Hide the land that the nation you play has never seen"
+	_show_fog.toggled.connect(func(on: bool): fogged = on)
+	_tools_3d.add_child(_show_fog)
 	_tools_3d.add_child(_label("Height", MUTED, false))
 	var tall := HSlider.new()
 	tall.min_value = 1.0
@@ -1337,6 +1414,7 @@ func _build_ui() -> void:
 	_space.towns.built.connect(func(): if _creatures and _photos.again.is_valid(): _photos.again.call())
 	_town_tools.look_at.connect(_look_at)
 	_town_tools.grew.connect(_on_town_grew)
+	_town_tools.played.connect(func(): if _fog and _fog.towns == _towns and _fog.player != _town_hud.player: _open_fog({}))
 	_space.towns.built.connect(_space.wake)
 	_space.towns.spread.connect(_on_city_grew)
 	_space.towns.ground_changed.connect(func(area: Rect2):
@@ -1351,11 +1429,13 @@ func _build_ui() -> void:
 	_creature_tools.look_at.connect(_look_at)
 	_creature_tools.changed.connect(func():
 		_space.herds.show_world(world)
-		var before := _towns.habit_ids
-		_towns.habit_ids = _creatures.habits(WGTables.load_default().habits)
+		var before := [_towns.habit_ids, _towns.crops.eaten]
+		var tables_now := WGTables.load_default()
+		_towns.habit_ids = _creatures.habits(tables_now.habits)
+		_towns.crops.eaten = _creatures.eats(tables_now.crops)
 		_towns.sharp = _creatures.sharp()
 		_towns.natures = _creatures.natures(_towns.rules.get("nature", {}))
-		if _towns.habit_ids != before:
+		if [_towns.habit_ids, _towns.crops.eaten] != before:
 			_town_hud.show_models()
 		_space.towns.dress_up()
 		_space.wake())
@@ -1420,7 +1500,7 @@ func _build_ui() -> void:
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)
 	_deck_tools.show_layer = _show_layer
-	_deck_tools.landed.connect(func(card: String): if _towns.makes: _towns.makes.offer(card, _round))
+	_deck_tools.landed.connect(func(play: Dictionary): if _towns.makes: _towns.makes.offer(play.card, _round, play, _editor.base))
 	_deck_tools.go_to.connect(_go_to)
 	_bogarite_tools.setup(_deck_tools, _edit_tools, _hud)
 	_bogarite_tools.look_at.connect(_look_at)

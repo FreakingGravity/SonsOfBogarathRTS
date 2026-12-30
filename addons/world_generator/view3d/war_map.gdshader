@@ -11,6 +11,11 @@ uniform mat3 eye_basis;
 uniform vec2 reach = vec2(1.0);
 // 0 is the painted world, 1 only the map.
 uniform float amount = 1.0;
+// The land that the player has never seen is still blank. See WGFog3D.
+uniform sampler2D known_from : filter_linear, repeat_disable;
+uniform sampler2D known_to : filter_linear, repeat_disable;
+uniform float fog_turn = 1.0;
+uniform float fog_amount = 0.0;
 
 float rough(vec2 p) {
 	vec2 q = fract(p * vec2(0.1031, 0.1030));
@@ -42,6 +47,17 @@ void fragment() {
 	vec3 color = (textureLod(paper, uv + ux * 0.125 + uy * 0.375, 0.0).rgb + textureLod(paper, uv - ux * 0.375 + uy * 0.125, 0.0).rgb
 			+ textureLod(paper, uv + ux * 0.375 - uy * 0.125, 0.0).rgb + textureLod(paper, uv - ux * 0.125 - uy * 0.375, 0.0).rgb) * 0.25;
 	float pixel = max(length(dx), length(dy));
+	if (fog_amount > 0.0) {
+		vec2 stray = at + (vec2(noise(at * 70.0), noise(at * 70.0 + 31.0)) - 0.5) * 0.012;
+		float known = mix(texture(known_from, stray).r, texture(known_to, stray).r, fog_turn);
+		vec2 rim_in = min(at, 1.0 - at);
+		float blank = (1.0 - smoothstep(0.25, 0.45, known)) * smoothstep(0.0, 0.035, min(rim_in.x, rim_in.y) + (noise(at * 24.0) - 0.5) * 0.02);
+		float stain = noise(at * 7.0) * 0.6 + noise(at * 27.0) * 0.4;
+		vec3 empty = mix(vec3(0.80, 0.71, 0.53), vec3(0.90, 0.83, 0.67), stain);
+		// A thin line of ink where the knowledge ends.
+		float edge = blank * (1.0 - blank) * 4.0;
+		color = mix(color, mix(mix(color, empty, blank), vec3(0.36, 0.25, 0.16), edge * 0.55), fog_amount);
+	}
 
 	// The sheet has a torn edge and lies on a table.
 	vec2 side = min(at - sheet.xy, sheet.xy + sheet.zw - at);

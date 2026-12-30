@@ -588,7 +588,7 @@ func _draw_idea(id: String) -> void:
 	if studies:
 		WGStone.line(self, Vector2(at.x - wide * 0.5, y + letters), _time_left(id), letters - 1, WGStone.AMBER, wide, HORIZONTAL_ALIGNMENT_CENTER)
 	elif not knows and _zoom > 0.55 and (ready or near):
-		_price(Vector2(at.x, y + 4.0), i.cost, clampf(_zoom, 0.7, 1.1))
+		_price(Vector2(at.x, y + 4.0), _needed(i), clampf(_zoom, 0.7, 1.1))
 
 
 ## Liquid that rises behind the glass while an idea is studied.
@@ -620,7 +620,14 @@ func _lock(at: Vector2, s: float) -> void:
 func _time_left(id: String) -> String:
 	var i := research.idea(id)
 	var left := float(i.seconds) * (1.0 - float(armies.towns.towns[player].war.ideas.get(id, 0.0))) / maxf(armies.towns.boon(player, "study"), 0.01)
+	if research.starves(player, id):
+		left /= maxf(float(research.rules.get("uncharged", 0.2)), 0.01)
 	return "%d:%02d" % [int(left) / 60, int(left) % 60]
+
+
+## What is paid for an idea at once, and the bogarite it uses up on the way.
+func _needed(i: Dictionary) -> Dictionary:
+	return i.cost.merged({"bogarite": research.charge_of(i)}) if research.charge_of(i) > 0.0 else i.cost
 
 
 func _price(middle: Vector2, cost: Dictionary, s: float) -> void:
@@ -633,7 +640,7 @@ func _price(middle: Vector2, cost: Dictionary, s: float) -> void:
 		paint_good(self, good, Rect2(x, middle.y, 18.0 * s, 18.0 * s))
 		x += 18.0 * s
 		var text := str(int(cost[good]))
-		WGStone.line(self, Vector2(x, middle.y + 14.0 * s), text, int(16 * s), WGStone.TEXT if armies.towns.has(player, good) >= float(cost[good]) else WGStone.BAD)
+		WGStone.line(self, Vector2(x, middle.y + 14.0 * s), text, int(16 * s), WGStone.TEXT if good == "bogarite" or armies.towns.has(player, good) >= float(cost[good]) else WGStone.BAD)
 		x += WGStone.width(text, int(16 * s)) + 6.0 * s
 
 
@@ -776,7 +783,7 @@ func _draw_ledge() -> void:
 			if not (_held.get("branch", "") == one.branch and one.idea == ""):
 				_draw_scholar(box.position + Vector2(36, 38 - (3 if over and one.idea == "" else 0)), 24.0, one.branch)
 			WGStone.line(self, box.position + Vector2(72, 30), name, 19, _color(one.branch).lightened(0.35), box.size.x - 76.0)
-			WGStone.line(self, box.position + Vector2(72, 50), "Ready to study" if one.idea == "" else "%s, %s" % [research.idea(one.idea).name, _time_left(one.idea)], 15, WGStone.AMBER if one.idea == "" else WGStone.TEXT, box.size.x - 76.0)
+			WGStone.line(self, box.position + Vector2(72, 50), "Ready to study" if one.idea == "" else ("Waits for bogarite" if research.starves(player, one.idea) else "%s, %s" % [research.idea(one.idea).name, _time_left(one.idea)]), 15, WGStone.AMBER if one.idea == "" else (WGStone.BAD if research.starves(player, one.idea) else WGStone.TEXT), box.size.x - 76.0)
 		_tokens.append(one)
 	WGStone.line(self, Vector2(0, size.y - 14.0), "Drop a scholar on an idea to begin. Pull the tree to move it, and scroll to see it from closer.", 16, WGStone.MUTED, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -795,7 +802,12 @@ func _draw_card(id: String) -> void:
 		why = "Requires " + ", ".join(short.map(func(n): return research.idea(n).name)) + "."
 	var state := "Learned" if knows else ("Under way, %s left" % _time_left(id) if studies else "")
 	var opens := unlocks(id)
-	var texts: Array[Array] = [[i.text, WGStone.MUTED], [i.rule, WGStone.TEXT], ["Leads to " + ", ".join(opens) + "." if opens else "", WGStone.AMBER], [why, WGStone.BAD], [state, WGStone.GOOD]]
+	var light := ""
+	if studies and research.starves(player, id):
+		light = "No bogarite has arrived. Without it, this study only creeps along."
+	elif not knows and research.charge_of(i) > 0.0:
+		light = "Uses up %d bogarite from your hearth while it is studied." % int(research.charge_of(i))
+	var texts: Array[Array] = [[i.text, WGStone.MUTED], [i.rule, WGStone.TEXT], [light, WGStone.BAD if studies and research.starves(player, id) else Color("#c79bf0")], ["Leads to " + ", ".join(opens) + "." if opens else "", WGStone.AMBER], [why, WGStone.BAD], [state, WGStone.GOOD]]
 	var high := 52.0
 	for t in texts:
 		if t[0] != "":
@@ -813,7 +825,7 @@ func _draw_card(id: String) -> void:
 		if t[0] != "":
 			y += WGStone.lines(self, Vector2(box.position.x + 14.0, y), t[0], 18, wide - 28.0, t[1]) + 6.0
 	if not knows and not studies:
-		_price(Vector2(box.position.x + 100.0, y + 2.0), i.cost, 1.1)
+		_price(Vector2(box.position.x + 100.0, y + 2.0), _needed(i), 1.1)
 		var seconds := int(float(i.seconds) / maxf(armies.towns.boon(player, "study"), 0.01))
 		WGStone.line(self, Vector2(box.position.x, y + 18.0), "%d:%02d" % [seconds / 60, seconds % 60], 18, WGStone.MUTED, wide - 14.0, HORIZONTAL_ALIGNMENT_RIGHT)
 

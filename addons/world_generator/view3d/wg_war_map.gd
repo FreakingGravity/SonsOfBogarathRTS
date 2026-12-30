@@ -140,6 +140,7 @@ func follow() -> void:
 	look.set_shader_parameter("eye_basis", view.camera.transform.basis)
 	look.set_shader_parameter("world_size", view.terrain.relief.world_meters)
 	look.set_shader_parameter("amount", amount)
+	view.fog_sheet.share(look)
 	_marks.modulate.a = smoothstep(0.35, 0.75, amount)
 	_marks.queue_redraw()
 
@@ -297,15 +298,18 @@ func _draw_list(font: Font) -> void:
 	_pen.draw_rect(box.grow(-0.0055 * DOTS), WGWarMapArt.INK, false, 0.0007 * DOTS)
 	var letters := int(0.0205 * DOTS)
 	WGWarMapArt.words(_pen, font, box.position + Vector2(box.size.x * 0.5, 0.034 * DOTS), "Legend", int(0.024 * DOTS), WGWarMapArt.RED, WGWarMapArt.PALE)
-	var rows := [["town", "Town"], ["army", "Army"], ["march", "Army route"], ["crystal", "Wild bogarite"], ["cave", "Cave entrance"], ["whirl", "Flooded cave"]]
+	var rows := [["town", "Town"], ["army", "Army"], ["march", "Army route"], ["crystal", "Bogarite node"], ["line", "Bogarite road"], ["cave", "Cave entrance"], ["whirl", "Flooded cave"]]
 	var gray := Color("#8f978a")
 	for i in rows.size():
-		var at := box.position + Vector2(0.034, 0.066 + i * 0.0305) * DOTS
+		var at := box.position + Vector2(0.034, 0.064 + i * 0.0262) * DOTS
 		match rows[i][0]:
 			"town": WGWarMapArt.town(_pen, at + Vector2(-0.002, 0.004) * DOTS, 0.0125 * DOTS, gray, 1)
 			"army": WGWarMapArt.army(_pen, at, 0.0165 * DOTS, gray, 0, 1.0, false)
 			"march": WGWarMapArt.march(_pen, PackedVector2Array([at - Vector2(0.021, 0) * DOTS, at + Vector2(0.016, 0) * DOTS]), 0.013 * DOTS, gray)
 			"crystal": WGWarMapArt.crystal(_pen, at, 0.0085 * DOTS, 0.0)
+			"line":
+				_pen.draw_line(at - Vector2(0.018, 0) * DOTS, at + Vector2(0.018, 0) * DOTS, WGWarMapArt.INK, 0.0062 * DOTS)
+				_pen.draw_line(at - Vector2(0.017, 0) * DOTS, at + Vector2(0.017, 0) * DOTS, Color("#a45fe0"), 0.0034 * DOTS)
 			"cave": WGWarMapArt.cave(_pen, at + Vector2(0, 0.005) * DOTS, 0.0115 * DOTS)
 			"whirl": WGWarMapArt.whirl(_pen, at, 0.0105 * DOTS)
 		_pen.draw_string(WGDeckHud.text_font(), at + Vector2(0.031, 0.006) * DOTS, rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, letters, WGWarMapArt.INK)
@@ -337,11 +341,12 @@ func _draw_marks() -> void:
 	var s := _size()
 	var middle := Vector2(0.5, 0.5)
 	for c in _world.crystals:
-		if c.layer < 0 and c.kind == "wild":
+		if c.layer < 0 and not (view.fog and view.fog.hides(Vector2(c.pos), -1)) and (c.kind == "wild" or _campaign and _campaign.exists()):
 			var p := spot(Vector2(c.pos) + middle)
 			var tower: Dictionary = view.landmarks.bogarite.towers.get(c.id, {}) if view.landmarks.bogarite else {}
+			var who: int = _campaign.nodes.owner_of(c.id) if _campaign and _campaign.exists() else tower.get("player", -1)
 			if p != Vector2.INF:
-				WGWarMapArt.crystal(_marks, p, s * 0.40, _clock, _color(tower.player) if tower else Color.TRANSPARENT)
+				WGWarMapArt.crystal(_marks, p, s * 0.52, _clock, _color(who) if who >= 0 else Color.TRANSPARENT)
 	var towns := view.towns.towns
 	var on := towns != null and towns.exists()
 	var homes := _homes()
@@ -357,9 +362,12 @@ func _draw_marks() -> void:
 		# The cities a nation founded or took.
 		for t in towns.towns:
 			for b: Dictionary in towns.hearths(t.player).slice(1) if t.home != "deep" else []:
+				if view.fog and not view.fog.knows(t.player, b):
+					continue
 				var p := spot(b.at)
 				if p != Vector2.INF:
 					WGWarMapArt.town(_marks, p, s * 0.72, _color(t.player), 2, t.home == "sea", view.towns.flags.get(t.player))
+		_draw_lines(s)
 	_draw_armies(s)
 	for w in homes:
 		var p := spot(Vector2(w.pos) + middle)
@@ -378,7 +386,11 @@ func _homes() -> Array[Dictionary]:
 		for t in towns.towns:
 			if t.has("rebel"):
 				out.append({"player": t.player, "pos": Vector2i(t.buildings[0].at.floor()), "home": t.home})
-	return out
+	return out.filter(func(w): return _met(w.player))
+
+
+func _met(who: int) -> bool:
+	return view.fog == null or view.fog.met(who)
 
 
 func _armies() -> Array[Dictionary]:
@@ -393,7 +405,7 @@ func _armies() -> Array[Dictionary]:
 			if armies.ships.ground(t, a) == "deep":
 				continue
 			var gangs := armies.fit(a).size()
-			if gangs == 0:
+			if gangs == 0 or t.player != player and view.fog and not view.fog.sees(armies.place_of(a), -1):
 				continue
 			var p := spot(armies.place_of(a))
 			if p == Vector2.INF:
@@ -404,6 +416,28 @@ func _armies() -> Array[Dictionary]:
 				home += 1
 			out.append({"player": t.player, "army": a.id, "at": p, "of": a, "gangs": gangs})
 	return out
+
+
+## The ways on which bogarite is hauled home, red where raiders block them.
+func _draw_lines(s: float) -> void:
+	var towns := view.towns.towns
+	for t in towns.towns:
+		if t.home == "deep" or not _met(t.player):
+			continue
+		for line: Dictionary in view.towns.lines_of(t.player):
+			var from := towns.building(t.player, line.id)
+			if not line.liquid or from.is_empty():
+				continue
+			var way := PackedVector2Array()
+			for cell: Vector2 in line.path:
+				var p := spot(cell)
+				if p != Vector2.INF:
+					way.append(p)
+			if way.size() < 2:
+				continue
+			var wide := s * (0.10 + 0.05 * int(from.get("road", 0)))
+			_marks.draw_polyline(way, WGWarMapArt.INK, wide + s * 0.10)
+			_marks.draw_polyline(way, WGWarMapArt.RED if towns.is_cut(from) else Color("#a45fe0"), wide)
 
 
 func _draw_armies(s: float) -> void:
@@ -444,13 +478,17 @@ func _draw_visitors(s: float) -> void:
 			some.append({"name": giants.kinds[v.giant].name, "at": giants.whereabouts(v).at})
 	var dragon := view.visitors.dragon
 	if dragon and dragon.exists() and not dragon.nations.is_empty():
-		some.append({"name": dragon.data.name, "at": dragon.whereabouts().at, "wings": true})
+		var now := dragon.whereabouts()
+		some.append({"name": dragon.data.name, "at": now.at, "wings": true, "ahead": Vector2(-sin(now.yaw), -cos(now.yaw)) if now.flying else Vector2.ZERO})
+	if view.fog:
+		some = some.filter(func(v): return view.fog.sees(v.at, -1))
 	for v in some:
 		var p := spot(v.at)
 		if p == Vector2.INF:
 			continue
 		if v.has("wings"):
-			WGWarMapArt.dragon(_marks, p, s * 1.5)
+			# It looks to the side it flies to. The camera can be turned, so that is measured on the screen.
+			WGWarMapArt.dragon(_marks, p, s * 1.5, v.ahead != Vector2.ZERO and spot(v.at + v.ahead).x < p.x)
 		else:
 			WGWarMapArt.giant(_marks, p, s * 1.3)
 		WGWarMapArt.words(_marks, WGDeckHud.title_font(), p + Vector2(0, s * 0.95), v.name, int(s * 0.85), WGWarMapArt.RED)

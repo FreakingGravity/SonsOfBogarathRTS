@@ -18,11 +18,12 @@ const LOOKS := [
 	{"wall": Color("#b98a5a"), "frame": Color("#efe3c6"), "roof": Color("#8a5f3c"), "base": Color("#737a72"), "show": Color("#efe3c6")},
 	{"wall": Color("#cfa06a"), "frame": Color("#6e472a"), "roof": Color("#dcae52"), "base": Color("#845634"), "show": Color("#c8743a")},
 	{"wall": Color("#f1e3c4"), "frame": Color("#5d3a22"), "roof": Color("#b5603c"), "base": Color("#858c82"), "show": Color("#4d5560")},
+	{"wall": Color("#efe6d2"), "frame": Color("#4a2f22"), "roof": Color("#a8443a"), "base": Color("#8b8f8a"), "show": Color("#3f6f9a")},
 	{"wall": Color("#b9b7a4"), "frame": Color("#7d7a6c"), "roof": Color("#5b6675"), "base": Color("#737a72"), "show": Color("#e6a532")},
 	{"wall": Color("#a5563f"), "frame": Color("#e0cfa8"), "roof": Color("#46504e"), "base": Color("#5a5560"), "show": Color("#c98a3a")}]
 
 
-## A house for a habit and an age. kind is 0 to 2, or 3 for a grand one with a tower.
+## A house for a habit, or "seabed" (see WGTowns.style), and an age. kind is 0 to 2, or 3 for a grand one with a tower.
 static func house(habit: String, age: int, kind: int) -> ArrayMesh:
 	var m := WGPropMeshes.new()
 	var look: Dictionary = LOOKS[clampi(age, 0, LOOKS.size() - 1)]
@@ -31,6 +32,7 @@ static func house(habit: String, age: int, kind: int) -> ArrayMesh:
 		"roost": _tower(m, look, age, kind)
 		"coil": _longhouse(m, look, age, kind)
 		"canal": _stilts(m, look, age, kind)
+		"seabed": _stilts(m, look, age, kind, false)
 		"web": _cell(m, look, age, kind)
 		"burrow": _mound(m, look, age, kind)
 		_: _gabled(m, look, age, kind)
@@ -101,7 +103,7 @@ static func _window(m: WGPropMeshes, at: Vector3, out: Vector3, frame: Color, li
 static func _chimney(m: WGPropMeshes, at: Vector3, high: float, color: Color, age: int) -> void:
 	_box(m, at + Vector3(0, high * 0.5, 0), Vector3(0.9, high * 0.5, 0.9), color)
 	_box(m, at + Vector3(0, high, 0), Vector3(1.2, 0.35, 1.2), color.darkened(0.2))
-	if age >= 4:
+	if age >= 5:
 		_smoke(m, at + Vector3(0, high + 1.5, 0), 1.3)
 
 
@@ -132,7 +134,7 @@ static func _beams(m: WGPropMeshes, at: Vector3, out: Vector3, half: float, high
 
 ## Goblins who live close together: narrow, tall and shoulder to shoulder.
 static func _gabled(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> void:
-	var floors: int = [1, 1, 2, 2, 3][age] + (1 if kind == 2 and age > 0 else 0)
+	var floors: int = [1, 1, 2, 2, 2, 3][age] + (1 if kind == 2 and age > 0 else 0)
 	var high := 4.6 * floors + 0.6
 	var half := Vector2(5.0 + 0.7 * (kind % 2), 6.2)
 	m.shadow(7.0, high + 6.0)
@@ -146,11 +148,11 @@ static func _gabled(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> v
 		_door(m, Vector3(0, 0.8, 6.3), 1.5, 5.0, look.frame)
 		return
 	_box(m, Vector3(0, high * 0.5 + 0.4, 0), Vector3(half.x, high * 0.5, half.y), look.wall)
-	if age >= 2 and age != 3:
+	if age >= 2 and age != 4:
 		# Upper floors lean out over the street.
 		for f in range(1, floors):
 			_box(m, Vector3(0, 0.8 + f * 4.6, 0.5), Vector3(half.x + 0.3, 0.4, half.y + 0.6), look.frame)
-	if age == 2:
+	if age in [2, 3]:
 		for f in floors:
 			_beams(m, Vector3(0, 0.9 + f * 4.6, half.y), Vector3.BACK, half.x - 0.3, 4.1, look.frame)
 			for side: float in [-1.0, 1.0]:
@@ -188,7 +190,7 @@ static func _belfry(m: WGPropMeshes, at: Vector3, look: Dictionary, age: int, ta
 ## Four-legged and stubborn: long, low and wide enough to turn around in.
 static func _barn(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> void:
 	var half := Vector2(5.6, 8.4)
-	var high: float = [2.6, 4.0, 5.0, 5.6, 6.6][age] + (1.4 if kind == 3 else 0.0)
+	var high: float = [2.6, 4.0, 5.0, 5.3, 5.6, 6.6][age] + (1.4 if kind == 3 else 0.0)
 	m.shadow(9.0, high + 5.0)
 	_box(m, Vector3(0, -3.6, 0), Vector3(half.x + 0.5, 4.4, half.y + 0.5), look.base)
 	_box(m, Vector3(0, high * 0.5 + 0.6, 0), Vector3(half.x, high * 0.5, half.y), look.wall)
@@ -210,7 +212,7 @@ static func _barn(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> voi
 		m.limb(Vector3(-2.6, 0.9, half.y + 0.5), Vector3(2.6, minf(high, 5.0), half.y + 0.5), 0.3, look.frame, 4)
 		m.limb(Vector3(2.6, 0.9, half.y + 0.5), Vector3(-2.6, minf(high, 5.0), half.y + 0.5), 0.3, look.frame, 4)
 	_window(m, Vector3(0, high + 3.0, half.y), Vector3.BACK, look.frame, kind == 1)
-	if age == 2:
+	if age in [2, 3]:
 		for side: float in [-1.0, 1.0]:
 			_beams(m, Vector3(side * half.x, 0.8, 0), Vector3(side, 0, 0), half.y - 0.4, high - 0.3, look.frame)
 	for i in 2 + kind % 2:
@@ -226,7 +228,7 @@ static func _barn(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> voi
 
 ## Those with wings: nobody uses the stairs.
 static func _tower(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> void:
-	var tall: float = [13.0, 16.0, 20.0, 24.0, 28.0][age] + kind * 3.4 + (6.0 if kind == 3 else 0.0)
+	var tall: float = [13.0, 16.0, 20.0, 22.0, 24.0, 28.0][age] + kind * 3.4 + (6.0 if kind == 3 else 0.0)
 	var r := 4.1 if kind != 3 else 5.0
 	m.shadow(5.0, tall + 5.0)
 	m.cone(Vector3(0, -8, 0), r + 1.3, r + 0.7, 9.4, look.base, 9, 0.05)
@@ -261,7 +263,7 @@ static func _tower(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> vo
 	_door(m, Vector3(0, 1.0, r + 0.3), 1.0, 3.2, look.frame)
 	if kind == 3:
 		_flag(m, Vector3(0, tall + 13.6, 0), 6.0, look.show)
-	if age >= 4:
+	if age >= 5:
 		m.limb(Vector3(2.2, tall + 5.0, -2.2), Vector3(2.2, tall + 11.0, -2.2), 0.7, look.show, 6)
 		_smoke(m, Vector3(2.4, tall + 12.6, -2.2), 1.1)
 
@@ -312,17 +314,18 @@ static func _longhouse(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -
 		_flag(m, neck + Vector3(3.6, 11.4 + age, 0.6), 5.0, look.show)
 
 
-## At home in water: everything stands on legs, just in case.
-static func _stilts(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> void:
-	var lift := 4.2
-	var floors: int = [1, 1, 1, 2, 2][age] + (1 if kind == 2 and age > 1 else 0)
+## At home in water: everything stands on legs, just in case. Under the sea it sits on the ground, with no use for a boat.
+static func _stilts(m: WGPropMeshes, look: Dictionary, age: int, kind: int, legs := true) -> void:
+	var lift := 4.2 if legs else 0.5
+	var floors: int = [1, 1, 1, 2, 2, 2][age] + (1 if kind == 2 and age > 1 else 0)
 	var high := 4.4 * floors
 	var half := Vector2(5.0, 5.4)
 	m.shadow(6.6, high + 9.0)
 	for x: float in [-4.4, 0.0, 4.4]:
 		for z: float in [-5.0, 5.8]:
+			# The seabed is uneven, so short posts stay below the floor there.
 			m.limb(Vector3(x * 1.08, -5, z), Vector3(x, lift, z), 0.72, look.frame if age == 0 else (WOOD_DARK if age < 3 else look.base), 5)
-	_box(m, Vector3(0, lift, 0.8), Vector3(6.4, 0.45, 7.2), WOOD if age < 4 else look.show.darkened(0.25))
+	_box(m, Vector3(0, lift, 0.8), Vector3(6.4, 0.45, 7.2), WOOD if age < 5 else look.show.darkened(0.25))
 	_box(m, Vector3(0, lift + 0.4 + high * 0.5, 0), Vector3(half.x, high * 0.5, half.y - 0.6), look.wall)
 	# A roof like an upturned boat.
 	_roof(m, Vector3(0, lift + high + 0.4, 0), Vector2(half.x, half.y - 0.6), 7.4, look.roof, look.wall.darkened(0.05), 1.5)
@@ -333,11 +336,11 @@ static func _stilts(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> v
 		for f in floors:
 			_window(m, Vector3(x, lift + 2.8 + f * 4.4, half.y - 0.6), Vector3.BACK, look.frame, (f + kind) % 2 == 0, 0.8)
 	# A ladder, and a boat tied to it.
-	for side: float in [-0.9, 0.9]:
+	for side: float in [-0.9, 0.9] if legs else []:
 		m.limb(Vector3(side, -1.0, 10.4), Vector3(side, lift + 0.6, 7.9), 0.28, WOOD_DARK, 4)
-	for i in 3:
+	for i in 3 if legs else 0:
 		m.limb(Vector3(-0.9, 0.6 + i * 1.3, 9.7 - i * 0.7), Vector3(0.9, 0.6 + i * 1.3, 9.7 - i * 0.7), 0.24, WOOD, 4)
-	if kind != 1:
+	if legs and kind != 1:
 		m.blob(Vector3(5.4, 0.8, 9.8), Vector3(3.2, 1.1, 1.3), WOOD_DARK, 0.05, 8, 4)
 		m.blob(Vector3(5.4, 1.5, 9.8), Vector3(2.6, 0.5, 0.9), HOLE, 0.0, 8, 4)
 	if age >= 2:
@@ -348,7 +351,7 @@ static func _stilts(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> v
 
 ## For many legs: six sides, no two of them used for the same thing, and string to hold it all.
 static func _cell(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> void:
-	var high: float = [5.0, 6.0, 7.4, 9.0, 11.0][age] + kind * 1.3
+	var high: float = [5.0, 6.0, 7.4, 8.2, 9.0, 11.0][age] + kind * 1.3
 	var r := 6.8
 	m.shadow(7.4, high + 5.0)
 	m.cone(Vector3(0, -6, 0), r + 0.9, r + 0.6, 7.0, look.base, 6)
@@ -413,9 +416,9 @@ static func _mound(m: WGPropMeshes, look: Dictionary, age: int, kind: int) -> vo
 	# Pipes for the smoke, and mushrooms where it is warm.
 	for i in 1 + int(age > 1) + int(kind == 2):
 		var at := Vector3(-2.4 + i * 3.0, 5.4 * s, -2.0 - i)
-		m.limb(at, at + Vector3(0.5, 4.2 + age * 0.7 - i, 0), 0.95, look.base if age < 4 else look.show, 7)
+		m.limb(at, at + Vector3(0.5, 4.2 + age * 0.7 - i, 0), 0.95, look.base if age < 5 else look.show, 7)
 		m.cone(at + Vector3(0.5, 4.8 + age * 0.7 - i, 0), 1.6, 0.2, 1.1, look.roof, 7)
-		if age >= 4 and i == 0:
+		if age >= 5 and i == 0:
 			_smoke(m, at + Vector3(0.8, 10.0, 0), 1.0)
 	for i in 3:
 		var at := Vector3(8.4 + i * 0.9, 1.0, -2.0 + i * 2.2)
@@ -547,7 +550,7 @@ static func corner(kind: String, age: int) -> ArrayMesh:
 			for i in 4:
 				var way := Vector3(cos(TAU * i / 4.0), 0, sin(TAU * i / 4.0))
 				_window(m, way * 1.95 + Vector3(0, 9.8, 0), way, look.frame, false, 0.4)
-			if age >= 4:
+			if age >= 5:
 				m.limb(Vector3(0, 7.8, 0), Vector3(5.0, 9.4, 0), 0.75, look.show, 7)
 	return m.mesh()
 
@@ -603,7 +606,10 @@ static func gate(kind: String, age: int) -> ArrayMesh:
 
 
 ## A strip of a field, about ten metres long along X and seven deep. Kinds: crops, mushrooms, paddy, meadow.
-static func field(kind: int) -> ArrayMesh:
+## With crop it shows what grows there, see WGCrops. A meadow only needs the region for that.
+static func field(kind: int, crop := "") -> ArrayMesh:
+	if crop != "":
+		return WGCropMeshes.meadow(crop) if kind == 3 else WGCropMeshes.field(crop)
 	var m := WGPropMeshes.new()
 	var soil := Color("#7c5232")
 	match kind:

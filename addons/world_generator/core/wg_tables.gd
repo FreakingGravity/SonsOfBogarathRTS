@@ -32,6 +32,9 @@ var defense := {}
 var town_lines := {}
 ## Markets, and what goods are worth. See WGTrade and 72_trade.json.
 var trade := {}
+## What every kind of creature grows and eats in every region. See WGCrops and 73_crops.json.
+var crops: Array[Dictionary] = []
+var crop_rules := {}
 ## How towns grow into cities. See WGCity and 95_cities.json.
 var city := {}
 var habits: Array[Dictionary] = []
@@ -97,7 +100,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices], ["make_bases", make_bases], ["make_parts", make_parts], ["goals", goals], ["ways", ways]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["crops", crops], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices], ["make_bases", make_bases], ["make_parts", make_parts], ["goals", goals], ["ways", ways]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -107,7 +110,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["trade", trade], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes], ["research", research], ["defense", defense]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["trade", trade], ["city", city], ["crop_rules", crop_rules], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes], ["research", research], ["defense", defense]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -364,10 +367,27 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		_check_number(town, key, "Town", 1.0)
 	for key in ["eat", "birth_food"]:
 		_check_number(town, key, "Town", 0.0)
+	if town.has("behind"):
+		for key in ["pull", "slowest", "fastest", "alone_minutes"]:
+			_check_number(town.behind, key, "Town behind", 0.0)
+		if not _is_range(town.behind.get("share")):
+			errors.append("Town behind: share must be [low, high]")
+		if not town.behind.get("alone") is Dictionary:
+			errors.append("Town behind: alone must have a number for each of %s" % ", ".join(WGTowns.SIZES.keys()))
+		else:
+			for key: String in WGTowns.SIZES:
+				_check_number(town.behind.alone, key, "Town behind, alone", 0.0)
 	_check_goods(town.get("goods"), "Town")
 	if town.has("nature"):
 		for key in ["power", "least", "most", "fly", "fly_from", "climb", "dig", "dig_stone", "swim_from", "heal", "herd"]:
 			_check_number(town.nature, key, "Town nature", 0.0)
+	if not town.get("fog", {}) is Dictionary:
+		errors.append("Town: fog must be an object of how far everybody sees, in metres")
+	else:
+		for key: String in town.get("fog", {}):
+			if not WGFog.USUAL.has(key):
+				errors.append("Town: fog doesn't know \"%s\", only %s" % [key, ", ".join(WGFog.USUAL.keys())])
+			_check_number(town.fog, key, "Town fog", 0.0)
 	if not town.get("gives") is Dictionary:
 		errors.append("Town: gives must be an object of resource and good")
 	else:
@@ -400,6 +420,15 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		for key in ["topple", "sight", "slow_reach", "guard_reach", "firm", "slow", "guard", "settlers", "much", "slim"]:
 			if b.has(key):
 				_check_number(b, key, title, 0.0)
+	if not town.get("roads", []) is Array:
+		errors.append("Town: roads must be a list")
+	else:
+		for r in town.get("roads", []):
+			if not r is Dictionary or str(r.get("name", "")) == "":
+				errors.append("Town: every road needs a name")
+				continue
+			_check_number(r, "pace", "Road " + r.name, 0.1)
+			_check_goods(r.get("cost"), "Road " + r.name)
 	if not town.get("stuff", {}) is Dictionary or not town.get("stuff", {}).keys().all(func(k): return k in WGTowns.ALL):
 		errors.append("Town: stuff must be about some of %s" % ", ".join(WGTowns.ALL))
 	if town.has("stuff"):
@@ -416,6 +445,8 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		_check_trade()
 	if not city.is_empty():
 		_check_city()
+	if not crops.is_empty():
+		_check_crops()
 	if not defense.is_empty():
 		_check_defense(known)
 
@@ -486,6 +517,33 @@ func _check_city() -> void:
 			for id in h.get(pair[0], []):
 				if not pair[1].any(func(e): return e.id == id):
 					errors.append("%s: unknown %s \"%s\"" % [title, pair[0], id])
+
+
+func _check_crops() -> void:
+	for region: String in crop_rules.get("regions", {}):
+		if not region in WGCrops.REGIONS:
+			errors.append("Crops: a region must be one of %s" % ", ".join(WGCrops.REGIONS))
+		for id in crop_rules.regions[region]:
+			if not biomes.any(func(b): return b.id == id):
+				errors.append("Crops: unknown biome \"%s\"" % id)
+	for zone: String in crop_rules.get("zones", {}):
+		if not crop_rules.zones[zone] in WGCrops.REGIONS:
+			errors.append("Crops: zone \"%s\" must have one of %s" % [zone, ", ".join(WGCrops.REGIONS)])
+	for c in crops:
+		var title := "Crop \"%s\"" % c.id
+		if not c.id in WGCrops.FORMS:
+			errors.append("%s: id must be one of %s" % [title, ", ".join(WGCrops.FORMS)])
+		if str(c.get("patch", "")).count("%s") != 1:
+			errors.append(title + ": patch needs one %s for the name")
+		if str(c.get("text", "")) == "":
+			errors.append(title + " needs a text")
+		for id in c.get("bodies", []):
+			if not bodies.any(func(b): return b.id == id):
+				errors.append("%s: unknown body \"%s\"" % [title, id])
+		for region in WGCrops.REGIONS:
+			var s: Variant = c.get("strains", {}).get(region)
+			if not s is Dictionary or not ["name", "many"].all(func(k): return str(s.get(k, "")) != "") or not ["main", "leaf", "mark"].all(func(k): return Color.html_is_valid(str(s.get(k, "")))):
+				errors.append("%s: the strain of %s needs name, many, main, leaf and mark" % [title, region])
 
 
 func _check_battles() -> void:
@@ -610,6 +668,9 @@ func _check_armies() -> void:
 		_check_number(army, key, "Army", 0.1)
 	for key in ["attack_after", "town_share", "town_most", "ambush_least", "ambush_most", "hill_power", "field_food"]:
 		_check_number(army, key, "Army", 0.0)
+	for key in ["visit_after", "calm_seconds"]:
+		if army.has(key):
+			_check_number(army, key, "Army", 0.0)
 	if battle_plans.is_empty():
 		errors.append("Battle: there must be at least one plan")
 	if army.has("shell"):
@@ -622,6 +683,8 @@ func _check_armies() -> void:
 			errors.append(title + " needs a name")
 		_check_goods(i.get("cost"), title, true)
 		_check_number(i, "seconds", title, 1.0)
+		if i.has("charge"):
+			_check_number(i, "charge", title, 0.0)
 		if not i.get("gives") is Dictionary or not i.gives.keys().all(func(k): return k in WGResearch.NUMBERS or k in ["town", "gang"]):
 			errors.append("%s: gives must hold town, gang, %s" % [title, ", ".join(WGResearch.NUMBERS)])
 		else:
@@ -664,15 +727,25 @@ func _needs_itself(id: String, from: String, seen: Array) -> bool:
 func _check_campaign() -> void:
 	if campaign.is_empty():
 		return
-	for key in ["islands", "needs", "embers", "embers_to_win", "city_folk", "city_seconds", "city_embers", "hold_seconds", "doom_seconds"]:
+	for key in ["islands", "needs", "embers", "claim_seconds", "least_nodes", "reset_seconds", "doom_seconds"]:
 		_check_number(campaign, key, "Campaign", 1.0)
+	var modes: Variant = campaign.get("modes")
+	if not modes is Dictionary or not modes.has("pve") or not modes.values().all(func(m): return m is Dictionary and m.get("players") is Array and not m.players.is_empty()):
+		errors.append("Campaign: modes must have \"pve\", and each needs its players")
 	if not campaign.get("feats") is Dictionary:
 		errors.append("Campaign: feats must be an object")
 	else:
 		for key in ["hero_kills", "career_kills", "last_one", "odds", "dig", "birth", "glory_most", "luck_most"]:
 			_check_number(campaign.feats, key, "Campaign feats", 0.0)
+	if not campaign.get("scores", {}) is Dictionary or not campaign.get("scores", {}).keys().all(func(k): return k in WGCampaign.SCORES):
+		errors.append("Campaign: scores must hold points for %s" % ", ".join(WGCampaign.SCORES))
+	else:
+		for key: String in campaign.get("scores", {}):
+			_check_number(campaign.scores, key, "Campaign scores", 0.0)
 	if ages.is_empty():
 		errors.append("Campaign: there must be an age to start in")
+	elif ages[0].get("reset", false):
+		errors.append("Campaign: the first age can't be one that only the great reset leads to")
 	var known := {}
 	for c in cards:
 		known[c.id] = true
@@ -687,7 +760,7 @@ func _check_campaign() -> void:
 			errors.append("Campaign: there must be an ending for \"%s\"" % how)
 	for e in endings:
 		var title := "Ending \"%s\"" % e.id
-		if not str(e.get("how", "")) in WGCampaign.HOW:
+		if not str(e.get("how", "")) in WGCampaign.HOW and e.get("how", "") != WGCampaign.PAST:
 			errors.append("%s: how must be one of %s" % [title, ", ".join(WGCampaign.HOW)])
 		for id in e.get("cards", []) + ([e.get("omen", ""), e.get("scene", "")] if e.get("how", "") == "doom" else []):
 			if not known.has(id):
@@ -765,6 +838,10 @@ func _check_makes() -> void:
 			errors.append(title + ": from must list known world cards")
 		if not p.get("proof", []).all(func(w): return woes.has(w)):
 			errors.append(title + ": proof must list known woes")
+		if p.has("homes") and (not p.homes is Array or p.homes.is_empty() or not p.homes.all(func(h): return h in ["land", "sea", "deep"])):
+			errors.append(title + ": homes must list land, sea or deep")
+		if not p.get("unless", []) is Array or not p.get("unless", []).all(func(way): return way == "land" or way in WGNature.WAYS):
+			errors.append(title + ": unless must list ways to get around")
 		if not p.get("does", []).all(func(d): return d in WGMakes.DOES):
 			errors.append("%s: does must be some of %s" % [title, ", ".join(WGMakes.DOES)])
 		_check_goods(p.get("cost"), title)

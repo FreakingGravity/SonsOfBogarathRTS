@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b875c3bjh06rj"
-path="res://.godot/imported/lobby_guy.png-fa6f37ead7ce1e7a19ef01081774265e.ctex"
+uid="uid://qrb8aby81tm1"
+path="res://.godot/imported/age_medieval.png-d986c40877f91ff12fb090f3c2a82166.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://addons/world_generator/menu/lobby_guy.png"
-dest_files=["res://.godot/imported/lobby_guy.png-fa6f37ead7ce1e7a19ef01081774265e.ctex"]
+source_file="res://addons/world_generator/cards/age_medieval.png"
+dest_files=["res://.godot/imported/age_medieval.png-d986c40877f91ff12fb090f3c2a82166.ctex"]
 
 [params]
 

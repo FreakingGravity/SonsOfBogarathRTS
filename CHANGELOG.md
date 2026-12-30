@@ -2,6 +2,87 @@
 
 ## Unreleased
 
+- **Every race grows its own crop, and every region its own strain.** Two-legged goblins keep their mushrooms. Four-legged ones
+  grow grain, winged ones sunflowers, gloomwings berries, serpents gourds, many-legged ones bean pods, diggers roots, swimmers kelp
+  and Claw Brutes clams. In dry, cold, wet, burnt, cave and sea regions the plants, the beds, the fence and the name change: grain is
+  Barley on grassland and Red Millet in the savanna. The large fields around a city show the same crop. Only looks and names follow
+  from it, the food stays the same. See `73_crops.json`.
+- **Fog of war.** The island starts under mist, on the land and on the war map. Your buildings, goblins, armies, spy and bogarite
+  nodes lift it around them. Explored land stays visible in shade, but foreign goblins, armies and new buildings only show
+  while somebody of yours is near. The leaderboard and the sea chart call a nation "Unknown" until you find it. Settings can turn
+  the fog off. The distances are `fog` in `70_towns.json`.
+- **A leaderboard.** A slab beside the card book ranks every nation on the island by points for bogarite nodes, goblins, stolen
+  embers and beaten nations. Arrows show who went up or down lately. Point at a nation to see where its points come from, click
+  it for the sea chart, and fold the slab up when it is in the way. The points are `scores` in `90_campaign.json`.
+- **See what your towers cover.** The Defense shelf shows the reach of your Ballista Towers in orange and Net Cages in blue, and
+  the land your Watch Fires watch inside a dashed yellow line. Areas of one color flow together, so gaps stand out. You also
+  see it while placing a new one, and when pointing at one. A dotted line means that it is unfinished or has no crew.
+- **Nations learn only from what happens to them.** A world card teaches a nation something only if it changed that nation's
+  land, and only what is of use to its people. Under water that leaves the cards that freeze the sea, and in the caves none so far. Those
+  who swim or fly learn no raft. This counts for all nations, and also for the pieces of mounts and siege engines.
+- **Houses in the sea stand on the seabed.** Nations of swimmers and Claw Brutes built every house on legs, with a ladder and a boat,
+  even under water. They only do so on land now.
+- **Towns under water come back down.** A saved nation that has pieces it can't use where it lives, such as stilts under the
+  sea, loses them when the save is loaded, and gets back what it paid.
+- **New ways to win an island.** Control more than half of all bogarite nodes for 90 seconds, or beat every other nation by
+  taking all embers of its hearth and its other cities. The wins by three embers, by a great city and by time on crystals
+  are gone. An army takes a node by standing on it for 15 seconds, and the node stays yours when the army leaves. Banners
+  and the map show who controls what. A beaten nation no longer marches, and its nodes go to whoever beat it.
+- **Playing alone is a sandbox.** The world no longer ends after 35 minutes, there are no omens, and the other nations can't
+  win. Rules for a match of two players, with a clock, are prepared as `modes` in `90_campaign.json`. There is no
+  multiplayer yet.
+- **The great reset and the Medieval Age.** A victory skips ahead to a new age between iron and powder, with houses of its
+  own. Only the great reset leads there. Saved campaigns stay in the age they were in.
+- **Computer nations are side characters.** They aim for half to two thirds of your goblins, buildings, research and gangs,
+  each nation with a share of its own, and still grow slowly if you do nothing. They march on you 14 minutes into a match at the
+  earliest, one nation at a time, with at least 6 minutes between two of them. Your bogarite nodes get the same peace. If you attack them, they strike back at once.
+  Among each other they fight as before. The numbers are `visit_after` and `calm_seconds` in `80_battles.json` and `behind` in
+  `70_towns.json`; without them, every nation grows as fast as it can, as before.
+- **No nation stays without an army.** Two of the six ways to build an army could get stuck for a whole match, waiting for
+  hides that the nation could already pay with.
+- **Supply lines charge your research.** An Extraction Tower now fills a vat, and goblins haul the bogarite to a hearth.
+  Only there does it count. The builder of a tower stays as its first hauler, and you can drop more goblins on it. Studies use
+  up bogarite bit by bit instead of costing it at once, and most ideas need some. Without any, a study creeps along at a
+  fifth of its pace.
+- **Nodes and towers.** A tower can stand on any node you control, also outside your border if the land is nobody's. A
+  tower on a node that somebody else controls stands still until its owner takes the node back.
+- **No more stalled nations.** A nation that runs itself, yours too, could end up with every goblin beside an empty camp or a
+  full hearth and nobody gathering wood. Now some go back to gathering when a line has no work for them.
+- **Roads.** Click a tower or a camp twice to build a Packed Road, then a Stone Road. Sledges on them are faster.
+- **Raids cut lines.** Whoever wins an ambush takes the sledges and the vat, and the line stays closed for 45 seconds. Nations
+  that run themselves guard their lines, improve them and raid others, but together they raid each nation at most once every 8 minutes.
+- **Armies carry bogarite home.** An army on a crystal fills its sacks and unloads them at home. Whoever beats it takes them.
+- Bogarite roads are purple in the world and on the war map, and red while raiders block them. Saved campaigns still load, but
+  towers in them need a goblin to haul.
+- **Battles are far larger.** A gang has about four times as many goblins, and all armies nearby fight in the same battle. Send
+  several armies to storm the same town and they attack together. Every army at home defends it. Three armies against three are
+  more than 700 goblins. Other nations bring more than one army too.
+- **Battles are fought around your base.** The fight for a town now begins outside its outermost mines, trenches and towers, not
+  at the hearth, and the attackers have to get past all of it. An army that goes out to meet them fights beside its walls as well.
+  The field is larger, and walls and towers are stronger. An open town is about an even fight. One with a wall, towers and traps
+  holds against more armies than it has.
+- Hold Shift in a battle to place or order a whole army. The cards at the side use more columns when there are many gangs.
+- For later: a battle notes everything its players do (`WGBattle.deeds`), and `follow()` plays it the same way on another
+  computer. Both sides can have a player.
+- **Your world cards wait for you while Runs itself is on.** Your nation used to choose and play them at once. Now the table
+  opens, the game waits, and you choose the card and where it lands. That goes for the cards of your shrine too. Esc puts a
+  card beside the map for later.
+- **The dragon looks where it flies.** It circled a town tail first and snapped round when it left. Now it glides into the
+  circle and out of it, head first all the way. On the war map its drawing looks to the side it flies to.
+- **A new race for the sea: the Claw Brute.** Half crab, half lobster, with one claw that crushes and one that cuts. Slow, very
+  strong and tough. It starts under water, builds a canal town, digs stone 20% faster and can walk ashore. It draws six
+  cards instead of eight. The other nations can be Claw Brutes as well. Its shell is the first creature model with flat,
+  sharp planes, and every creature card fits it. The Miner's Claws make its own claws larger.
+- **Bases with cleaner, finer models.** The hearth, the huts and the watchtower are built anew: a floor of laid stones around
+  a stone fire ring, smooth roped tusks, huts of stretched hide panels over bent ribs, and towers of squared beams lashed
+  with rope. With the smooth picture, buildings and creatures have flat, clean colors without speckles, and the edges of
+  buildings are worn bright.
+- **The Shady Guy of the Small Farm game.** He now stands in the cellar before a match as the same 3D model as over there,
+  without the fedora. He breathes and turns to what the hand does.
+- **Bogarite crystals are real crystals.** Wild bogarite grows out of its rocks as sharp, clear spires instead of a pile of
+  balls. You see the back edges and the land behind through them, sunlight falls through and lands as a colored patch, and
+  a used-up crystal turns to plain glass from the top down. They have far fewer triangles than before. Refined
+  bogarite is still kept in glass spheres, and nothing about gathering it changed.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as
