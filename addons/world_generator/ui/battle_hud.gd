@@ -245,6 +245,23 @@ func close() -> void:
 
 
 func _on_happened(who: int, what: String, id: int) -> void:
+	match what:
+		"breach":
+			var gate: bool = battle.works[id].kind == "gate"
+			var some: Array = battle.lines.get("breach" if who != side else "broken", [])
+			_said += 1
+			tell(("The gate is down!" if gate else "The wall is down!") if some.is_empty() or gate else str(some[_said % some.size()]))
+			return
+		"down":
+			var name: String = {"turret": "ballista tower", "net_cage": "net cage"}.get(battle.works[id].kind, "tower")
+			tell("The enemy %s is destroyed." % name if who != side else "Your %s has been destroyed." % name)
+			return
+		"blast":
+			tell("A mine has gone off under your gangs!" if who != side else "The enemy has walked into a mine.")
+			return
+		"netted":
+			tell("A net has pulled your %s to the ground." % battle.name_of(battle.groups[id]) if who == side else "A net has pulled down enemy %s." % battle.name_of(battle.groups[id]))
+			return
 	if who != side:
 		if what == "pounce" or what == "chief":
 			tell("Ambush! Enemy Sneaks!" if what == "pounce" else "The enemy chief is down!")
@@ -320,8 +337,9 @@ func _find(at: Vector2) -> Dictionary:
 	for g in battle.groups:
 		if g.out != "" or not scene.shows(g):
 			continue
-		var foot := on_screen(scene.ground(g.at))
-		var top := on_screen(scene.ground(g.at) + Vector3(0, scene.tall(g) * 1.2, 0))
+		var up := Vector3(0, scene.lift(g), 0)
+		var foot := on_screen(scene.ground(g.at) + up)
+		var top := on_screen(scene.ground(g.at) + up + Vector3(0, scene.tall(g) * 1.2, 0))
 		if foot == Vector2.INF or top == Vector2.INF:
 			continue
 		var r := maxf(foot.distance_to(top) * 1.15, 22.0)
@@ -546,6 +564,16 @@ func _paint_marks() -> void:
 			var g := battle.groups[_held.gang]
 			var to: Vector2 = _target.to if _target.do == "go" else battle.groups[_target.to].at
 			_path(g.at, to, RED if _why != "" else {"go": PAPER, "hit": Color("#e0662b"), "guard": Color("#a9c24e")}[_target.do])
+	for i in battle.works.size():
+		# What is under attack shows how much of it is left.
+		var w := battle.works[i]
+		if w.left <= 0.0 or battle.clock - w.hit > 4.0:
+			continue
+		var p := on_screen(scene.ground(w.at) + Vector3(0, 32.0 if i >= battle.field.walls.size() else 18.0, 0))
+		if p != Vector2.INF:
+			var bar := Rect2(p - Vector2(24, 4), Vector2(48, 7))
+			_top.draw_rect(bar.grow(2), INK)
+			_top.draw_rect(Rect2(bar.position, Vector2(bar.size.x * w.left / w.whole, bar.size.y)), colors[w.side])
 	for g in battle.groups:
 		if g.out != "" or not scene.shows(g):
 			continue
@@ -581,7 +609,7 @@ func _path(from: Vector2, to: Vector2, color: Color) -> void:
 
 ## Where the small sign over a gang is.
 func _pennant(g: Dictionary) -> Vector2:
-	var p := on_screen(scene.ground(g.at) + Vector3(0, scene.tall(g) * 1.9, 0))
+	var p := on_screen(scene.ground(g.at) + Vector3(0, scene.lift(g) + scene.tall(g) * 1.9, 0))
 	return p if p == Vector2.INF or Rect2(Vector2(-30, -30), size + Vector2(60, 60)).has_point(p) else Vector2.INF
 
 

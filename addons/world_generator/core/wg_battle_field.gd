@@ -32,6 +32,13 @@ var plants: Array[Dictionary] = []
 var buildings: Array[Dictionary] = []
 ## What kind of place this is, for the deck: some of "woods", "water", "high", "cold", "hot", "wet", "sea" and "town".
 var tags: PackedStringArray = []
+## Towers and traps that stand here: { id (of the building), kind, at, turn, player, crew }. See WGDefense.
+var works: Array[Dictionary] = []
+## The wall around the town, in stretches that fall one at a time: { kind ("wall" or "gate"), at, pieces ([from, to]) }.
+var walls: Array[Dictionary] = []
+## The closed line of that wall, and { player, kind (what it looks like), health, left }. Empty without a wall.
+var line := PackedVector2Array()
+var ring := {}
 
 var _corner := Vector2.ZERO
 ## How far the hills were pressed down. 1 leaves them as they are on the map.
@@ -39,11 +46,16 @@ var _press := 1.0
 var _woods := PackedByteArray()
 var _reach := PackedByteArray()
 var _grid := AStarGrid2D.new()
+## By cell, the number of the stretch of wall on it, from 1. 0 is open.
+var _shut := PackedInt32Array()
+## Ways for those who live behind the wall and use its gates, and for those who have to break it down.
+var _inside: AStarGrid2D
+var _outside: AStarGrid2D
 
 
 ## Cuts out the land around a cell. come is the way the attacker comes from. mound raises a hill in the middle.
-## some are buildings as WGTowns keeps them, with "radius" added.
-static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, some: Array = [], mound := 0.0) -> WGBattleField:
+## some are buildings as WGTowns keeps them, with "radius" added. more is what WGDefense.on_field() found there.
+static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, some: Array = [], mound := 0.0, more := {}) -> WGBattleField:
 	var f := WGBattleField.new()
 	f.deep = home_of == "deep"
 	f.home = "land" if f.deep else home_of
@@ -54,9 +66,19 @@ static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, so
 		var at: Vector2 = b.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
 		if at.distance_to(f.middle) < ARENA:
 			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius), "player": int(b.get("player", 0)), "habit": str(b.get("habit", "crowd")), "age": int(b.get("age", 0)), "base": str(b.get("base", ""))})
+	for o: Dictionary in more.get("works", []):
+		var at: Vector2 = o.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
+		if at.distance_to(f.middle) < ARENA:
+			f.works.append(o.merged({"at": at}, true))
+	if not f.works.is_empty():
+		f.plants = f.plants.filter(func(p): return f.works.all(func(b): return p.at.distance_to(b.at) > b.radius + 6.0))
+	if more.get("ring", {}):
+		f._read_ring(more.ring)
 	if not f.buildings.is_empty():
 		f.plants = f.plants.filter(func(p): return f.buildings.all(func(b): return p.at.distance_to(b.at) > b.radius + 10.0))
 	f._find_ways(come)
+	if not f.walls.is_empty():
+		f._shut_ways()
 	f._name_place()
 	return f
 
@@ -245,28 +267,181 @@ func near(at: Vector2) -> Vector2:
 	return middle
 
 
-## The way between two places, without the first one.
-func way(from: Vector2, to: Vector2) -> PackedVector2Array:
+## The way between two places, without the first one. who is "in" for those who live behind the wall, "out" for those who
+## have to get through it, and "" for those it doesn't stop.
+func way(from: Vector2, to: Vector2, who := "") -> PackedVector2Array:
 	to = near(to)
-	if _straight(from, to):
+	if walls.is_empty():
+		who = ""
+	if _straight(from, to, who):
 		return PackedVector2Array([to])
-	var cells := _grid.get_id_path(_cell(near(from)), _cell(to))
+	var grid := _grid if who == "" else (_inside if who == "in" else _outside)
+	var first := _cell(near(from))
+	var goal := _cell(to)
+	if who == "in":
+		first = _beside_wall(first)
+		goal = _beside_wall(goal)
+		to = _spot(goal) if goal != _cell(to) else to
+	var cells := grid.get_id_path(first, goal)
 	var out := PackedVector2Array()
 	var last := from
 	for i in range(1, cells.size() - 1):
-		if not _straight(last, _spot(cells[i + 1])):
+		if not _straight(last, _spot(cells[i + 1]), who):
 			last = _spot(cells[i])
 			out.append(last)
 	out.append(to)
 	return out
 
 
-func _straight(from: Vector2, to: Vector2) -> bool:
+func _straight(from: Vector2, to: Vector2, who := "") -> bool:
 	var n := ceili(from.distance_to(to) / (CELL * 0.6))
 	for i in range(1, n + 1):
-		if not stands(from.lerp(to, float(i) / n)):
+		var at := from.lerp(to, float(i) / n)
+		if not stands(at):
 			return false
+		if who != "":
+			var on := shut(at)
+			if on >= 0 and not (who == "in" and walls[on].kind == "gate"):
+				return false
 	return true
+
+
+# --- The wall ------------------------------------------------------------------------------
+
+## The stretch of wall that stands on a place, as its number in walls, or -1.
+func shut(at: Vector2) -> int:
+	return _shut[world.index(_cell(at))] - 1 if not _shut.is_empty() else -1
+
+
+## Whether a place is behind the wall, and at least so many metres away from it.
+func behind(at: Vector2, meters := 0.0) -> bool:
+	if line.is_empty() or not Geometry2D.is_point_in_polygon(at, line):
+		return false
+	if meters > 0.0:
+		for i in line.size():
+			if Geometry2D.get_closest_point_to_segment(at, line[i], line[(i + 1) % line.size()]).distance_to(at) < meters:
+				return false
+	return true
+
+
+## Whether there is still a wall between two places.
+func parted(from: Vector2, to: Vector2) -> bool:
+	if walls.is_empty():
+		return false
+	var n := ceili(from.distance_to(to) / (CELL * 0.6))
+	for i in n + 1:
+		if shut(from.lerp(to, float(i) / maxi(n, 1))) >= 0:
+			return true
+	return false
+
+
+## The place on a stretch of wall that is closest to somebody.
+func edge(i: int, at: Vector2) -> Vector2:
+	var best: Vector2 = walls[i].at
+	var least := INF
+	for p: Array in walls[i].pieces:
+		var spot := Geometry2D.get_closest_point_to_segment(at, p[0], p[1])
+		if spot.distance_squared_to(at) < least:
+			least = spot.distance_squared_to(at)
+			best = spot
+	return best
+
+
+## A stretch of wall has fallen. Everybody can walk through.
+func open(i: int) -> void:
+	for j: int in walls[i].cells:
+		if _shut[j] == i + 1:
+			_shut[j] = 0
+			var c := Vector2i(j % SIZE, j / SIZE)
+			_inside.set_point_solid(c, false)
+			_outside.set_point_weight_scale(c, 1.0)
+
+
+## How much of a detour a stretch is worth to those outside.
+func weigh(i: int, much: float) -> void:
+	for j: int in walls[i].cells:
+		if _shut[j] == i + 1:
+			_outside.set_point_weight_scale(Vector2i(j % SIZE, j / SIZE), maxf(much, 1.0))
+
+
+func _beside_wall(c: Vector2i) -> Vector2i:
+	if not _inside.is_in_boundsv(c) or not _inside.is_point_solid(c):
+		return c
+	var best := c
+	var least := INF
+	for y in range(-3, 4):
+		for x in range(-3, 4):
+			var o := c + Vector2i(x, y)
+			if _inside.is_in_boundsv(o) and not _inside.is_point_solid(o):
+				var far := (o - c).length_squared() + (0.0 if behind(_spot(o)) else 4.0)
+				if far < least:
+					least = far
+					best = o
+	return best
+
+
+## from is what WGCity.plan() says about the wall: pieces and gates in metres from the hearth. Pieces next to each other make
+## up one stretch.
+func _read_ring(from: Dictionary) -> void:
+	ring = from.duplicate()
+	ring.erase("pieces")
+	ring.erase("line")
+	for p: Vector2 in from.line:
+		line.append(p + middle)
+	var some: Array = from.pieces.duplicate()
+	some.sort_custom(func(a, b): return ((a[0] + a[1]) * 0.5).angle() < ((b[0] + b[1]) * 0.5).angle())
+	var last := {}
+	for p: Array in some:
+		var a: Vector2 = p[0] + middle
+		var b: Vector2 = p[1] + middle
+		if p[2]:
+			walls.append({"kind": "gate", "at": (a + b) * 0.5, "pieces": [[a, b]], "long": a.distance_to(b)})
+			last = {}
+			continue
+		if last.is_empty() or last.long + a.distance_to(b) > float(from.stretch) * 1.15:
+			last = {"kind": "wall", "at": (a + b) * 0.5, "pieces": [], "long": 0.0}
+			walls.append(last)
+		last.pieces.append([a, b])
+		last.long += a.distance_to(b)
+		last.at = last.pieces[last.pieces.size() / 2][0]
+
+
+func _shut_ways() -> void:
+	_shut.resize(SIZE * SIZE)
+	# Gates first, so the wall beside them doesn't make them narrower.
+	var order := range(walls.size())
+	order.sort_custom(func(a, b): return walls[a].kind < walls[b].kind if walls[a].kind != walls[b].kind else a < b)
+	for i: int in order:
+		walls[i].cells = PackedInt32Array()
+		for p: Array in walls[i].pieces:
+			var n := maxi(ceili(p[0].distance_to(p[1])), 1)
+			var before := _cell(p[0])
+			for k in n + 1:
+				var c := _cell(p[0].lerp(p[1], float(k) / n))
+				# No squeezing through where two cells only touch at a corner.
+				for o: Vector2i in [c, Vector2i(before.x, c.y)]:
+					var j := world.index(o)
+					if _reach[j] and _shut[j] == 0:
+						_shut[j] = i + 1
+						walls[i].cells.append(j)
+				before = c
+	_inside = _copy_grid()
+	_outside = _copy_grid()
+	for j in _shut.size():
+		if _shut[j] > 0 and walls[_shut[j] - 1].kind != "gate":
+			_inside.set_point_solid(Vector2i(j % SIZE, j / SIZE))
+
+
+func _copy_grid() -> AStarGrid2D:
+	var g := AStarGrid2D.new()
+	g.region = _grid.region
+	g.diagonal_mode = _grid.diagonal_mode
+	g.update()
+	for y in range(g.region.position.y, g.region.end.y):
+		for x in range(g.region.position.x, g.region.end.x):
+			if _reach[y * SIZE + x] == 0:
+				g.set_point_solid(Vector2i(x, y))
+	return g
 
 
 ## The nearest woods to a place, not further than so many metres. INF if there are none.
@@ -295,7 +470,7 @@ func _find_ways(come: Vector2) -> void:
 				continue
 			if _spot(Vector2i(x, y)).distance_to(middle) < ARENA:
 				free[i] = 1
-	for b in buildings:
+	for b: Dictionary in buildings + works.filter(func(o): return o.kind in ["turret", "net_cage"]):
 		var c := _cell(b.at)
 		var r := ceili(b.radius / CELL)
 		for y in range(maxi(c.y - r, 0), mini(c.y + r + 1, n)):
@@ -316,7 +491,16 @@ func _find_ways(come: Vector2) -> void:
 	if spots.is_empty():
 		return
 	come = come.normalized() if come.length() > 0.01 else Vector2.RIGHT
-	starts[0] = _closest(spots, middle + come * 270.0)
+	var off := 270.0
+	if not line.is_empty():
+		# The attacker lines up outside the wall.
+		for p in line:
+			if absf(angle_difference((p - middle).angle(), come.angle())) < 0.6:
+				off = maxf(off, p.distance_to(middle) + 90.0)
+		var outside: Array[Vector2] = []
+		outside.assign(spots.filter(func(p): return not behind(p)))
+		spots = outside if not outside.is_empty() else spots
+	starts[0] = _closest(spots, middle + come * minf(off, ARENA - 24.0))
 	starts[1] = _closest(spots, middle - come * 270.0)
 	if starts[0].distance_to(starts[1]) < 260.0:
 		# Too narrow that way. The two ends that are furthest apart do instead.

@@ -18,6 +18,8 @@ const FILE := FOLDER + "handbook.json"
 const SHEETS := {
 	"units": [Vector2(116, 72), ["clubs", "slings", "shields", "sneaks", "ragers", "drums", "mob", "sledges", "chief", "spy", "riders", "siege"]],
 	"models": [Vector2(56, 56), ["hut", "camp", "garden", "bench", "totem", "yard", "rock", "food", "wood", "stone", "hearth", "guild", "market"]],
+	# More of the same. Pictures that are missing in "models" are looked for here.
+	"defenses": [Vector2(56, 56), ["mason", "turret", "net_cage", "trench", "mine"]],
 	"land": [Vector2(56, 56), ["new_hearth", "flint_pit", "hunting_lodge", "bone_dig", "watch_fire", "thorn_fence", "war_camp", "ancestor_mound", "flint", "hides", "bone"]]}
 const LETTERS := 16
 const WIDEST := Vector2(1240, 1000)
@@ -213,7 +215,7 @@ func turn_to(id: String) -> void:
 ## Everything that can stand in { }, by the first part of its name.
 func _all_words() -> Dictionary:
 	var t := _tables
-	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon, "makes": t.makes, "trade": t.trade,
+	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon, "makes": t.makes, "trade": t.trade, "defense": t.defense,
 		"shell": {"save_every": WGGameShell.SAVE_EVERY}}
 	for pair: Array in [["buildings", t.town_buildings], ["gangs", t.gangs], ["ideas", t.ideas], ["talk", t.battle.get("talk", [])]]:
 		out[pair[0]] = {}

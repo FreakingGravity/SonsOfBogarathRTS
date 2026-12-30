@@ -32,6 +32,8 @@ var _engines := {}
 ## Whether each side fights with a weapon of its own instead of clubs. See WGMakes.
 var _armed: Array[bool] = [false, false]
 var _tables: WGTables
+## Where the ballistas look, by the number of the work.
+var _aims := {}
 
 
 func _init() -> void:
@@ -47,6 +49,16 @@ func _init() -> void:
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	for i in 2:
 		_add("flag_%d" % i, null, _look)
+	for key: String in ["tower", "net_cage", "mine"]:
+		_add("work_" + key, WGTownMeshes.building(key), _look)
+	_add("trench", WGDefenseMeshes.trench_part(), _look)
+	_add("ballista", WGDefenseMeshes.ballista(), _look)
+	_add("bolt", WGDefenseMeshes.bolt(), _look)
+	_add("net", WGDefenseMeshes.net(), _look)
+	_add("door", WGDefenseMeshes.door(), _look)
+	for key: String in ["wall", "gate", "rubble"]:
+		_add(key, null, _look)
+	_add("ruin", WGMakeMeshes.ruin(), _look)
 
 
 func _add(key: String, mesh: Mesh, material: Material) -> void:
@@ -107,6 +119,13 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 		var s: float = p.tall
 		rows["plant_" + p.kind].append_array([s, 0.0, 0.0, p.at.x, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, p.at.y, p.tint.r, p.tint.g, p.tint.b, 1.0,
 			-700.0 if p.kind == "tuft" else 1.0, 1.0, p.turn, 0.0])
+	_aims.clear()
+	if not battle.field.walls.is_empty():
+		var kind: String = battle.field.ring.kind
+		var age := int(battle.field.ring.get("age", 0))
+		_many.wall.mesh = WGCityMeshes.wall(kind, age)
+		_many.gate.mesh = WGCityMeshes.gate(kind, age)
+		_many.rubble.mesh = WGDefenseMeshes.rubble(kind)
 	for b in battle.field.buildings:
 		var key := _house_key(b)
 		if not _many.has(key):
@@ -143,9 +162,19 @@ func refresh(sketch: bool, delta: float) -> void:
 	for g in battle.groups:
 		if g.out == "" and shows(g):
 			_put_gang(rows, g, eye)
+	_put_works(rows)
 	for s in battle.stones:
 		var t: float = s.at + battle._left / s.long
 		var at: Vector2 = s.from.lerp(s.to, minf(t, 1.0))
+		if s.get("bolt", false):
+			t = minf(t, 1.0)
+			var from := ground(s.from).y + WGDefenseMeshes.DECK + 6.0
+			var to := ground(s.to).y + 6.0
+			var up := lerpf(from, to, t) + sin(t * PI) * 10.0
+			var way := Vector3(s.to.x - s.from.x, to - from + cos(t * PI) * 10.0 * PI, s.to.y - s.from.y)
+			rows.bolt.append_array(WGDefenseMeshes.aimed(at, up - ground(at).y, way, 1.3))
+			_aims[s.work] = (s.to - s.from).angle()
+			continue
 		_put(rows.stone, at, 8.0 + sin(clampf(t, 0.0, 1.0) * PI) * 26.0 * s.long - 3.0 * t, 2.1, clock * 9.0, Color(0.72, 0.76, 0.74))
 	for g in battle.groups:
 		# An engine stays where its crew left it.
@@ -166,6 +195,87 @@ func refresh(sketch: bool, delta: float) -> void:
 		_fill(key, rows[key])
 
 
+## The wall, its gates, and everything else that was built to keep somebody out.
+func _put_works(rows: Dictionary) -> void:
+	var walls := battle.field.walls.size()
+	for i in battle.works.size():
+		var w := battle.works[i]
+		var left: float = w.left / w.whole
+		# Shakes when it is hit.
+		var hurt := clampf(1.0 - (battle.clock - w.hit) / 0.3, 0.0, 1.0)
+		var tone := Color.WHITE.darkened(0.45 * (1.0 - left) if left > 0.0 else 0.0)
+		if i < walls:
+			for p: Array in battle.field.walls[i].pieces:
+				var a: Vector2 = p[0]
+				var b: Vector2 = p[1]
+				if w.kind == "gate":
+					var turn := (b - a).angle()
+					if left > 0.0:
+						_put(rows.gate, w.at, 0.0, 1.0, turn, tone)
+						_put(rows.door, w.at + Vector2(sin(clock * 70.0), cos(clock * 61.0)) * 0.5 * hurt, 0.0, 1.0, turn, tone)
+					else:
+						_reach(rows.rubble, a, b, 1.0, Color.WHITE, 0.0)
+				elif left > 0.0:
+					_reach(rows.wall, a, b, 0.72 + 0.28 * left, tone, sin(clock * 70.0) * 0.5 * hurt)
+				else:
+					_reach(rows.rubble, a, b, 1.0, Color.WHITE, 0.0)
+			continue
+		match w.kind:
+			"trench":
+				for x in WGDefenseMeshes.parts(float(battle.defense.trench.long)):
+					_put(rows.trench, w.at + Vector2.from_angle(w.turn) * x, 0.0, 1.0, w.turn)
+			"mine":
+				if left > 0.0 and (side < 0 or w.side == side):
+					_put(rows.work_mine, w.at, 0.0, 1.0, w.turn)
+			_:
+				if left <= 0.0:
+					_put(rows.ruin, w.at, 0.0, 0.9, w.turn)
+					continue
+				_put(rows["work_tower" if w.kind == "turret" else "work_net_cage"], w.at + Vector2(sin(clock * 70.0), 0) * 0.5 * hurt, 0.0, 1.0, w.turn, tone)
+				if w.kind == "turret":
+					_put(rows.ballista, w.at, WGDefenseMeshes.DECK, 1.0, _aims.get(i, w.turn - PI * 0.5), tone)
+					for k: int in mini(w.crew, 2):
+						_put_crew(rows, w, k)
+	for x in battle.flashes:
+		var age: float = battle.clock + battle._left - x.time
+		if x.what == "net":
+			var t := clampf(age / 0.5, 0.0, 1.0)
+			var at: Vector2 = x.from.lerp(x.at, t)
+			_put(rows.net, at, lerpf(18.0, 9.0, t) + sin(t * PI) * 22.0, lerpf(5.0, 24.0, t), age * 2.0)
+			continue
+		var grown := 1.0 - pow(1.0 - minf(age / 0.8, 1.0), 3.0)
+		for i in 26:
+			var a := WGHash.unit(83, i) * TAU
+			var out := float(battle.defense.mine.blast) * WGHash.unit(84, i) * grown
+			var fade := 1.0 - smoothstep(0.7, 1.6, age)
+			_put(rows.puff, x.at + Vector2.from_angle(a) * out, 2.0 + age * 16.0 * WGHash.unit(86, i), (6.0 + 10.0 * WGHash.unit(87, i)) * fade, a, Color("#a45f98").lerp(Color("#6f4a2c"), WGHash.unit(85, i)))
+
+
+## One of the crew on the deck of a tower.
+func _put_crew(rows: Dictionary, w: Dictionary, k: int) -> void:
+	var at: Vector2 = w.at + Vector2(-6.4 + 12.8 * k, 5.6).rotated(w.turn)
+	var yaw: float = -w.turn + sin(clock * 0.6 + k * 2.0) * 0.5
+	var c := cos(yaw) * GOBLIN
+	var n := sin(yaw) * GOBLIN
+	var row := PackedFloat32Array([c, 0.0, n, at.x, 0.0, GOBLIN, 0.0, ground(w.at).y + WGDefenseMeshes.DECK, -n, 0.0, c, at.y, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, -1.0, 0.3 + 0.4 * k])
+	rows["near@%d" % w.side].append_array(row)
+	_band(rows["band@%d" % w.side], row, colors[w.side])
+
+
+## Something one unit long that reaches from one place to another and follows the slope between them.
+func _reach(rows: PackedFloat32Array, from: Vector2, to: Vector2, high: float, tint: Color, shift: float) -> void:
+	var a := ground(from)
+	var b := ground(to)
+	var way := b - a
+	var middle := ground((from + to) * 0.5)
+	# The outside of a wall is its +X side.
+	var out := Vector2(way.z, -way.x).normalized()
+	if out.dot(Vector2(middle.x, middle.z) - battle.field.middle) < 0.0:
+		out = -out
+		way = -way
+	rows.append_array([out.x, 0.0, way.x, middle.x + out.x * shift, 0.0, high, way.y, (a.y + b.y) * 0.5 - middle.y, out.y, 0.0, way.z, middle.z + out.y * shift, tint.r, tint.g, tint.b, 1.0, 1.0, 1.0, 0.0, 0.0])
+
+
 ## Whether the player can see a gang.
 func shows(g: Dictionary) -> bool:
 	return side < 0 or g.side == side or not g.hidden or battle.sees(side, g)
@@ -183,11 +293,18 @@ func tall(g: Dictionary) -> float:
 	var up := 0.0
 	if k.get("rides", "") == "ride":
 		var seat := _seats(k)
-		up = seat[-1].y * _measure(k) + _lift(k)
+		up = seat[-1].y * _measure(k)
 	return GOBLIN * (1.3 if g.kind == "chief" else 1.0) * peoples[g.side].tall + up
 
 
+## How far above the ground a gang flies, in metres.
+func lift(g: Dictionary) -> float:
+	return 22.0 if g.flies else 0.0
+
+
 func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
+	if g.netted > 0.0:
+		_put(rows.net, g.at, 7.0 + sin(clock * 11.0) * 0.6, 22.0, g.id)
 	var k: Dictionary = g.k
 	var fights: bool = g.mode == "fight"
 	var dim := 0.5 if g.hidden else 1.0
@@ -227,11 +344,19 @@ func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
 			var hop := sin(clock * 9.0 + i) * 0.5 if g.mode == "gasp" else bounce
 			_put_ride(rows, g, Transform3D(Basis(Vector3.UP, yaw), spot + Vector3(0, hop, 0)), f.gone, stride + chance, pace, chance, dim, far < CLOSE, i == 0)
 			continue
+		var wings := -1.0
+		if g.flies:
+			spot.y += lift(g) + sin(clock * 1.7 + i * 2.1) * 2.0
+			wings = 1.0
+			pace = 0.0
+		elif g.over and battle.field.shut(at) >= 0:
+			# Across the top of the wall, or through below it.
+			spot.y += -size if g.under else 11.0
 		var c := cos(yaw) * size
 		var n := sin(yaw) * size
 		var high := size * (0.86 + 0.05 * sin(clock * 9.0 + i) if g.mode == "gasp" else 1.0)
 		var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, high, 0.0, spot.y, -n, 0.0, c, spot.z, dim, dim, dim, 1.0,
-			fposmod(stride + chance, 64.0), pace, 0.06 if animal else (0.8 if lunge > 0.0 else -1.0), chance])
+			fposmod(stride + chance, 64.0), pace, 0.06 if animal else (0.8 if lunge > 0.0 else wings), chance])
 		if animal:
 			rows["beast_" + animal[battle.field.home]].append_array(row)
 			continue
@@ -285,11 +410,6 @@ func _seats(k: Dictionary) -> PackedVector3Array:
 	return WGEngineMeshes.seats(k.body, _specs.get(k.get("mount", {}).get("id", ""), {})) if k.has("body") else PackedVector3Array([Vector3.ZERO])
 
 
-## How high above the ground it flies.
-func _lift(k: Dictionary) -> float:
-	return 9.0 if k.get("flies", false) else 0.0
-
-
 static func _row(rows: PackedFloat32Array, t: Transform3D, tint: Color, a := 0.0, b := 0.0, c := 0.0, d := 0.5) -> void:
 	var x := t.basis.x
 	var y := t.basis.y
@@ -303,7 +423,7 @@ func _put_ride(rows: Dictionary, g: Dictionary, at: Transform3D, gone: float, st
 	var tint := Color(dim, dim, dim)
 	var size := _measure(k)
 	if k.has("mount"):
-		at.origin.y += _lift(k) + (sin(clock * 2.6 + chance * 6.0) * 1.2 if k.get("flies", false) else 0.0)
+		at.origin.y += lift(g) + (sin(clock * 2.6 + chance * 6.0) * 1.2 if g.flies else 0.0)
 	var big := at * Transform3D(Basis.from_scale(Vector3.ONE * size), Vector3.ZERO)
 	var bob := absf(sin(stride * TAU)) * 0.03 * pace
 	if k.has("mount"):

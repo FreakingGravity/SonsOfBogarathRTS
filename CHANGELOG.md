@@ -36,6 +36,13 @@
   markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also
   between land and water. A battle stops the trade of two nations for four minutes. The table beside your goods shows what
   trading brings in a minute. All numbers are in `72_trade.json`. Saved campaigns still load.
+- **Walls that stop attackers.** The new Mason's Yard puts a palisade around your first town. Click it to build a Stone Wall
+  and then a Great Wall. Attackers on foot have to break a gate or a stretch of wall first. Climbers, diggers and those with
+  wings get past it.
+- **Ballista Towers, Net Cages, Trenches and Spore Mines.** Towers with a crew shoot at enemy armies on the map and in
+  battles, nets pull flying armies and spies to the ground, trenches slow enemies down and give cover, and hidden mines go
+  off under the first enemies who step on them. Other nations build and use all of this too. The numbers are in
+  `78_defenses.json`.
 - **What to do next.** A slab at the left shows up to three useful steps, from the first gathering to the last push for
   the win, and never runs out. Click a step to see the building, the page of the book or the place on the map it
   needs. Below it are bars for every way to win the island, with a mark for the best rival, the minutes until the

@@ -73,6 +73,8 @@ var habit_ids: PackedStringArray = []
 var sharp: Array = []
 ## What the people of every nation can do because of their creature, see WGNature. Empty for plain goblins.
 var natures: Array = []: set = _set_natures
+## What a wall looks like, by its step. See WGDefense.
+var wall_kinds: PackedStringArray = []
 ## The number of the age, from 0. Only the looks of the towns follow from it.
 var age := 0
 
@@ -110,6 +112,8 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 			habits[h.id] = h
 		for b in tables.town_buildings:
 			kinds[b.id] = b
+		for w in tables.defense.get("walls", []):
+			wall_kinds.append(w.kind)
 		makes = WGMakes.new(self, tables)
 		trade = WGTrade.new(self, tables)
 	if world and exists():
@@ -723,6 +727,10 @@ func assign(player: int, id: int, target: Dictionary) -> String:
 			job = {"do": "trade", "id": b.id}
 		elif kind.get("line", false):
 			job = {"do": "haul", "id": b.id}
+		elif kind.has("crew"):
+			if workers(player, b.id) >= int(kind.crew) and v.job.get("id", -1) != b.id:
+				return "The crew is complete."
+			job = {"do": "man", "id": b.id}
 	else:
 		goal = target.cell
 		if not _stands(t.home, goal):
@@ -780,6 +788,9 @@ func build(player: int, kind: String, cell: Vector2, plot := {}) -> String:
 	var b := _add_building(t, kind, cell, 0.0)
 	if plot:
 		b.turn = plot.turn
+	if kinds[kind].has("works"):
+		b.turn = turn_at(player, kind, cell)
+	elif plot:
 		b.plot = plot.role in ["home", "work"]
 	if kinds[kind].get("field", false) and _army_at(player, cell):
 		# The army puts it up itself, see WGArmies.
@@ -828,6 +839,14 @@ func _army_at(player: int, cell: Vector2) -> Dictionary:
 	return {}
 
 
+## Which way a building faces that somebody sets down here. Trenches lie across the way to the hearth.
+func turn_at(player: int, kind: String, cell: Vector2) -> float:
+	if not kinds[kind].has("works"):
+		return 0.0
+	var out: Vector2 = cell - hearth(player).at
+	return atan2(out.x, -out.y) if out.length() > 0.01 else 0.0
+
+
 ## The places a building of this kind belongs to by the way the nation's towns grow, the nearest first: { at (cell),
 ## turn, role }. Only those that are free now. It can still be built anywhere else.
 func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
@@ -836,6 +855,8 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 	var t := towns[player]
 	if role == "":
 		return out
+	if role == "guard":
+		return WGDefense.spots(self, player, kind, mini(most, 5))
 	if role == "store":
 		return _store_places(t, kind, mini(most, 4))
 	if role == "ground":
@@ -918,7 +939,7 @@ func _store_places(t: Dictionary, kind: String, most: int) -> Array[Dictionary]:
 func lacks(player: int, kind: String) -> String:
 	var k: Dictionary = kinds[kind]
 	if k.has("most") and towns[player].buildings.filter(func(b): return b.kind == kind).size() >= int(k.most):
-		return "You can build only one."
+		return "You can build only one." if int(k.most) == 1 else "You can have only %d of these." % int(k.most)
 	return short_of(player, cost_of(player, kind))
 
 
@@ -1168,6 +1189,11 @@ func finish(t: Dictionary, b: Dictionary) -> void:
 				if cell.x >= 0:
 					v.then = {"do": "gather", "node": cell}
 					break
+		if kinds[b.kind].has("crew") and t.folk.all(func(o): return o.job.get("do", "") != "man" or o.job.id != b.id):
+			# Whoever built it stays and mans it.
+			v.job = {"do": "man", "id": b.id}
+			v.then = {}
+			continue
 		_free(t, v)
 
 

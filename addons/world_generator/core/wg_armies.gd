@@ -50,6 +50,8 @@ var grudges := {}
 var spies: WGSpies
 ## Who leads the armies.
 var guild: WGGuild
+## Walls, towers and traps.
+var defense: WGDefense
 ## Battles that nobody has settled yet.
 var wars: Array[Dictionary] = []
 ## Stars on their way from a Star Mortar to a town: { player, from, to (cells), them, id (of the building), born, due }.
@@ -83,6 +85,7 @@ func _init(with: WGTowns = null, tables: WGTables = null, crystals: WGBogarite =
 			a.busy = -1
 	spies = WGSpies.new(self, tables)
 	guild = WGGuild.new(self, tables)
+	defense = WGDefense.new(self, tables)
 
 
 func _equip(t: Dictionary, many: int) -> void:
@@ -615,6 +618,7 @@ func _step() -> void:
 			_think(t)
 	_fall()
 	spies.step()
+	defense.step()
 	_meet()
 	_topple()
 	for w in wars.duplicate():
@@ -650,8 +654,16 @@ func _train(t: Dictionary) -> void:
 
 func _march(t: Dictionary, a: Dictionary) -> void:
 	a.was = a.at
+	if a.has("held"):
+		a.goes = ""
 	towns._rise(a)
 	if a.busy >= 0:
+		return
+	var drag := defense.drag(t, a)
+	if drag <= 0.0:
+		if not a.has("held") and not a.path.is_empty():
+			# Back on its feet, or into the air again.
+			_set_out(t, a)
 		return
 	if a.job.do in ["hunt", "storm", "rob", "catch"]:
 		a.wait -= WGTowns.STEP
@@ -660,7 +672,7 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	if a.path.is_empty():
 		return
 	var m := _world.cell_meters()
-	var reach := float(towns.rules.walk) * float(rules.pace) * towns.speed(t, a) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * march_pace(a) * WGTowns.STEP / m
+	var reach := drag * float(towns.rules.walk) * float(rules.pace) * towns.speed(t, a) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * march_pace(a) * WGTowns.STEP / m
 	if not a.runs:
 		for p in _posts:
 			if p.slow > 0.0 and p.player != t.player and p.home == t.home and p.at.distance_to(a.at) * m < p.slow_reach:
@@ -736,7 +748,7 @@ func _bombard(t: Dictionary, a: Dictionary) -> void:
 	a.job.wait -= WGTowns.STEP
 	if a.job.wait > 0.0:
 		return
-	var targets: Array = them.buildings.slice(1).filter(func(b): return not b.get("ruin", false) and not shells.any(func(s): return s.them == them.player and s.id == b.id))
+	var targets: Array = them.buildings.slice(1).filter(func(b): return not b.get("ruin", false) and not towns.kinds[b.kind].get("works", "") in ["trench", "mine"] and not shells.any(func(s): return s.them == them.player and s.id == b.id))
 	if a.job.left <= 0 or targets.is_empty():
 		t.war.rest = maxf(t.war.rest, float(rules.rest_seconds))
 		order(t.player, a.id, {"home": true})
@@ -909,7 +921,7 @@ func setup_of(war: Dictionary) -> Dictionary:
 		var lead := guild.lead(a)
 		if lead and own:
 			lead.boon = _gifts(lead.boon, own)
-		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": lead,
+		sides.append({"player": s.player, "auto": towns.towns[s.player].auto, "talk": talk(s.player), "lead": lead, "ways": towns.nature(s.player).get("ways", []),
 			"arms": towns.makes.of(s.player).weapon.duplicate(true) if towns.makes.exists() else {},
 			"gangs": fit(a).map(func(c): return _gang(s.player, c, arms, war.get("at", Vector2(-1, -1)))) if a else []})
 	return {"type": war.type, "seed": war.seed, "sides": sides, "age": age}
@@ -944,15 +956,15 @@ func _land_of(war: Dictionary) -> Dictionary:
 		if t.home != towns.towns[war.sides[0].player].home:
 			continue
 		for b: Dictionary in t.buildings:
-			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < 600.0:
+			if b.done >= 1.0 and b.at.distance_to(war.at) * _world.cell_meters() < 600.0 and not towns.kinds[b.kind].has("works"):
 				some.append({"kind": b.kind, "at": b.at, "turn": b.turn, "radius": float(towns.kinds[b.kind].radius), "player": t.player,
 					"habit": towns.habit(t.player), "age": towns.age, "base": towns.makes.base(t.player, "home").get("id", "")})
-	return {"at": war.at, "come": war.come, "home": towns.towns[war.sides[0].player].home, "buildings": some,
+	return {"at": war.at, "come": war.come, "home": towns.towns[war.sides[0].player].home, "buildings": some, "more": defense.on_field(war),
 		"mound": float(_tables.battle.types[war.type].get("mound", 0.0))}
 
 
 static func _make(setup: Dictionary, land: Dictionary, world: WGWorld, tables: WGTables) -> WGBattle:
-	return WGBattle.new(setup, WGBattleField.cut(world, land.at, land.home, land.come, land.buildings, land.mound), tables)
+	return WGBattle.new(setup, WGBattleField.cut(world, land.at, land.home, land.come, land.buildings, land.mound, land.get("more", {})), tables)
 
 
 ## Battles far away are fought one after the other. Godot 4.8 can crash when two threads run the same new code.
@@ -1003,6 +1015,7 @@ func settle(war: Dictionary, result: Dictionary) -> Dictionary:
 		a.runs = not stays and a.at.distance_to(_rally(t, a)) * _world.cell_meters() > 5.0
 		_set_out(t, a)
 		t.war.rest = maxf(t.war.rest, float(rules.rest_seconds))
+	defense.after(result)
 	if result.winner >= 0:
 		_share_out(war, result.winner, report)
 	battle_over.emit(report)
@@ -1354,7 +1367,11 @@ func _claim_of(player: int, at: Vector2) -> Dictionary:
 func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	var home: Vector2 = towns.hearth(t.player).at
 	var others := towns.towns.filter(func(o): return o.player != t.player and o.home == t.home)
-	others.sort_custom(func(x, y): return home.distance_squared_to(x.buildings[0].at) < home.distance_squared_to(y.buildings[0].at))
+	# Walls that this army can't get past in good time make a town look further away.
+	var far := {}
+	for o in others:
+		far[o.player] = home.distance_to(o.buildings[0].at) * defense.dread(t.player, a, o.player)
+	others.sort_custom(func(x, y): return far[x.player] < far[y.player])
 	var roll := WGHash.unit(t.player, 9301, int(towns.clock))
 	t.war.rest = float(rules.rest_seconds) * float(temper(t.player).get("rest", 1.0))
 	if grudges.has(t.player) and roll < 0.75 and order(t.player, a.id, grudges[t.player]) == "":

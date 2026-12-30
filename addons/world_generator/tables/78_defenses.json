@@ -1,0 +1,39 @@
+{
+	"defense": {
+		"breaks": 0.15,
+		"cover": 0.5,
+		"stretch": 33,
+		"gate_share": 0.67,
+		"mend_seconds": 240,
+		"walls": [
+			{"name": "Palisade", "kind": "palisade", "cost": {}, "seconds": 45, "health": 20},
+			{"name": "Stone Wall", "kind": "stone", "cost": {"wood": 40, "stone": 130}, "seconds": 80, "health": 45},
+			{"name": "Great Wall", "kind": "great", "cost": {"wood": 90, "stone": 260}, "seconds": 130, "health": 80}
+		],
+		"turret": {"health": 24, "reach": 280, "every": 9, "hurt": 0.06, "range": 230, "fire_every": 4.4, "luck": 0.62, "damage": 4.5, "through": 2},
+		"net_cage": {"health": 16, "reach": 260, "hold": 25, "every": 60, "range": 130, "down": 5, "stays_down": 20, "fire_every": 18},
+		"trench": {"reach": 40, "slow": 0.45, "long": 52, "wide": 16},
+		"mine": {"reach": 30, "hurt": 0.22, "stun": 4, "range": 11, "blast": 27, "damage": 4},
+		"least": 0.15,
+		"from_folk": 13,
+		"plan": ["mason", "turret", "trench", "mine", "net_cage", "turret", "mine", "trench", "mine"]
+	},
+	"town_buildings": [
+		{"id": "mason", "name": "Mason's Yard", "plot": "work", "shelf": "defense", "text": "Timber and stone are cut here for the town's defenses.", "rule": "Raises a palisade around your town. Click it to build the wall higher.", "cost": {"wood": 70, "stone": 40}, "seconds": 30, "border": 130, "radius": 19, "walls": true, "most": 1},
+		{"id": "turret", "name": "Ballista Tower", "plot": "guard", "shelf": "defense", "text": "A heavy bow on a platform, and a crew that never looks away.", "rule": "Shoots enemy armies in reach. Needs a crew of at least 1, and 2 shoot faster.", "cost": {"wood": 70, "stone": 40}, "seconds": 30, "border": 60, "radius": 13, "works": "turret", "crew": 2, "most": 6, "topple": 30},
+		{"id": "net_cage", "name": "Net Cage", "plot": "guard", "shelf": "defense", "text": "Weighted nets, wound tight and aimed at the sky.", "rule": "Pulls down anything that flies past. Then it takes a while to rewind.", "cost": {"wood": 60, "stone": 20}, "seconds": 24, "border": 60, "radius": 12, "works": "net_cage", "most": 4, "topple": 25},
+		{"id": "trench", "name": "Trench", "plot": "guard", "shelf": "defense", "text": "Deep, muddy, and lined with sharpened stakes.", "rule": "Slows enemies that cross it. Your own gangs take cover in it. An army can dig one where it stands.", "cost": {"wood": 25}, "seconds": 18, "border": 40, "radius": 20, "works": "trench", "most": 8, "field": true, "topple": 12},
+		{"id": "mine", "name": "Spore Mine", "plot": "guard", "shelf": "defense", "text": "A buried jar of fermenting spores. One step is enough.", "rule": "Hidden from other nations. Bursts under the first enemy army that walks over it. An army can bury one where it stands.", "cost": {"wood": 10, "stone": 20}, "seconds": 12, "border": 30, "radius": 7, "works": "mine", "most": 8, "field": true}
+	],
+	"gangs": [
+		{"id": "tuskers", "breaks": 2.5, "rule": "Two beasts that charge straight through gangs and batter down walls. Badly hurt, they run wild and trample friend and foe."}
+	],
+	"goals": [
+		{"id": "mason", "order": 155, "name": "Raise a wall", "text": "Build a {name:mason}. It puts a palisade around your town, and a click on it builds the wall higher.", "when": {"folk": 13, "built:yard": 1, "rivals": 1}, "done": {"built:mason": 1}, "show": "shelf:mason"},
+		{"id": "turret", "order": 165, "name": "Guard the road", "text": "Place a {name:turret} beside the road your enemies take, and leave a crew on it.", "when": {"built:mason": 1}, "done": {"built:turret": 1}, "show": "shelf:turret"}
+	],
+	"battle_lines": {
+		"breach": ["The wall is down!", "We're through!"],
+		"broken": ["They're through the wall!", "The wall has fallen!"]
+	}
+}
