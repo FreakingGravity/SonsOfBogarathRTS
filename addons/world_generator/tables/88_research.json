@@ -2,7 +2,7 @@
 	"research": {
 		"age_in_match": true,
 		"stir_every": 10,
-		"extra": 1,
+		"first": ["tapping"],
 		"soil_seconds": 60,
 		"branches": [
 			{"id": "tech", "name": "Tech", "text": "What the hands can learn.", "study": "rock", "scholar": "Elder", "color": "#c98a4b"},
@@ -12,7 +12,7 @@
 		"ends": ["fifth_finger", "talking_drums", "second_circle", "second_nature", "hive_mind", "charged_weapons", "world_shrine"]
 	},
 	"bogarite": {
-		"match": {"cap": 150, "sphere_power": 40, "distill_seconds": 45, "siphon": 8, "spheres": 3, "carry_seconds": 8, "auto_reserve": 110, "town_loot": 25}
+		"match": {"cap": 150, "sphere_power": 40, "distill_seconds": 45, "siphon": 8, "gather": 1.5, "regrow": 3, "spheres": 3, "carry_seconds": 8, "auto_reserve": 110, "town_loot": 25}
 	},
 	"town": {
 		"plan": ["hut", "camp", "hut", "garden", "hut", "rock", "totem", "bench", "guild", "yard", "tower", "hut", "refinery", "camp", "hut", "pool", "garden", "tower", "hut", "totem", "assembly", "shrine", "tower", "shipyard", "storage", "hut"]
@@ -31,20 +31,20 @@
 		{"id": "tapping", "branch": "tech", "name": "Tapping the Crystals", "text": "Somebody struck a crystal, and it did not break. It poured.", "rule": "Allows Extraction Towers and the Bogarite Refinery.", "cost": {"wood": 40, "stone": 30}, "seconds": 45, "gives": {}},
 		{"id": "fourth_name", "branch": "tech"},
 		{"id": "talking_drums", "branch": "tech"},
-		{"id": "spare_hat", "branch": "tech"},
-		{"id": "fifth_finger", "branch": "tech"},
+		{"id": "spare_hat", "branch": "tech", "seconds": 120},
+		{"id": "fifth_finger", "branch": "tech", "seconds": 120},
 		{"id": "second_circle", "branch": "tech", "name": "The Second Circle", "text": "One circle of the wise is never enough. They began to disagree.", "rule": "You can build one more of each research building. Every building studies on its own.", "needs": "tapping", "cost": {"food": 60, "wood": 90, "stone": 90}, "seconds": 100, "gives": {"halls": 1}},
 		{"id": "thick_skin", "branch": "evolution", "name": "Thick Skin", "text": "The young are born with hides that turn a blunt edge.", "rule": "All gangs have 12% more health.", "cost": {"food": 90}, "seconds": 75, "gives": {"gang": {"health": 1.12}}},
 		{"id": "larger_broods", "branch": "evolution", "name": "Larger Broods", "text": "Two in every egg.", "rule": "Goblins are born two at a time.", "needs": "thick_skin", "cost": {"food": 140, "stone": 20}, "seconds": 110, "gives": {"broods": 1}},
 		{"id": "third_eye", "branch": "evolution", "needs": "thick_skin"},
-		{"id": "second_nature", "branch": "evolution", "name": "Second Nature", "text": "The body learns a way that its ancestors never knew.", "rule": "Your people learn a new way to travel: swimming, climbing or tunneling. Those who fly become faster.", "needs": "thick_skin", "cost": {"food": 140, "wood": 40, "bogarite": 20}, "seconds": 150, "gives": {"ways": 1}},
-		{"id": "hive_mind", "branch": "evolution", "needs": ["second_nature", "talking_drums"], "cost": {"food": 200, "wood": 60, "stone": 60, "bogarite": 20}, "seconds": 220},
+		{"id": "second_nature", "branch": "evolution", "name": "Second Nature", "text": "The body learns a way that its ancestors never knew.", "rule": "Your people learn a new way to travel: swimming, climbing or tunneling. Those who fly become faster.", "needs": "thick_skin", "cost": {"food": 140, "wood": 40, "bogarite": 20}, "seconds": 110, "gives": {"ways": 1}},
+		{"id": "hive_mind", "branch": "evolution", "needs": ["second_nature", "talking_drums"], "cost": {"food": 200, "wood": 60, "stone": 60, "bogarite": 20}, "seconds": 140},
 		{"id": "crystal_lore", "branch": "bogarite", "name": "Crystal Lore", "text": "How deep the light lies, and how to coax it out.", "rule": "All your Extraction Towers become one tier better.", "cost": {"stone": 50, "bogarite": 15}, "seconds": 70, "gives": {"towers": 1}},
 		{"id": "orb_blowing", "branch": "bogarite", "name": "Orb Blowing", "text": "Thin glass around something that does not want to be held.", "rule": "Allows the Orb Assembly and the Orb Storage.", "needs": "crystal_lore", "cost": {"wood": 60, "stone": 40, "bogarite": 25}, "seconds": 90, "gives": {}},
 		{"id": "world_shrine", "branch": "bogarite", "name": "The Listening Stone", "text": "The world has always answered. Nobody had asked before.", "rule": "Allows the World Shrine, where three spheres let you play a world card of your own.", "needs": "orb_blowing", "cost": {"stone": 90, "bogarite": 30}, "seconds": 120, "gives": {}},
 		{"id": "living_soil", "branch": "bogarite", "name": "Living Soil", "text": "A few drops in the ground, and what was cut grows back.", "rule": "Places to gather inside your border slowly refill.", "needs": "crystal_lore", "cost": {"food": 60, "bogarite": 25}, "seconds": 100, "gives": {"soil": 4}},
 		{"id": "charged_weapons", "branch": "bogarite", "name": "Charged Weapons", "text": "Every club carries a bead of light in its head.", "rule": "All gangs hit 12% harder.", "needs": "crystal_lore", "cost": {"wood": 60, "stone": 60, "bogarite": 30}, "seconds": 130, "gives": {"gang": {"hurt": 1.12}}},
-		{"id": "next_age", "branch": "", "name": "The Next Age", "text": "Three branches meet, and nothing will be the way it was.", "rule": "Your nation enters the next age at once. Allows the Shipyard and its warships.", "cost": {"food": 150, "wood": 150, "stone": 150, "bogarite": 80}, "seconds": 120, "gives": {"age": 1}}
+		{"id": "next_age", "branch": "", "name": "The Next Age", "text": "Three branches meet, and nothing will be the way it was.", "rule": "Your nation enters the next age at once. Allows the Shipyard and its warships.", "cost": {"food": 150, "wood": 150, "stone": 150, "bogarite": 80}, "seconds": 90, "gives": {"age": 1}}
 	],
 	"gangs": [
 		{"id": "airship", "name": "Airship", "act": "ship", "ship": "air", "text": "Hides, rope and hot air, with a ram's skull at the prow.", "rule": "Carries its army over anything. In battle it drops fire from above. Only stones and shots reach it.",

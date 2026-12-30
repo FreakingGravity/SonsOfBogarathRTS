@@ -242,7 +242,8 @@ func think(t: Dictionary) -> void:
 	for b: Dictionary in branches() + [{"id": ""}]:
 		if free_halls(t.player, b.id) <= 0:
 			continue
-		for i in ideas:
+		var some := ideas.filter(func(i): return i.id in rules.get("first", [])) + ideas.filter(func(i): return not i.id in rules.get("first", []))
+		for i: Dictionary in some:
 			if branch_of(i) == b.id and refusal(t.player, i.id) == "" and towns.can_spare(t.player, i.cost, 1.0 if i.gives.has("age") else 1.4):
 				study(t.player, i.id)
 				break

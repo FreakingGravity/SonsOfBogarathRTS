@@ -79,7 +79,7 @@ func income(player: int) -> float:
 	var out := 0.0
 	for id: int in bogarite.towers:
 		if bogarite.holders.get(id, bogarite.towers[id].player) == player:
-			out += bogarite.flow_of(id, float(bogarite.tower_rules(id).gather))
+			out += bogarite.flow_of(id, float(bogarite.tower_rules(id).gather) * bogarite.times("gather"))
 	for id: int in bogarite.holders:
 		if bogarite.holders[id] == player:
 			out += bogarite.flow_of(id, float(rules.siphon))

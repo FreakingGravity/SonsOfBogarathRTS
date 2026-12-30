@@ -965,6 +965,7 @@ func _think(t: Dictionary) -> void:
 	if _house(p, "train").is_empty():
 		return
 	var plan: Array = plans[p % plans.size()].gangs
+	_make_room(t)
 	var full := true
 	for a: Dictionary in t.war.armies:
 		if not is_home(p, a):
@@ -988,6 +989,25 @@ func _think(t: Dictionary) -> void:
 		if is_home(p, a) and fit(a).size() == a.cards.size() and not a.cards.is_empty() and _next_card(p, a, plan) == "" and strength(a) > 0.8:
 			_go_to_war(t, a)
 			return
+
+
+## An army that was full before there was a shipyard sends somebody home to make room for a warship.
+func _make_room(t: Dictionary) -> void:
+	var p: int = t.player
+	var ship := ships.kind_of(p)
+	if ship == "" or house_refusal(p, ship) != "" or not towns.can_spare(p, kinds[ship].cost, 1.2) or t.war.armies.any(func(a): return ships.has(a)):
+		return
+	for a: Dictionary in t.war.armies:
+		if a.get("n", 0) == 0 or not is_home(p, a) or (guild.exists() and a.chief.is_empty()):
+			continue
+		while slots(p) - slots_used(a) < int(kinds[ship].slots) and not a.cards.is_empty():
+			var last: Array = a.cards.filter(func(c): return not c.has("item"))
+			if last.is_empty():
+				return
+			last.sort_custom(func(x, y): return x.kills < y.kills)
+			dismiss(p, a.id, last[0].id)
+		recruit(p, a.id, ship)
+		return
 
 
 ## The next card of a plan that still fits into an army, or "" if it is full.

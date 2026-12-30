@@ -56,11 +56,16 @@ func rule(key: String) -> float:
 	return float(rules.get("match", {}).get(key, rules[key]) if matched else rules[key])
 
 
+## How much faster something goes in a match: "gather" for towers, "regrow" for crystals.
+func times(key: String) -> float:
+	return float(rules.get("match", {}).get(key, 1.0)) if matched else 1.0
+
+
 ## What a crystal can give in a minute at some pace: that much while there is something left in it, and what regrows after that.
 func flow_of(id: int, pace: float) -> float:
 	if not _crystals.has(id):
 		return 0.0
-	return pace if power_of(id) > 1.0 else minf(pace, float(_crystals[id].regrow) * (tower_rules(id).regrow if towers.has(id) else 1.0))
+	return pace if power_of(id) > 1.0 else minf(pace, float(_crystals[id].regrow) * times("regrow") * (tower_rules(id).regrow if towers.has(id) else 1.0))
 
 
 ## Call this after the world changed. A crystal that lost its ground gives nothing until it is back.
@@ -156,11 +161,11 @@ func offer(player: int, count := 1) -> int:
 func pass_time(seconds: float) -> void:
 	for id: int in _taken.keys():
 		if _crystals.has(id):
-			_taken[id] -= _crystals[id].regrow * (tower_rules(id).regrow if towers.has(id) else 1.0) * seconds / 60.0
+			_taken[id] -= _crystals[id].regrow * times("regrow") * (tower_rules(id).regrow if towers.has(id) else 1.0) * seconds / 60.0
 			if _taken[id] <= 0.0:
 				_taken.erase(id)
 	for id: int in towers:
-		gather(holders.get(id, towers[id].player), id, tower_rules(id).gather * seconds / 60.0)
+		gather(holders.get(id, towers[id].player), id, tower_rules(id).gather * times("gather") * seconds / 60.0)
 	for id: int in holders:
 		gather(holders[id], id, float(rules.match.siphon) * seconds / 60.0)
 	for n in nations:
