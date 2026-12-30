@@ -63,6 +63,8 @@ var doom := ""
 var omens := 0
 ## How many rounds of world cards there have been.
 var ballots := 0
+## The world cards the player has not placed yet. They wait until the next round.
+var waiting: Array = []
 ## By player: { home (embers of its own), taken, city (seconds), sat (seconds) }.
 var stands: Array[Dictionary] = []
 var feats := {"glory": 0, "luck": 0}
@@ -124,6 +126,7 @@ func _land() -> void:
 	clock = 0.0
 	omens = 0
 	ballots = 0
+	waiting = []
 	over = {}
 	_told = {}
 	feats = {"glory": 0, "luck": 0}
@@ -306,19 +309,25 @@ func _step() -> void:
 		_end(_leader(), "doom")
 
 
-## Every few minutes, but not right before or after an omen, or when the world is about to end.
+## Every few minutes. Close to an omen it waits a little, and when the world is about to end there is none.
 func _deal_cards(omens_at: Array) -> void:
 	if not towns.makes.exists():
 		return
 	var every := float(towns.makes.rules.card_seconds)
 	if clock < every * (ballots + 1):
 		return
-	# A game saved before there were such rounds doesn't have to catch up.
-	ballots = int(clock / every)
 	var clear := float(towns.makes.rules.card_clear)
 	var end := float(rules.doom_seconds)
-	if clock < end - clear * 2.0 and not omens_at.any(func(share): return absf(clock - float(share) * end) < clear):
-		cards_due.emit(ballots)
+	if clock >= end - clear * 2.0 or omens_at.any(func(share): return absf(clock - float(share) * end) < clear):
+		return
+	# A game saved before there were such rounds doesn't have to catch up.
+	ballots = int(clock / every)
+	cards_due.emit(ballots)
+
+
+## The number of this round, counted over all islands, for the pieces it brings.
+func round_number() -> int:
+	return island * 1000 + ballots
 
 
 func _is_wild(id: int) -> bool:
@@ -686,7 +695,7 @@ func mark(world: WGWorld, tables: WGTables) -> WGDeck:
 
 # --- Saving --------------------------------------------------------------------------------
 
-const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "first", "clock", "doom", "omens", "ballots", "stands", "feats", "tries", "over", "final"]
+const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "first", "clock", "doom", "omens", "ballots", "waiting", "stands", "feats", "tries", "over", "final"]
 
 
 func untouched() -> bool:
