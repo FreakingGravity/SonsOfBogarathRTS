@@ -37,6 +37,15 @@ float cross_stroke(vec2 pixel_at, float wobble) {
 	return abs(fract((pixel_at.x - pixel_at.y + wobble * 5.0) / 5.0) - 0.5) * 2.0;
 }
 
+// Clean tones for a smooth picture. Shadows lean violet and light leans gold.
+vec3 clean_shade(float lit) {
+	float tone = clamp(lit, 0.0, 1.0) * 6.0;
+	float soft = clamp(fwidth(tone), 0.03, 0.5);
+	float base = floor(tone);
+	tone = base + smoothstep(0.5 - soft, 0.5 + soft, tone - base);
+	return mix(vec3(0.20, 0.13, 0.19), vec3(1.18, 1.06, 0.82), clamp(tone / 5.2, 0.0, 1.0));
+}
+
 // Five shading steps. Each melts into the next with slanted strokes, crossed in the deepest shade.
 vec3 sketch_shade(float lit, vec2 screen_at, float wobble) {
 	vec2 pixel_at = drawn_at(screen_at);

@@ -303,7 +303,27 @@ func water() -> void:
 
 
 ## The Sons of Bogarath look, its scenery and the car.
+## Crystals have few sides, all of them closed, and the shader looks through the same ones.
+func _check_crystals() -> void:
+	var points: PackedVector3Array = WGCrystalMeshes.spire().surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var edges := {}
+	var outside := 0
+	for i in points.size():
+		var a := points[i].snappedf(0.001)
+		var b := points[i + 1 if i % 3 < 2 else i - 2].snappedf(0.001)
+		edges[[a, b]] = edges.get([a, b], 0) + 1
+		for s in WGCrystalMeshes.sides():
+			outside += int(Vector3(s.x, s.y, s.z).dot(points[i]) > s.w + 0.001)
+	var open := edges.keys().filter(func(e): return not edges.has([e[1], e[0]]) and (e[0].y > 0.01 or e[1].y > 0.01))
+	print("a spire has %d triangles, its light %d" % [points.size() / 3, WGCrystalMeshes.light().surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3])
+	ok(points.size() / 3 < 60 and outside == 0 and open.is_empty(), "a crystal is closed and has few triangles (%d outside, %d open)" % [outside, open.size()])
+	for i in WGCrystalMeshes.CLUSTER.size():
+		var top := WGCrystalMeshes.placed(i, 9.0, 0.0, true) * WGCrystalMeshes.TIP
+		ok(top.y < 23.0, "spire %d fits under a tower (%.1f m)" % [i, top.y])
+
+
 func look() -> void:
+	_check_crystals()
 	var w := build({"world_seed": 5})
 	var before := digest(w)
 	var view := WGView3D.new()
@@ -4692,6 +4712,7 @@ func lobby() -> void:
 		l.press("body", body)
 		l.press("crate")
 		ok(l.creatures.nations[0].hand.is_empty(), "no cards before the body")
+		ok(Rect2(0.3, 0.3, 0.4, 0.4).has_point(l._guy.eye()), "the Shady Guy's eye glows in his face")
 		l.press("bell")
 		ok(l.step == WGLobby.Step.CARDS and l.creatures.nations[0].body == body, "the bell takes the %s" % body)
 		ok(range(1, l.seats.size()).any(func(i): return l.creatures.spawn_of(l.creatures.nations[i].body) == home), "somebody else starts in the %s too" % home)

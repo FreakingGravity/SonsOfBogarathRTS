@@ -28,6 +28,8 @@ varying flat vec2 root;
 varying flat float waterline;
 // How far this is above what has been built so far, in metres.
 varying float unbuilt;
+// How close this is to the three edges of its triangle: 1 on an edge that is worn. See WGPropMeshes.worn().
+varying vec3 rims;
 
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
@@ -37,6 +39,7 @@ void vertex() {
 	unbuilt = planted && INSTANCE_CUSTOM.w < 0.0 && is_shadow < 0.5 ? from_root.y + INSTANCE_CUSTOM.w : -100.0;
 	facing = NORMAL;
 	root = origin.xz;
+	rims = CUSTOM0.rgb;
 	vec2 foot = ground_shape(shape_map, origin.xz / world_size + 0.5, cells);
 	waterline = show_water && foot.g > 0.0 ? (foot.r + foot.g) * height_scale : -100000.0;
 	if (planted) {
@@ -89,6 +92,12 @@ void fragment() {
 		result = vec3(0.045, 0.034, 0.036);
 	} else {
 		vec3 n = normalize(facing);
+		bool clean = planted && smooth_ink > 0.0;
+		if (clean) {
+			// Cut from flat sides. A little of the round form stays.
+			vec3 side = normalize(cross(dFdx(at), dFdy(at)));
+			n = normalize(mix(n, side * (dot(side, n) < 0.0 ? -1.0 : 1.0), 0.7));
+		}
 		vec3 sun = normalize(vec3(-1.0, 1.25, -1.0));
 		vec3 paint = pow(COLOR.rgb, vec3(2.2));
 		vec3 look = normalize(CAMERA_POSITION_WORLD - at);
@@ -97,11 +106,19 @@ void fragment() {
 		if (planted) {
 			// Dabs of light and dark, like leaves and rough stone.
 			vec3 dab = floor((at - vec3(root.x, 0.0, root.y)) / max(length(dFdx(at)) * 2.0 * max(smooth_ink, 1.0), 0.6));
-			lit += (fract(sin(dot(dab, vec3(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * 0.26;
+			lit += (fract(sin(dot(dab, vec3(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * (clean ? 0.0 : 0.26);
 			lit *= 1.0 - texture(light_map, root / world_size + 0.5).b * 0.5;
 		}
-		vec3 shade = sketch_shade(lit, FRAGCOORD.xy, 0.0);
-		result = paint * shade;
+		result = paint * (clean ? clean_shade(lit) : sketch_shade(lit, FRAGCOORD.xy, 0.0));
+		if (clean) {
+			// Corners that stand out are worn bright. From far away the line is thinner than a pixel and fades.
+			float pixel = far * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+			float wide = 0.17 / pixel;
+			vec3 off = (1.0 - rims) / max(fwidth(rims), vec3(0.00001));
+			float line = 1.0 - smoothstep(min(wide, 3.0) * 0.5, min(wide, 3.0) * 0.5 + 0.9, min(off.x, min(off.y, off.z)));
+			line *= step(0.02, max(rims.x, max(rims.y, rims.z))) * clamp(wide * 1.3 - 0.35, 0.0, 1.0);
+			result = mix(result, paint * 1.35 + vec3(0.10, 0.085, 0.06), line * (0.25 + 0.5 * smoothstep(0.25, 0.7, lit)));
+		}
 		float shine = pow(max(dot(n, normalize(sun + look)), 0.0), 40.0);
 		result += gloss * vec3(0.9, 0.82, 0.62) * step(0.35, shine);
 	}

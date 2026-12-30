@@ -96,8 +96,8 @@ void fragment() {
 			// Brush dabs that stay on the skin. They fade where one pixel covers a lot of it.
 			float pixel = length(fwidth(own)) * max(smooth_ink, 1.0);
 			vec3 dab = floor(own / 0.028);
-			lit += (fract(sin(dot(dab, vec3(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * 0.17 * (1.0 - smoothstep(0.03, 0.10, pixel));
-			result = paint * sketch_shade(lit, FRAGCOORD.xy, 0.0);
+			lit += (fract(sin(dot(dab, vec3(12.9, 78.2, 37.7))) * 43758.5) - 0.5) * (smooth_ink > 0.0 ? 0.0 : 0.17) * (1.0 - smoothstep(0.03, 0.10, pixel));
+			result = paint * (smooth_ink > 0.0 ? clean_shade(lit) : sketch_shade(lit, FRAGCOORD.xy, 0.0));
 		}
 	}
 	float depth = (waterline - at.y) / height_scale;
