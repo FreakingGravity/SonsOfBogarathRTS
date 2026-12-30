@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Battles are far larger.** A gang has about four times as many goblins, and all armies nearby fight in the same battle. Send
+  several armies to storm the same town and they attack together. Every army at home defends it. Three armies against three are
+  more than 700 goblins. Other nations bring more than one army too.
+- **Battles are fought around your base.** The fight for a town now begins outside its outermost mines, trenches and towers, not
+  at the hearth, and the attackers have to get past all of it. An army that goes out to meet them fights beside its walls as well.
+  The field is larger, and walls and towers are stronger. An open town is about an even fight. One with a wall, towers and traps
+  holds against more armies than it has.
+- Hold Shift in a battle to place or order a whole army. The cards at the side use more columns when there are many gangs.
+- For later: a battle notes everything its players do (`WGBattle.deeds`), and `follow()` plays it the same way on another
+  computer. Both sides can have a player.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as

@@ -68,6 +68,21 @@ static func size_of(towns: WGTowns, player: int) -> Dictionary:
 		"wall": WGDefense.kind_around(towns, player), "fields": fields / 3 * 3}
 
 
+## About how far the wall of a town is from its hearth, in metres, without laying it all out.
+static func wall_reach(towns: WGTowns, player: int) -> float:
+	var t := towns.towns[player]
+	var m := towns._world.cell_meters()
+	var out := 60.0
+	for b: Dictionary in t.buildings:
+		var far: float = b.at.distance_to(t.buildings[0].at) * m
+		if b.get("plot", false) or far < 150.0 and towns.kinds[b.kind].get("plot", "") in ["home", "work"]:
+			out = maxf(out, far)
+	var some := slots(towns.habit(player), salt_of(towns, player))
+	for i in mini(int(size_of(towns, player).most), some.size()):
+		out = maxf(out, some[i].at.length())
+	return out + 30.0
+
+
 # --- Layouts -------------------------------------------------------------------------------
 
 ## The places thought up so far, by habit and salt. They never change, and thinking them up takes a while.
