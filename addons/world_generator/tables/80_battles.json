@@ -29,6 +29,8 @@
 		"rest_seconds": 210,
 		"sit_seconds": 240,
 		"attack_after": 660,
+		"visit_after": 840,
+		"calm_seconds": 360,
 		"claim_after": 420,
 		"claim_far": 5000,
 		"tempers": [

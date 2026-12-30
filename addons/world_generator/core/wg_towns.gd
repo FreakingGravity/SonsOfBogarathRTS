@@ -622,9 +622,11 @@ func can_spare(player: int, cost: Dictionary, times: float) -> bool:
 	return cost.keys().all(func(good): return has(player, good) >= float(cost[good]) * (1.0 if good == "bogarite" or good in RARE else times))
 
 
-## Whether a nation is one that others keep behind: that of a player, also while it runs itself.
-func _leads(t: Dictionary) -> bool:
-	return not t.has("rebel") and (t.player == 0 or not t.auto)
+## Whether a nation belongs to a person, also while it runs itself. All others are side characters: they stay smaller, see
+## _keep_behind(), and leave those of people in peace most of the time, see WGArmies.leaves_alone().
+func is_played(player: int) -> bool:
+	var t := towns[player]
+	return not t.has("rebel") and (player == 0 or not t.auto)
 
 
 ## How large a nation is in one of the things in SIZES: goblins, what its buildings cost, ideas, trained gangs, and cities.
@@ -655,22 +657,22 @@ func size_of(player: int, what: String) -> float:
 ## gathering. See _keep_behind(). Always 1 for the nation of a player.
 func tempo(player: int, what := "all") -> float:
 	var t := towns[player]
-	return float(t.get("paces", {}).get(what, 1.0)) if t.auto and not _leads(t) else 1.0
+	return float(t.get("paces", {}).get(what, 1.0)) if not is_played(player) else 1.0
 
 
 ## Whether a nation that runs itself is as far as it should be in one of SIZES, and starts nothing more of it for now.
 func enough(player: int, what: String) -> bool:
 	var t := towns[player]
-	return t.auto and not _leads(t) and t.get("enough", {}).get(what, false)
+	return not is_played(player) and t.get("enough", {}).get(what, false)
 
 
-## Nations that run themselves stay a little behind the player who is furthest: whoever comes too close takes its time or
+## Computer nations stay clearly behind the person who is furthest: whoever comes too close takes its time or
 ## waits, and whoever falls far behind hurries somewhat. They always grow as much as "alone" says for every minute, so the
 ## island comes alive even when the player does nothing.
 func _keep_behind(t: Dictionary) -> void:
 	var how: Dictionary = rules.get("behind", {})
-	var first := towns.filter(_leads)
-	if how.is_empty() or first.is_empty() or _leads(t) or t.has("rebel"):
+	var first := towns.filter(func(o): return is_played(o.player))
+	if how.is_empty() or first.is_empty() or is_played(t.player) or t.has("rebel"):
 		t.erase("paces")
 		t.erase("enough")
 		return
@@ -685,7 +687,7 @@ func _keep_behind(t: Dictionary) -> void:
 			most = maxf(most, size_of(o.player, what))
 		var mine := size_of(t.player, what)
 		var start := float({"folk": rules.folk, "cities": 1}.get(what, 0))
-		var goal := maxf(most * (share if what != "cities" else 1.0), start + float(how.alone[what]) * clock / 60.0)
+		var goal := maxf(most * (share if what != "cities" else 1.0), start + float(how.alone[what]) * minf(clock / 60.0, float(how.alone_minutes)))
 		full[what] = mine >= goal
 		var ratio: float = (mine + SIZES[what]) / maxf(goal + SIZES[what], 1.0)
 		paces[what] = clampf(1.0 - (ratio - 1.0) * float(how.pull), float(how.slowest), float(how.fastest))

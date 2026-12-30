@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- **Other nations stay a little behind you.** They compare themselves with you in goblins, buildings, research, gangs and
-  cities. Whoever comes too close takes its time, and whoever falls far behind hurries a little. Each nation keeps a
-  distance of its own, and all of them still grow slowly if you do nothing. The numbers are under `behind` in
+- **Computer nations are side characters.** They aim for half to two thirds of your goblins, buildings, research and gangs,
+  each nation with a share of its own, and still grow slowly if you do nothing. They march on you 14 minutes into a match at the
+  earliest, one army at a time, with at least 6 minutes between two of them. If you attack them, they strike back at once.
+  Among each other they fight as before. The numbers are `visit_after` and `calm_seconds` in `80_battles.json` and `behind` in
   `70_towns.json`; without them, every nation grows as fast as it can, as before.
 - **No nation stays without an army.** Two of the six ways to build an army could get stuck for a whole match, waiting for
   hides that the nation could already pay with.

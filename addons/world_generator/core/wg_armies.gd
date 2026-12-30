@@ -1391,6 +1391,20 @@ func _make_room(t: Dictionary) -> void:
 			dismiss(p, a.id, last[0].id)
 		recruit(p, a.id, ship)
 		return
+## Whether computer nations march on somebody else for now. A person gets one visit at a time, and a while of peace after it.
+## Whoever is attacked still strikes back.
+func leaves_alone(player: int) -> bool:
+	if not towns.is_played(player):
+		return false
+	return towns.clock < maxf(float(rules.get("visit_after", 0)), float(towns.towns[player].war.get("calm", 0.0)))
+
+
+## A computer nation has set out for somebody. If that is a person, the others wait.
+func _visits(player: int) -> void:
+	if towns.is_played(player):
+		towns.towns[player].war.calm = towns.clock + float(rules.get("calm_seconds", 0))
+
+
 ## How many armies are on their way or in a fight. A nation that runs itself sends out one for every city it has.
 func _out(t: Dictionary) -> int:
 	return t.war.armies.filter(func(a): return not is_home(t.player, a) and a.job.do != "hold").size()
@@ -1480,6 +1494,8 @@ func _claim(t: Dictionary) -> bool:
 			continue
 		var target := {"cell": _open_spot(t, g.at, 60.0)}
 		if owner >= 0:
+			if leaves_alone(owner):
+				continue
 			var post := _claim_of(owner, g.at)
 			if post.is_empty() or towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)):
 				continue
@@ -1494,6 +1510,8 @@ func _claim(t: Dictionary) -> bool:
 		return false
 	if order(p, a.id, best) != "":
 		return false
+	if best.has("player"):
+		_visits(best.player)
 	t.war.claims = t.war.get("claims", 0) + 1
 	t.war.rest = float(rules.rest_seconds) * 0.35 * float(temper(p).get("rest", 1.0))
 	happened.emit(p, "left", a.id)
@@ -1515,7 +1533,7 @@ func _claim_of(player: int, at: Vector2) -> Dictionary:
 
 func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	var home: Vector2 = towns.hearth(t.player).at
-	var others := towns.towns.filter(func(o): return o.player != t.player and (not ships.of(a).is_empty() or ships.reaches(t.player, t.home, o.home)))
+	var others := towns.towns.filter(func(o): return o.player != t.player and not leaves_alone(o.player) and (not ships.of(a).is_empty() or ships.reaches(t.player, t.home, o.home)))
 	# Walls that this army can't get past in good time make a town look further away.
 	var far := {}
 	for o in others:
@@ -1523,7 +1541,8 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	others.sort_custom(func(x, y): return far[x.player] < far[y.player])
 	var roll := WGHash.unit(t.player, 9301, int(towns.clock))
 	t.war.rest = float(rules.rest_seconds) * float(temper(t.player).get("rest", 1.0))
-	if grudges.has(t.player) and roll < 0.75 and order(t.player, a.id, grudges[t.player]) == "":
+	if grudges.has(t.player) and roll < 0.75 and not leaves_alone(grudges[t.player].player) and order(t.player, a.id, grudges[t.player]) == "":
+		_visits(grudges[t.player].player)
 		happened.emit(t.player, "left", a.id)
 		return
 	# From 0 to the first number it robs a camp, from the second one up it takes a crystal.
@@ -1531,6 +1550,7 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	for o in others.slice(0, 2):
 		var target := {"player": o.player, "town": true}
 		if not mortars(a).is_empty() and WGHash.unit(t.player, 9302, int(towns.clock)) < 0.6 and order(t.player, a.id, {"player": o.player, "shell": true}) == "":
+			_visits(o.player)
 			happened.emit(t.player, "left", a.id)
 			return
 		var cities := towns.hearths(o.player)
@@ -1549,5 +1569,7 @@ func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 			if best:
 				target = {"crystal": best.id}
 		if order(t.player, a.id, target) == "":
+			if target.has("player"):
+				_visits(o.player)
 			happened.emit(t.player, "left", a.id)
 			return

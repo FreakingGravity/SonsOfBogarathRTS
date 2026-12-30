@@ -2202,7 +2202,7 @@ func towns() -> void:
 	ok(a.to_dict().towns.hash() == b.to_dict().towns.hash(), "the same time gives the same towns, in large or small steps")
 	ok(took < 9600, "eight minutes of six towns pass in under ten seconds (%d ms)" % took)
 	for n in a.towns:
-		ok(n.folk.size() >= (14 if n.player == 0 else 12) and n.buildings.size() >= 6, "nation %d grows by itself (%d villagers, %d buildings)" % [n.player, n.folk.size(), n.buildings.size()])
+		ok(n.folk.size() >= (14 if n.player == 0 else 8) and n.buildings.size() >= 6, "nation %d grows by itself (%d villagers, %d buildings)" % [n.player, n.folk.size(), n.buildings.size()])
 		ok(GOODS_OK.call(n), "nation %d never owes goods" % n.player)
 		ok(n.folk.all(func(v): return a._stands(n.home, v.at)), "nation %d keeps its villagers on the ground they live on" % n.player)
 		var edge := a.border(n.player)
@@ -6854,7 +6854,7 @@ func behind() -> void:
 	for i in 14:
 		t._add_villager(t.towns[0], t.towns[0].folk.size())
 	t.pass_time(8.0)
-	ok(not t.enough(1, "folk") and t.tempo(1, "folk") > 1.0, "and hurries once the player is far ahead")
+	ok(not t.enough(1, "folk") and t.tempo(1, "folk") == 1.0, "and grows again once the player is far ahead")
 	ok(t.tempo(0, "folk") == 1.0 and not t.enough(0, "folk"), "the player is never held back")
 	t.towns[0].auto = true
 	t.pass_time(8.0)
@@ -6871,10 +6871,24 @@ func behind() -> void:
 		var sum := 0.0
 		for i in range(1, busy.towns.towns.size()):
 			sum += busy.towns.size_of(i, what) / (busy.towns.towns.size() - 1)
-		ok(sum < most and sum > most * 0.4, "in %s the others are a little behind (%.1f to %.1f)" % [what, sum, most])
+		ok(sum < most and sum > most * 0.25, "in %s the others are clearly behind (%.1f to %.1f)" % [what, sum, most])
 	for n in lazy.towns.towns.slice(1):
-		ok(lazy.towns.size_of(n.player, "folk") >= 12.0 and lazy.towns.size_of(n.player, "town") > 400.0, "nation %d grows although the player does nothing (%d goblins, buildings worth %d)" % [n.player, lazy.towns.size_of(n.player, "folk"), lazy.towns.size_of(n.player, "town")])
+		ok(lazy.towns.size_of(n.player, "folk") >= 10.0 and lazy.towns.size_of(n.player, "town") > 400.0, "nation %d grows although the player does nothing (%d goblins, buildings worth %d)" % [n.player, lazy.towns.size_of(n.player, "folk"), lazy.towns.size_of(n.player, "town")])
 	ok(busy.towns.towns.all(func(n): return busy.towns.size_of(n.player, "gangs") > 0.0), "everybody has an army (%s)" % str(busy.towns.towns.map(func(n): return busy.towns.size_of(n.player, "gangs"))))
+	# Visits to a person.
+	var foe: Dictionary = busy.towns.towns.filter(func(n): return n.player > 0 and n.home == busy.towns.towns[0].home)[0]
+	busy.towns.towns[0].war.erase("calm")
+	busy.towns.clock = 100.0
+	ok(busy.leaves_alone(0) and not busy.leaves_alone(foe.player), "a person is left alone at first, others are not")
+	busy.towns.clock = 1000.0
+	ok(not busy.leaves_alone(0), "but not forever")
+	busy._visits(foe.player)
+	ok(not busy.leaves_alone(foe.player), "computer nations get no peace from each other")
+	busy._visits(0)
+	busy.towns.clock += 359.0
+	ok(busy.leaves_alone(0), "after a visit there is peace")
+	busy.towns.clock += 2.0
+	ok(not busy.leaves_alone(0), "for a while")
 	# Saving.
 	var back := WGTowns.from_dict(bytes_to_var(var_to_bytes(busy.towns.to_dict())), w, tables)
 	ok(range(1, 6).all(func(i): return back.tempo(i) == busy.towns.tempo(i)), "a saved match goes on at the same pace")

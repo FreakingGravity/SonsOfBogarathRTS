@@ -365,7 +365,7 @@ func _check_towns(resource_ids: Dictionary) -> void:
 	for key in ["eat", "birth_food"]:
 		_check_number(town, key, "Town", 0.0)
 	if town.has("behind"):
-		for key in ["pull", "slowest", "fastest"]:
+		for key in ["pull", "slowest", "fastest", "alone_minutes"]:
 			_check_number(town.behind, key, "Town behind", 0.0)
 		if not _is_range(town.behind.get("share")):
 			errors.append("Town behind: share must be [low, high]")
@@ -620,6 +620,9 @@ func _check_armies() -> void:
 		_check_number(army, key, "Army", 0.1)
 	for key in ["attack_after", "town_share", "town_most", "ambush_least", "ambush_most", "hill_power", "field_food"]:
 		_check_number(army, key, "Army", 0.0)
+	for key in ["visit_after", "calm_seconds"]:
+		if army.has(key):
+			_check_number(army, key, "Army", 0.0)
 	if battle_plans.is_empty():
 		errors.append("Battle: there must be at least one plan")
 	if army.has("shell"):
