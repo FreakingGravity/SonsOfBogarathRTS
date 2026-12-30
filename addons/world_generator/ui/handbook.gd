@@ -212,7 +212,7 @@ func turn_to(id: String) -> void:
 ## Everything that can stand in { }, by the first part of its name.
 func _all_words() -> Dictionary:
 	var t := _tables
-	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon, "makes": t.makes,
+	var out := {"town": t.town, "city": t.city, "army": t.army, "commander": t.commander, "spy": t.spy, "campaign": t.campaign, "battle": t.battle, "bogarite": t.bogarite, "dragon": t.dragon, "makes": t.makes, "trade": t.trade,
 		"shell": {"save_every": WGGameShell.SAVE_EVERY}}
 	for pair: Array in [["buildings", t.town_buildings], ["gangs", t.gangs], ["ideas", t.ideas], ["talk", t.battle.get("talk", [])]]:
 		out[pair[0]] = {}
