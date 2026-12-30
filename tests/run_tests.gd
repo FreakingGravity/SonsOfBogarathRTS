@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, card_photos. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "machines", "machines_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "card_photos", "machines", "machines_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -5904,4 +5904,38 @@ func machines_screen() -> void:
 		ok(b.scene._many.keys().any(func(key): return str(key).begins_with("hull_catapult")) and b.scene._engines.size() == 3, "every machine is on the field")
 	ui.queue_free()
 	root.size = small
+	await process_frame
+
+
+## The pictures of cards with the creature on them. Without a window only what would be taken can be checked.
+func card_photos() -> void:
+	var t := WGTables.load_default()
+	var creatures := WGCreatures.new(null, t)
+	creatures.gather(2, 4)
+	creatures.choose_body(0, "two_legged")
+	var photos := WGCardPhotos.new()
+	root.add_child(photos)
+	photos.set_process(false)
+	photos.pose(creatures, 0, t)
+	ok(photos.is_done(), "goblins stay on the drawn pictures")
+	creatures.nation(0).cards = ["winter_coat"]
+	creatures.nation(0).done = true
+	t.items[0].photo = false
+	t.items[1].photo = {"at": "right", "size": 0.4}
+	photos.pose(creatures, 0, t)
+	var ids: Array = photos._queue.map(func(q): return q.id)
+	ok(not t.items[0].id in ids and photos._queue[0].id == t.items[1].id and photos._queue[0].how.at == "right", "a card can say how its picture is taken")
+	for card: Dictionary in t.items.slice(1) + t.ideas + t.battle_cards + t.cards:
+		ok(card.id in ids, card.id + " shows the creature")
+	var before := photos._queue.size()
+	photos.pose(creatures, 0, t)
+	ok(photos._queue.size() == before, "the same creature is not taken twice")
+	for i in 2:
+		WGDeckHud.picture("crown_of_branches")
+	ok(photos._queue.size() == before + 1 and photos._queue[-1].made.cards == ["winter_coat", "crown_of_branches"], "a creature card shows the creature with it on")
+	photos.try_on(creatures, 0, ["stilts", "second_lunchbox"])
+	ok(photos._queue.size() == 1 and photos._queue[0].made.cards == ["winter_coat", "stilts"], "and in the lobby those of the hand")
+	ok(WGCardPhotos._drawn("no_such_card", {"color": "#8a5fb0"}).get_size() == WGCardPhotos.SIZE, "a card without a drawing gets paper")
+	photos.queue_free()
+	WGCardPhotos.forget()
 	await process_frame

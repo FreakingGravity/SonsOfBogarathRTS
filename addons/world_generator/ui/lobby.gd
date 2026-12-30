@@ -476,7 +476,7 @@ func _process(delta: float) -> void:
 		var now := str([n.cards, n.hand, WGView3D.pixelated])
 		if now != _tried:
 			_tried = now
-			_photos.try_on(creatures, 0, n.hand)
+			_photos.try_on(creatures, 0, n.hand + n.cards)
 	queue_redraw()
 
 

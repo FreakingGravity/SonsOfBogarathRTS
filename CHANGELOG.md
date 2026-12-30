@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Your creature is on the cards.** The game takes the pictures itself. In the lobby, every card shows your creature
+  as it would be with that card, and changes when you play one. In the game, your creature stands in the pictures
+  of world cards, battle cards, research, relics and ages. New cards get a picture without anybody drawing one.
 - **Mounts, vehicles and siege engines.** Two new unit cards, Riders and Siege Crew, use a body that you choose under
   Crafting, War machines, and improve with pieces. A mount is an animal from the region around your hearth, and its riders
   gain its speed and toughness. The Wheel opens the buggy and the bike, with a magic bogarite drive or a loud gas drive.

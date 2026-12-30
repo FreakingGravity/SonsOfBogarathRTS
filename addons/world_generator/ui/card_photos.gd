@@ -69,6 +69,8 @@ func try_on(creatures: WGCreatures, player: int, ids: Array) -> void:
 	var home: String = creatures.creature(player).home
 	_queue.clear()
 	for id: String in ids:
+		if creatures.cards[id].slot == "none":
+			continue
 		var played: Array = n.cards.duplicate()
 		if not played.has(id):
 			played.append(id)
@@ -95,6 +97,9 @@ func pose(creatures: WGCreatures, player: int, tables: WGTables) -> void:
 			_put_in(card.id, card, USUAL)
 	for card: Dictionary in tables.cards:
 		_put_in(card.id, card, {"look": "away", "at": "left", "size": 0.56})
+	for card: Dictionary in tables.creature_cards:
+		if card.slot == "none":
+			_put_in(card.id, card, {"look": "front", "at": "left", "size": 0.5})
 	for age: Dictionary in tables.ages:
 		_put_in("age_" + str(age.id), age, USUAL)
 
@@ -108,7 +113,7 @@ func _put_in(id: String, card: Dictionary, usual: Dictionary) -> void:
 
 ## A creature card that wasn't on the table in the lobby. Taken when somebody opens the page with it.
 func _look_up(id: String) -> void:
-	if _creatures == null or _own.is_empty() or not _creatures.cards.has(id) or _queue.any(func(q): return q.id == id):
+	if _creatures == null or _own.is_empty() or not _creatures.cards.has(id) or _creatures.cards[id].slot == "none" or _queue.any(func(q): return q.id == id):
 		return
 	var played: Array = _own.cards.duplicate()
 	if not played.has(id):
@@ -138,8 +143,16 @@ func _process(_delta: float) -> void:
 func _take(what: Dictionary) -> void:
 	_busy = true
 	var how: Dictionary = what.how
-	var seen := await _seen(what.made, float(TURNS.get(how.look, TURNS.front)), clampf(float(how.size), 0.3, 1.0))
-	if seen:
+	var yaw := float(TURNS.get(how.look, TURNS.front))
+	var group: Array = _group(what.card) if what.has("alone") and what.card.slot in ["size", "mind"] else []
+	var seen := await _seen(what.made, yaw, clampf(float(how.size), 0.3, 1.0))
+	if seen and group:
+		var image := _paper(Color(str(what.card.get("color", "#8f978a"))))
+		for one: Array in group:
+			seen = await _seen(what.made, yaw, one[1])
+			image.blend_rect(seen, Rect2i(Vector2i.ZERO, seen.get_size()), Vector2i(one[0]) - Vector2i(seen.get_width() / 2, seen.get_height()))
+		_shots[what.id] = ImageTexture.create_from_image(image)
+	elif seen:
 		var image := _paper(Color(str(what.card.get("color", "#8f978a")))) if what.has("alone") else _drawn(what.id, what.card)
 		var rest := SIZE - seen.get_size()
 		var x: int = {"left": -rest.x / 4, "right": rest.x + rest.x / 4}.get(how.at, rest.x / 2)
@@ -147,9 +160,22 @@ func _take(what: Dictionary) -> void:
 			x = rest.x / 2
 		image.blend_rect(seen, Rect2i(Vector2i.ZERO, seen.get_size()), Vector2i(x, rest.y))
 		_shots[what.id] = ImageTexture.create_from_image(image)
+	if seen:
 		_keys[what.id] = what.key
 		taken.emit(what.id)
 	_busy = false
+
+
+## Where the feet are of everybody in the picture of a card about size or number, and how large each is.
+static func _group(card: Dictionary) -> Array:
+	for e: Dictionary in card.get("effects", []):
+		var times := float(e.get("times", 1.0)) if e.get("do", "") in ["size", "herd"] else 1.0
+		if e.get("do", "") == "size" and times > 1.0:
+			return [[Vector2(196, 138), 0.3], [Vector2(96, 146), 1.0]]
+		if times > 1.0 or (e.get("do", "") == "size" and times < 1.0):
+			var s := 0.38 if e.do == "size" else 0.5
+			return [[Vector2(66, 84), s], [Vector2(162, 80), s], [Vector2(112, 108), s], [Vector2(54, 136), s], [Vector2(176, 134), s]]
+	return []
 
 
 var _last := {}
