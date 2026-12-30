@@ -40,6 +40,9 @@
 - Hold Shift in a battle to place or order a whole army. The cards at the side use more columns when there are many gangs.
 - For later: a battle notes everything its players do (`WGBattle.deeds`), and `follow()` plays it the same way on another
   computer. Both sides can have a player.
+- **Your world cards wait for you while Runs itself is on.** Your nation used to choose and play them at once. Now the table
+  opens, the game waits, and you choose the card and where it lands. That goes for the cards of your shrine too. Esc puts a
+  card beside the map for later.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as

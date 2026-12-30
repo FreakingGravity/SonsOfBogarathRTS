@@ -1963,7 +1963,7 @@ func _draw_waiting() -> void:
 		_card = box if _card.size == Vector2.ZERO else _card.merge(box)
 
 
-## A world card of another nation, or of this one while it runs itself, has landed somewhere.
+## A world card of another nation, or of this one if nobody was asked, has landed somewhere.
 func world_card(by: int, play: Dictionary) -> void:
 	var name: String = book.hud_cards.get(play.card, {}).get("name", "A world card")
 	var cell: Vector2 = play.at * towns._world.size

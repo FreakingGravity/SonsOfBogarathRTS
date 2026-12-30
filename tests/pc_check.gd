@@ -143,6 +143,7 @@ func _start_match() -> void:
 		towns.settle(0, towns.hearth(0).at)
 	# The nation of the player runs itself, so the match goes on alone.
 	towns.towns[0].auto = true
+	tab.asks = false
 	tab._town_tools.go_home()
 	await _wait(1.0)
 
