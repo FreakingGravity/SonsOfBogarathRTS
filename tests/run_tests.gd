@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -5072,7 +5072,6 @@ func makes() -> void:
 	var hands := k.deal(deck, 1)
 	ok(k.players() == PackedInt32Array([0, 1]) and hands.size() == 2 and hands[0].player == 0 and hands[1].player == 1, "only the two players get world cards")
 	ok(hands.all(func(h): return h.cards.size() == 1) and k._lesson(hands[0].cards[0]) != k._lesson(hands[1].cards[0]) and str(hands) == str(k.deal(deck, 1)), "one each, and they teach different things")
-	ok(k.deal(deck, 2)[0].player == 1, "they take turns with going first")
 	var before_now := {}
 	for n in range(1, 13):
 		for h in k.deal(deck, n):
@@ -5085,6 +5084,41 @@ func makes() -> void:
 	hands = k.deal(deck, 1)
 	ok(k.picks(0) == 3 and k.picks(1) == 1 and hands[0].cards.size() == 3 and hands[1].cards.size() == 1 and _unlike(Array(hands[0].cards).map(k._lesson)) == 3, "rare items give more cards to choose from")
 	ok(k.choice(0, hands[0].cards, 1) in hands[0].cards, "nations that run themselves choose one")
+	t.towns[0].boons = {}
+	# Where they land.
+	deck.spare_starts = false
+	deck.plays.clear()
+	var towns_hit := 0
+	var most_far := true
+	for n in range(1, 41):
+		var play: Dictionary = deck.play_card(k.rules.world_cards[n % 7], w).play
+		if play.is_empty():
+			continue
+		var full_size: float = play.radius
+		k.tame(play)
+		ok(play.radius < full_size and play.lasts >= 1 and play.lasts <= 2, "%s is smaller than an omen and gone in a round or two" % play.card) if n <= 7 else null
+		var reaches := func(at: Vector2) -> bool: return t.towns.any(func(o): return o.home == "land" and t.hearth(o.player).at.distance_to(at) * w.cell_meters() < play.radius)
+		var at := k.aim(1, deck, play)
+		towns_hit += int(reaches.call(at))
+		var quiet_place := k.wild(deck, play)
+		most_far = most_far and quiet_place != Vector2.INF and deck.refusal(play, w, quiet_place) == ""
+		deck.plays.clear()
+	ok(towns_hit >= 1 and towns_hit <= 18, "nation 2 mostly leaves towns alone (%d of 40 hit one)" % towns_hit)
+	ok(most_far, "there is always a place to suggest")
+	# One piece for each round, even when its cards land minutes apart.
+	for o in t.towns:
+		o.makes = {"own": [], "offers": [], "home": {"base": "bone_hut", "parts": {}}, "tool": {"base": "", "parts": {}}, "weapon": {"base": "", "parts": {}}}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	k.offer("weeping_cap", 1001)
+	t.clock += 100.0
+	k.offer("violet_cough", 1001)
+	ok(me.makes.offers.size() == 1 and me.makes.offers[0].parts.size() == 6, "both cards of a round share one offer")
+	ok(k.fit(0, "stilt_feet") == "" and me.makes.offers.is_empty(), "one piece is taken")
+	k.offer("long_thirst", 1001)
+	ok(me.makes.offers.is_empty() and t.towns[1].makes.offers[0].parts.size() == 9, "and nothing more until the next round")
+	k.offer("long_thirst", 1002)
+	k.offer("pale_helm")
+	ok(me.makes.offers.size() == 2, "omens bring their own")
 	var armies := WGArmies.new(t, tables)
 	var c := WGCampaign.new(tables)
 	c.open(armies, w.config)
@@ -5093,7 +5127,7 @@ func makes() -> void:
 	while c.clock < float(c.rules.doom_seconds) - 5.0 and c.over.is_empty():
 		c.clock += 1.0
 		c._deal_cards(c.rules.omens)
-	ok(called.size() >= 5 and called.size() <= 8, "there are %d rounds of world cards on an island" % called.size())
+	ok(called.size() == 4, "there are %d rounds of world cards on an island" % called.size())
 
 	var broken := WGTables.load_default()
 	broken.make_parts.append({"id": "bad", "for": "home", "slot": "head", "from": ["nothing"], "cost": {}, "gives": {"hurt": 2}})
@@ -5149,24 +5183,46 @@ func makes_screen() -> void:
 		await process_frame
 	ui._space.show_all(true)
 
-	# A round of world cards: a flood of the player, and then one of nation 2.
+	# A round of world cards. That of nation 2 lands while the game goes on, and the player's waits.
 	var deck: WGDeck = ui._deck
 	var number := 0
 	me.boons = {"picks": 1.0}
-	for n in range(1, 60, 2):
+	for n in range(1, 60):
 		if number == 0 and "weeping_cap" in t.makes.deal(deck, n)[0].cards:
 			number = n
 	ui._hud.reading_seconds = 0.01
 	ui._deck_tools._scenes.button_pressed = false
 	var plays_before := deck.plays.size()
+	ui._campaign.ballots = number
 	ui._campaign.cards_due.emit(number)
-	for i in 5:
-		await process_frame
+	await process_frame
+	await process_frame
 	var table: WGVoteHud = ui._vote_hud
-	ok(table.visible and hud.busy.call() and table._cards.size() == 3 and table._hands[0].own and not table._hands[1].own, "the game waits while the cards of both players lie on the table")
+	var stopped := false
+	while ui._landing:
+		stopped = stopped or hud.busy.call() or table.visible or ui._hud.visible
+		await process_frame
+	ok(not stopped, "nobody has to wait for the card of nation 2")
+	ok(deck.plays.size() == plays_before + 1 and not ui.can_save() == ui._landing, "it has landed")
+	ok(ui._campaign.waiting.size() == 2 and "weeping_cap" in ui._campaign.waiting, "the player's cards wait")
+	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 3), "every nation is offered the pieces of the first card")
+	ok(WGCampaign.from_dict(bytes_to_var(var_to_bytes(ui._campaign.to_dict())), WGTables.load_default()).waiting == ui._campaign.waiting, "a save keeps the cards that wait")
+	for i in 3:
+		await process_frame
+	ok(hud._card.has_area() and hud._find(hud._card.get_center()).has("card"), "they lie beside the map")
+	hud._grab(hud._card.get_center())
+	for i in 3:
+		await process_frame
+	ok(table.visible and hud.busy.call() and table._cards.size() == 2, "a click opens them, and now the game waits")
 	ok(table._cards.all(func(c): return c.card.rule != deck.cards[c.card.id].rule or c.card.id in ["golden_rain"]), "the cards say what they do to towns")
-	ok(not table.take("angry_goose") and not table.take(table._cards[2].card.id), "only your own cards can be taken")
-	var theirs: String = table._cards[2].card.id
+	table.put_back()
+	while ui._showing:
+		await process_frame
+	ok(ui._campaign.waiting.size() == 2 and not hud.busy.call(), "they can be put back")
+	ui._take_card()
+	for i in 3:
+		await process_frame
+	ok(not table.take("angry_goose"), "only your own cards can be taken")
 	table._time = 5.0
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
@@ -5188,8 +5244,8 @@ func makes_screen() -> void:
 	ui._deck_tools._placed.emit(place)
 	while ui._showing:
 		await process_frame
-	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == theirs and deck.plays[-1].age == deck.plays[-2].age, "then nation 2 plays theirs, and time passes only once")
-	ok(deck.plays.any(func(p): return p.card == "weeping_cap" and p.has("spare")) and deck.spare_starts, "it lands there, and the next omen spares towns again")
+	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == "weeping_cap" and deck.plays[-1].has("spare") and deck.spare_starts, "it lands there, and the next omen spares towns again")
+	ok(ui._campaign.waiting.is_empty(), "and waits no more")
 	ok(t._stands("land", home), "the hearth is dry")
 	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 6), "every nation is offered the pieces of both, to take one")
 	hud.book.page = 3
@@ -5197,18 +5253,14 @@ func makes_screen() -> void:
 	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")
 	# The nation runs itself: nobody asks the player.
 	me.auto = true
+	var before_two := deck.draws
+	ui._campaign.ballots += 1
 	ui._campaign.cards_due.emit(number + 1)
-	for i in 300:
-		if not table.visible:
-			await process_frame
-	ok(table.visible and table._cards.size() == 2 and table._stage == "read", "a nation that runs itself chooses alone")
-	var waited := 0
-	while (ui._showing or not ui._shows.is_empty()) and waited < 6000:
-		if table.visible and table._stage == "read":
-			table._since = 100.0
-		waited += 1
+	await process_frame
+	await process_frame
+	while ui._landing:
 		await process_frame
-	ok(not ui._showing and ui._deck_tools._placing.is_empty(), "and the world goes on without a click")
+	ok(deck.draws == before_two + 2 and ui._campaign.waiting.is_empty() and not table.visible, "a nation that runs itself plays its card alone")
 	ui.queue_free()
 	await process_frame
 	root.size = small
@@ -5226,3 +5278,134 @@ func _length(way: PackedVector2Array) -> float:
 	for i in way.size() - 1:
 		out += way[i].distance_to(way[i + 1])
 	return out
+
+
+func goals() -> void:
+	# The tables.
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty() and tables.goals.size() > 20 and tables.ways.size() >= 3, "the goals are valid: %s" % tables.errors)
+	var wrong := WGTables.load_default()
+	wrong.add_data({"goals": [{"id": "x", "order": 1, "name": "X", "text": "X", "done": {"built:castle": 1}, "show": "shelf:castle"}, {"id": "y", "order": 1, "name": "Y", "text": "Y"}]})
+	wrong.validate()
+	ok(wrong.errors.size() >= 3, "goals about unknown things are reported")
+	tables.add_data({"goals": [{"id": "flags", "order": 1, "name": "Raise {flags} flags", "text": "Test.", "when": {"folk": 6}, "done": {"flags": 3}}]})
+
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	ui.dev = false
+	var t: WGTowns = ui._towns
+	var a: WGArmies = ui._armies
+	var c: WGCampaign = ui._campaign
+	var hud: WGTownHud = ui._town_hud
+	var board := hud.board
+	var ids := func() -> Array:
+		board.refresh()
+		return board.shown.map(func(g): return g.id)
+
+	# Every fact a goal or a way names is one that somebody can count, and every place exists.
+	var g: WGGoals = board.goals
+	for one in g.goals:
+		for some: Dictionary in [one.get("when", {}), one.done]:
+			for key: String in some:
+				ok(g.knows(key), "goal %s: %s is a fact" % [one.id, key])
+				for much in some[key] if some[key] is Array else [some[key]]:
+					ok(not much is String or g.knows(much), "goal %s: %s is a fact" % [one.id, much])
+		var show: String = one.get("show", "")
+		ok(show == "" or show.get_slice(":", 0) in WGGoals.SHOWS or g.places.has(show), "goal %s shows something" % one.id)
+		ok(not g.words(one.name + one.text, 0).contains("{"), "goal %s has all of its words" % one.id)
+	for w in g.ways:
+		ok(w.steps.all(func(s): return g.knows(s.fact) and (not s.of is String or g.knows(s.of))) and not g.words(w.text, 0).contains("{"), "way %s can be counted" % w.id)
+
+	# A feature adds a goal and its own fact.
+	var more := WGGoals.new(tables, t, a, c)
+	var flags := [1.0]
+	more.facts["flags"] = func(_p): return flags[0]
+	ok(more.open(0)[0].id == "flags" and more.count(more.open(0)[0], 0).now == 1.0 and more.words("{flags}", 0) == "1", "a new goal with a new fact is on show")
+	flags[0] = 3.0
+	ok(more.look(0).any(func(o): return o.id == "flags") and more.open(0)[0].id != "flags", "and is reached")
+	t.towns[0].goals.erase("flags")
+
+	# The first steps, one after the other.
+	ok(ids.call() == ["work", "homes"], "the first goal is work")
+	var foods := t._find_node(t.towns[0], "food", t.hearth(0).at, 1500.0)
+	for v: Dictionary in t.towns[0].folk:
+		t.assign(0, v.id, {"node": foods})
+	ok(ids.call()[0] == "homes" and board.ticks.size() == 1, "then homes, and the first one is ticked off")
+	for v: Dictionary in t.towns[0].folk:
+		t.assign(0, v.id, {"cell": t.hearth(0).at})
+	ok(not "work" in ids.call(), "a goal that was reached stays reached")
+	var kept := WGTowns.from_dict(t.to_dict(), ui.world, WGTables.load_default())
+	ok("work" in kept.towns[0].goals, "also in a saved game")
+	hud.board.refresh()
+	for i in 3:
+		await process_frame
+
+	# The slab.
+	var o: Control = ui._space.overlay
+	var click := func(at: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = at
+		o.gui_input.emit(e)
+		for down in [true, false]:
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = down
+			b.position = at
+			o.gui_input.emit(b)
+	var spot := func(key: String) -> Rect2: return board.spots.filter(func(s): return s.what.has(key))[0].box
+	ok(board.box.end.y - board.spots[-1].box.end.y < 34.0, "the slab is no larger than what it says")
+	ok(board.box.has_area() and not board.box.intersects(hud._switch) and not hud._shelf.any(func(s): return board.box.intersects(s.box)), "the slab has a place of its own")
+	click.call(spot.call("goal").get_center())
+	ok(hud._nudge.get("kind", "") == "hut" and not hud._pressed, "a click on a goal points at the shelf")
+	click.call(spot.call("fold").get_center())
+	await process_frame
+	await process_frame
+	ok(WGGoalBoard.folded and board.box.size.y < 50.0 and hud.advice() == board.first().text, "folded up, the goal moves to the top of the screen")
+	click.call(spot.call("fold").get_center())
+	await process_frame
+	await process_frame
+	ok(not WGGoalBoard.folded and board.spots.filter(func(s): return s.what.has("way")).size() == g.ways.size(), "and it opens again")
+	for w in g.ways:
+		ok(board.tell({"way": w.id}) != "", "a way explains itself")
+
+	# Ways to win.
+	ok(g.standing(g.ways[0], 0) == "0 of 3" and g.rival(g.ways[0], 0).player == -1, "nobody has an ember")
+	c.stands[1].taken = 2
+	ok(g.rival(g.ways[0], 0).player == 1 and "danger" in ids.call() and g.words("{rival}", 0) == "2", "a rival close to winning is the first goal")
+	ok(g.place(g.goals[0], 0) == t.hearth(1).at, "and the goal shows its town")
+	c.stands[1].taken = 0
+	ok(not "danger" in ids.call(), "until it is not any more")
+	c.stands[0].taken = 1
+	ok(g.best_way(0).id == "embers" and is_equal_approx(g.far(g.ways[0], 0), 1.0 / 3.0), "the way the nation is furthest on is known")
+	c.stands[0].taken = 0
+	t.towns[0].auto = true
+	ok(ids.call().is_empty(), "a nation that runs itself needs no goals")
+	await process_frame
+
+	# There is always something to do until the island is over.
+	var none := 0
+	var kinds := {}
+	while c.over.is_empty():
+		c.pass_time(20.0)
+		g.look(0)
+		var now := g.open(0)
+		none += int(now.is_empty() and c.over.is_empty())
+		for one in now:
+			kinds[one.id] = true
+	ok(none == 0, "there is a goal at any time (%d gaps)" % none)
+	print("goals seen in one game: %d of %d" % [kinds.size(), g.goals.size()])
+	ui.queue_free()
+	root.size = small
+	await process_frame

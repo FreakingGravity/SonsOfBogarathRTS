@@ -287,7 +287,9 @@ hut. `town_lines` is what goblins say, unless the player has picked another way 
 weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
 the `price` of a hut. `make_parts` are the pieces: the `slot` they go in, the world cards they come `from`, and what they
 do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). `makes.woes` says
-which cards and biomes slow down a town and by how much, and `card_seconds` and `world_cards` are for the cards that the two players get. The shapes
+which cards and biomes slow down a town and by how much, and `card_seconds` (how often) and `world_cards` are for the cards that the two players get.
+`card_size` makes them smaller than omens, `card_town_share` is how often the computer aims at a town, `card_wild_metres`
+how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
 of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_makes.gd` for the rules.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
@@ -320,6 +322,30 @@ worth, and `rebels` how small the nation of a defector starts and stays.
 factors: `battle` and items for a `gang` change the numbers of a unit, `town` and items for a `town` change `gather`,
 `grow`, `build`, `march`, `heal`, `train`, `study` and `slots`. `endings` say how an island can end, and what that
 does to all later ones: `shift` changes the settings of the world, and `cards` are world cards that lie there for good.
+
+## Change the goals
+
+`tables/98_goals.json` has what the slab "What to do next" says. Any other table file can have `goals` too, so a new
+feature brings its own:
+
+```json
+{"goals": [{"id": "third_army", "order": 215, "name": "Raise a third army", "text": "Appoint one more commander.",
+	"when": {"folk": 30, "armies": 2}, "done": {"armies": 3}, "show": "hall"}]}
+```
+
+A goal is on show once all facts under `when` hold, until those under `done` do. A number has to be reached, `[low, high]`
+is a range, and the name of another fact stands for its number. The lowest `order` comes first, and three are on show at once.
+A goal that was reached stays reached for the island, unless it has `"again": true`. `show` is what a click points at:
+`shelf:<building>`, `page:<page of the book>`, `hall`, or a place: `home`, `crystal`, `rival` or `danger`.
+
+Facts that need no code: `built:<building>`, `goods:<good>`, `idea:<research>`, `gang:<unit>`, `base:<home, tool or weapon>`,
+`rule:<number of the campaign>`, `way:<way to win>` (1 for the one a nation is furthest on), and the names in `_init()` of `core/wg_goals.gd`,
+such as `folk`, `minutes`, `armies` and `embers`. Code adds more with
+`goals.facts["markets"] = func(player: int) -> float: ...`, and places with `goals.places["market"] = func(player: int) -> Vector2: ...`.
+In texts, `{folk}` is a fact, `{min:rule:hold_seconds}` one in minutes, `{name:camp}` a building and `{rival}` the nation closest to winning.
+
+`ways` are the bars. Each has `steps`, a `fact` and the number it takes (`of`), and `seen`, how far another nation has to be
+before everybody knows. They only show the ways to win. The rules for winning are in `core/wg_campaign.gd`.
 
 ## Bogarite numbers
 

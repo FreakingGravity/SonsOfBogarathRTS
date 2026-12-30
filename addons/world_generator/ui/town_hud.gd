@@ -30,6 +30,8 @@ var player := 0
 var view: WGView3D
 ## The player opens the chart of the campaign.
 signal chart_wanted
+## The player picks up the world card that waits for them.
+signal card_wanted
 ## The player wants to see a battle that goes on without them.
 signal watch_wanted(war: Dictionary)
 ## The player wants to see the commanders and everybody else. id is a goblin to show, or -1.
@@ -74,6 +76,8 @@ var _chart := Rect2()
 var _stock := Rect2()
 ## The switch that lets the nation run itself.
 var _switch := Rect2()
+## The world card that waits to be placed.
+var _card := Rect2()
 ## Battles that can be watched: { box, war }.
 var _watch: Array[Dictionary] = []
 ## The card book at the side of the screen.
@@ -81,6 +85,10 @@ var book := WGWarBook.new()
 ## Something from the book or an army in the hand: { unit }, { army, card }, { army }, { idea },
 ## { novice } (the card of a spy) or { spy }.
 var _held := {}
+## What to do next and how far every way to win is.
+var board := WGGoalBoard.new()
+## A building on the shelf that a goal points at: { kind, left }.
+var _nudge := {}
 var _checked := Vector2.INF
 
 
@@ -106,6 +114,11 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	campaign = in_campaign if in_campaign and in_campaign.exists() else null
 	book.armies = armies
 	book.campaign = campaign
+	board.goals = null
+	board.shown.clear()
+	board.ticks.clear()
+	board.player = player
+	_nudge = {}
 	if campaign:
 		campaign.news.connect(_on_news)
 		campaign.awarded.connect(_on_awarded)
@@ -118,6 +131,8 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	_over = {}
 	_alarms.clear()
 	_news.clear()
+	if towns.exists():
+		board.goals = WGGoals.new(WGTables.load_default(), towns, armies, campaign)
 	towns.happened.connect(_on_happened)
 	towns.clash.connect(_on_clash)
 	if towns.makes:
@@ -151,6 +166,7 @@ func show_hand(on: bool) -> void:
 	view.wake()
 	_let_go()
 	book.player = player
+	board.player = player
 	view.towns.eyes = player
 	if on and armies and book.art == null:
 		book.art = WGUnitArt.new()
@@ -194,6 +210,11 @@ func _process(delta: float) -> void:
 		a.left -= delta
 		if a.left <= 0.0:
 			_alarms.erase(a)
+	board.pass_time(delta)
+	if _nudge:
+		_nudge.left -= delta
+		if _nudge.left <= 0.0:
+			_nudge = {}
 	# News waits while a battle or a card hides it.
 	if not busy.call():
 		_note_left = maxf(_note_left - delta, 0.0)
@@ -470,10 +491,10 @@ func _on_input(event: InputEvent) -> void:
 		_mouse = event.position
 		if not _pressed:
 			_over = _find(_mouse)
-			if settling() and not (_over.has("book") or _over.has("switch") or _over.has("chart") or _over.has("stock") or _over.has("kind")):
+			if settling() and not (_over.has("book") or _over.has("switch") or _over.has("chart") or _over.has("stock") or _over.has("kind") or _over.has("board")):
 				_over = {}
 			# The land stays put under the book, the switch and the battles to watch.
-			view.aiming = _over.has("book") or _over.has("switch") or _over.has("war")
+			view.aiming = _over.has("book") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.has("board")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = event.position
@@ -509,8 +530,13 @@ func _find(at: Vector2) -> Dictionary:
 			return {"alarm": a.at}
 	if _chart.has_point(at):
 		return {"chart": true}
+	if _card.has_point(at):
+		return {"card": true}
 	if _switch.has_point(at):
 		return {"switch": true}
+	var step := board.find(at)
+	if step:
+		return {"board": step}
 	for w in _watch:
 		if w.box.has_point(at):
 			return {"war": w.war}
@@ -597,11 +623,16 @@ func _grab(at: Vector2) -> void:
 		view.look_at_cell(on.alarm, 430.0)
 	elif on.has("chart"):
 		chart_wanted.emit()
+	elif on.has("card"):
+		_over = {}
+		card_wanted.emit()
 	elif on.has("war"):
 		_over = {}
 		watch_wanted.emit(on.war)
 	elif on.has("switch"):
 		run_itself(not towns.towns[player].auto)
+	elif on.has("board"):
+		_open_goal(on.board)
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief") or on.get("book", {}).has("raise"):
 		if armies and armies.guild.exists():
 			_click = {"at": at, "id": -1}
@@ -679,6 +710,26 @@ func _grab(at: Vector2) -> void:
 		view.aiming = true
 		view.overlay.grab_focus()
 		_carry()
+
+
+## Points at what a goal is about: a building on the shelf, a page of the book, the Guild Hall or a place on the map.
+func _open_goal(on: Dictionary) -> void:
+	if on.has("fold"):
+		WGGoalBoard.folded = not WGGoalBoard.folded
+		return
+	for g in board.shown:
+		if g.id != on.get("goal", ""):
+			continue
+		var show: String = g.get("show", "")
+		if show.begins_with("shelf:"):
+			_nudge = {"kind": show.trim_prefix("shelf:"), "left": 3.0}
+		elif show.begins_with("page:"):
+			book.page = maxi(WGWarBook.PAGES.find(show.trim_prefix("page:")), 0)
+		elif show == "hall" and armies and not armies.guild.hall(player).is_empty():
+			view.look_at_cell(armies.guild.hall(player).at, 430.0)
+		var at := board.goals.place(g, player)
+		if at != WGGoals.NOWHERE:
+			view.look_at_cell(at, 600.0)
 
 
 ## Lets the nation decide for itself, like the others do, or takes it back.
@@ -1156,6 +1207,8 @@ func _draw() -> void:
 	_draw_stock()
 	_draw_chart()
 	_draw_switch()
+	board.paint(self, _switch.end.y + 12.0, _over.get("board", {}), _settling)
+	_draw_waiting()
 	_draw_shelf()
 	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), {"goblin": _held_id} if _held_id >= 0 else _held)
 	_draw_note()
@@ -1336,6 +1389,42 @@ func _draw_switch() -> void:
 	draw_rect(knob, AMBER if on else WGStone.MUTED)
 
 
+## The world card of the player lies under the switch until they take it, and rocks a little.
+func _draw_waiting() -> void:
+	_card = Rect2()
+	if campaign == null or campaign.waiting.is_empty() or not campaign.over.is_empty() or book.hud_cards.is_empty():
+		return
+	var high := WGPaper.CARD * 0.62
+	var over := _over.has("card")
+	# In the corner beside the shelf. The slab with the goals always ends above it.
+	var from := Vector2(26, size.y - high.y - 28.0 - (4.0 if over else 0.0))
+	for i in range(campaign.waiting.size() - 1, -1, -1):
+		var c: Dictionary = book.hud_cards.get(campaign.waiting[i], {})
+		if c.is_empty():
+			continue
+		var box := Rect2(from + Vector2(i * 22.0, i * 5.0), high)
+		var turn := sin(Time.get_ticks_msec() * 0.0022 + i) * 0.02
+		draw_set_transform(box.get_center(), turn)
+		var there := Rect2(-box.size * 0.5, box.size)
+		if i == 0:
+			var glow := 0.10 + 0.05 * sin(Time.get_ticks_msec() * 0.004)
+			for ring in 4:
+				draw_rect(there.grow(2.0 + ring * 3.0), Color(AMBER, glow + (0.08 if over else 0.0)))
+		WGPaper.card(self, {"name": c.name, "color": c.get("color", "#8f978a")}, there, func(where: Rect2): WGPaper.sign(self, c.id, Color(str(c.get("color", "#8f978a"))), where))
+		draw_set_transform(Vector2.ZERO)
+		_card = box if _card.size == Vector2.ZERO else _card.merge(box)
+
+
+## A world card of another nation, or of this one while it runs itself, has landed somewhere.
+func world_card(by: int, play: Dictionary) -> void:
+	var name: String = book.hud_cards.get(play.card, {}).get("name", "A world card")
+	var cell: Vector2 = play.at * towns._world.size
+	var hits: bool = play.layer < 0 and towns.towns[player].home == "land" and towns.hearth(player).at.distance_to(cell) * towns._world.cell_meters() < play.radius
+	if play.layer < 0:
+		_alarm(cell, hits)
+	announce("%s played %s%s." % ["Your nation" if by == player else "Nation %d" % (by + 1), name, " on your land" if hits else ""])
+
+
 ## A ledge with a small model of everything that can be built, and its price on a tag.
 func _draw_shelf() -> void:
 	_shelf.clear()
@@ -1357,6 +1446,8 @@ func _draw_shelf() -> void:
 		if not out:
 			_draw_model(kind, box, Color.WHITE if short == "" else Color(0.55, 0.55, 0.53))
 		_draw_price(Vector2(box.get_center().x, plank.position.y + 6.0), towns.cost_of(player, kind))
+		if _nudge.get("kind", "") == kind:
+			draw_rect(box.grow(3.0 + 2.0 * sin(_nudge.left * 9.0)), AMBER, false, 3.0)
 		if over:
 			_draw_card(kind, box, short)
 
@@ -1469,12 +1560,9 @@ func _draw_alarm(a: Dictionary) -> void:
 	draw_string(WGStone.title_font(), p + Vector2(-16, 9), "!", HORIZONTAL_ALIGNMENT_CENTER, 32.0, 26, PAPER)
 
 
-## What to do next, as long as the town needs telling.
+## What can't wait. The steps of a town are goals, see WGGoalBoard, and only show up here while its slab is folded up.
 func advice() -> String:
 	var t := towns.towns[player]
-	var does := {}
-	for v: Dictionary in t.folk:
-		does[v.job.get("do", "")] = true
 	if t.auto:
 		return ""
 	if _settling:
@@ -1483,12 +1571,8 @@ func advice() -> String:
 		var kind: Dictionary = towns.habits.get(towns.habit(player), {})
 		if kind.get("grows", "") != "":
 			return "%s: %s" % [kind.name, kind.grows]
-	if not does.has("gather") and not does.has("farm"):
-		return "Pick up a goblin and drop it on berries, trees or stone to gather them."
 	if t.hungry:
 		return "Your goblins are starving. Send some to gather berries."
-	if t.buildings.size() == 1 and t.goods.wood >= 40.0:
-		return "Drag a hut from the shelf and place it inside your border."
 	for b: Dictionary in t.buildings:
 		if b.get("ruin", false):
 			var wet := towns.makes.drowned(t, b) and not towns.makes.does(player, "floats")
@@ -1499,26 +1583,7 @@ func advice() -> String:
 			return "A building is unfinished. Drop a goblin on it."
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false) and towns.workers(player, b.id) == 0:
 			return "Your Storage Camp needs a hauler. Drop a goblin on it."
-	if towns.makes.exists() and armies:
-		if towns.makes.of(player).offers.any(func(o): return towns.clock - float(o.get("at", 0.0)) < 90.0):
-			return "The world has changed. Open Crafting in the book and choose a new piece."
-		if towns.makes.base(player, "tool").is_empty() and t.buildings.size() > 1:
-			return "Open Crafting in the book and choose a tool for your goblins."
-	if armies and armies.guild.exists() and armies.guild.hall(player).is_empty() and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("muster", false)):
-		return "Rival nations are raising armies. Build a Guild Hall."
-	if armies and armies.guild.exists() and not armies.guild.hall(player).is_empty() and armies.armies(player).all(func(a): return a.chief.is_empty()):
-		return "Click the Guild Hall and appoint a commander to raise your first army."
-	if armies and towns.clock > float(armies.rules.attack_after) * 0.4 and not t.buildings.any(func(b): return towns.kinds[b.kind].get("train", false)):
-		return "Build a Training Ground to train gangs."
-	if armies and not armies._house(player, "train").is_empty() and not armies.armies(player).is_empty() and armies.armies(player).all(func(a): return a.cards.is_empty()):
-		return "Drag a unit card from the book onto a slot of your army."
-	if armies and towns.clock > float(armies.rules.attack_after) and armies.armies(player).any(func(a): return armies.is_home(player, a) and armies.fit(a).size() >= 3 and armies.strength(a) > 0.9):
-		return "Your army is ready. Pick it up by its flag and drop it on a crystal, a camp or an enemy town."
-	if armies and armies.spies.exists() and towns.clock > float(armies.spies.rules.after) and not armies._house(player, "train").is_empty() and armies.spies.spy(player).is_empty():
-		return "You can train a spy. Drop the spy card on the slot under your armies."
-	if towns.people(player) >= towns.beds(player):
-		return "Your town is full. Build more huts to grow."
-	return ""
+	return board.advice()
 
 
 func _draw_note() -> void:
@@ -1545,7 +1610,7 @@ func _draw_watch() -> void:
 		var across := size.x - WGWarBook.WIDE - 24.0
 		var beside := across - 296.0 > wide
 		if y < 0.0:
-			y = 56.0 if beside else _switch.end.y + 10.0
+			y = 56.0 if beside else (board.box.end.y if board.box.has_area() else _switch.end.y) + 10.0
 		var box := Rect2(Vector2(maxf((across - wide) * 0.5, 296.0) if beside else 14.0, y).floor(), Vector2(wide, 38))
 		var over: bool = _over.get("war", {}).get("id", -1) == war.id
 		WGStone.plate(self, box, over)
@@ -1607,10 +1672,15 @@ func _draw_tag() -> void:
 		text = "Appoint a commander" if chief.is_empty() else "Commander: %s. Click to open the Guild Hall" % chief.name
 	elif _over.get("book", {}).has("raise"):
 		text = "Appoint a commander to raise a new army. Click, or drop a goblin here" if armies.guild.hall(player) else "Requires a Guild Hall"
+	elif _over.has("card"):
+		text = "Your world card. Pick it up to choose where it lands"
 	elif _over.has("war"):
 		text = "Watch this battle. Your chief is in command"
 	elif _over.has("switch"):
 		text = "Take control of your nation" if towns.towns[player].auto else "Let your nation gather, build and fight on its own"
+	elif _over.has("board"):
+		_draw_goal(board.tell(_over.board))
+		return
 	elif _over.has("chart"):
 		text = "Sea chart. The world ends in %d minutes" % ceili(campaign.time_left() / 60.0) if campaign.over.is_empty() else "Your boat is ready to sail"
 	elif _over.has("spy"):
@@ -1638,6 +1708,16 @@ func _draw_tag() -> void:
 	var box := Rect2(at.floor(), Vector2(wide, 24))
 	_sheet(box)
 	_line(box.position + Vector2(8, 17), text, 17, BAD if bad else TEXT)
+
+
+## What a line on the slab of goals means, beside it.
+func _draw_goal(text: String) -> void:
+	if text == "":
+		return
+	var wide := minf(_wide(text, 17), 300.0)
+	var box := Rect2(Vector2(board.box.end.x + 14.0, _mouse.y - 14.0).floor(), Vector2(wide + 18.0, WGStone.lines_high(text, 17, wide + 2.0) + 12.0))
+	_sheet(box)
+	WGStone.lines(self, box.position + Vector2(9, 6), text, 17, wide + 2.0)
 
 
 func _order_text(target: Dictionary) -> String:
@@ -1728,7 +1808,7 @@ func describe_building(who: int, id: int) -> String:
 ## The hand itself: open, pointing at something it could take, or closed around it.
 func _draw_hand() -> void:
 	var grips := _pressed or (_settling and not _place.is_empty())
-	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
+	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
 		var one := {} if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card)
 		if _held.has("unit") or one:
