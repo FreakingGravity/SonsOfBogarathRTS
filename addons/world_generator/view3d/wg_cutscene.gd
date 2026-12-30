@@ -160,6 +160,27 @@ func show_card(card: Dictionary, play: Dictionary, bridge: Dictionary, after: WG
 	await finished
 
 
+## Draws one of everything that only cutscenes use, too small to be seen, for a few frames. The graphics card
+## then has it ready, and the first cutscene doesn't stop for it. Call it behind a loading screen.
+func warm_up() -> void:
+	if is_processing() or view.terrain.relief == null:
+		return
+	for pair: Array in [[_bits_mesh, _bits], [_lights_mesh, _lights]]:
+		pair[1].clear()
+		_add(pair[1], PUFF, Vector3.ZERO, Vector3.UP, 1e6, 1.0, 0.0, Vector2.ONE, Color.WHITE)
+		_fill(pair[0], pair[1])
+	_make_rock(0.001)
+	_rock.position = view.aim().target
+	_rock.custom_aabb = AABB(Vector3.ONE * -1e8, Vector3.ONE * 2e8)
+	visible = true
+	for i in 4:
+		view.wake()
+		await get_tree().process_frame
+	if not is_processing():
+		visible = false
+		_drop_rock()
+
+
 func skip() -> void:
 	if is_processing():
 		clock = INF
@@ -184,10 +205,7 @@ func _process(delta: float) -> void:
 func _end() -> void:
 	set_process(false)
 	visible = false
-	if _rock:
-		_rock.queue_free()
-		_rock = null
-	_rock_way.clear()
+	_drop_rock()
 	for m in _materials():
 		m.set_shader_parameter("scene_time", Vector4.ZERO)
 		m.set_shader_parameter("scene_wave", Vector4.ZERO)
@@ -199,6 +217,13 @@ func _end() -> void:
 	view.directed = false
 	view.wake()
 	finished.emit()
+
+
+func _drop_rock() -> void:
+	if _rock:
+		_rock.queue_free()
+		_rock = null
+	_rock_way.clear()
 
 
 ## Everything that depends on the clock.
@@ -405,19 +430,7 @@ func _make_meteor() -> void:
 	end.y = _height(_before)
 	_rock_way = [_in_view(-1.15, 0.62, -0.1), _in_view(0.44, 0.70, 0.05), end]
 	var size := _px * 5.0
-	var m := WGPropMeshes.new()
-	m.blob(Vector3.ZERO, Vector3(1.0, 0.86, 0.92), Color("#6e4a3c"), 0.35, 8, 5)
-	m.blob(Vector3(0.5, 0.35, 0.3), Vector3(0.5, 0.45, 0.5), Color("#e0662b"), 0.4, 6, 4)
-	_rock = MeshInstance3D.new()
-	_rock.mesh = m.mesh()
-	_rock.scale = Vector3.ONE * size
-	var look := ShaderMaterial.new()
-	look.shader = preload("res://addons/world_generator/view3d/prop.gdshader")
-	look.set_shader_parameter("planted", false)
-	view.scenery.follow_terrain(look)
-	_rock.material_override = look
-	_rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_rock)
+	_make_rock(size)
 	# The trail is laid along the way before anyone sees it.
 	for i in 150:
 		var t := lerpf(0.0, HIT, i / 150.0)
@@ -444,6 +457,22 @@ func _make_meteor() -> void:
 	_dust(110, Vector2(0.25, 0.5), Vector2(HIT + 0.05, HIT + 0.45), Color("#a58a6c"), 4.2, 1.5)
 	for i in 26:
 		_bit(PUFF, _spot(0.0, 0.3), Vector3(_r(-0.2, 0.5), 1.0, _r(-0.2, 0.2)) * _px * _r(12, 22), HIT + _r(0.5, 3.2), _r(1.6, 2.6), 0.0, Vector2(_px * 4.0, _px * 11.0), Color("#5a4e4a"), ON_GROUND, 0.4)
+
+
+func _make_rock(size: float) -> void:
+	var m := WGPropMeshes.new()
+	m.blob(Vector3.ZERO, Vector3(1.0, 0.86, 0.92), Color("#6e4a3c"), 0.35, 8, 5)
+	m.blob(Vector3(0.5, 0.35, 0.3), Vector3(0.5, 0.45, 0.5), Color("#e0662b"), 0.4, 6, 4)
+	_rock = MeshInstance3D.new()
+	_rock.mesh = m.mesh()
+	_rock.scale = Vector3.ONE * size
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://addons/world_generator/view3d/prop.gdshader")
+	look.set_shader_parameter("planted", false)
+	view.scenery.follow_terrain(look)
+	_rock.material_override = look
+	_rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_rock)
 
 
 func _rock_at(t: float) -> Vector3:

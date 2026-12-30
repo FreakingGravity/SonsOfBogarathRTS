@@ -37,7 +37,7 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
    Click to place it, press Enter to let the world pick, or Esc to let it pick them all. **Spare home
    bases** keeps cards away from where nations start.
    With **Cutscenes** on, the camera flies to every card and you watch it happen. A click goes on to the
-   next card and Esc skips them all.
+   next card and Esc skips them all. In the game, **Cutscenes** in Settings does the same.
 
 9. Under the deck's bar, pick a nation and press **Build tower**, **Distill sphere** and **Take to
    shrine**. You see the tower draw power from its crystal and the workshop fill the sphere. **Upgrade
@@ -293,6 +293,14 @@ which cards and biomes slow down a town and by how much, and `card_seconds` (how
 `card_size` makes them smaller than omens, `card_town_share` is how often the computer aims at a town, `card_wild_metres`
 how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
 of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_makes.gd` for the rules.
+
+`tables/82_engines.json` has what armies ride and shoot with. Its bases are for `ride` or `siege` and carry a `rig`: the
+rules of the gang that uses them, in the same words as `gangs`. `needs` names the research that opens a base, and `age`
+the age. `makes.mount` makes one more base out of every animal, with the pace and health for the slowest and fastest,
+frailest and toughest. Pieces with an empty `from` are always for sale, the others after one of those world cards has
+landed. A `siege` gang shoots as far as `far`, not closer than `near`, hurts everyone within `splash`, and needs `load`
+seconds for each shot. A rig with `shells` can shell towns, see `army.shell`. The models are in
+`view3d/wg_engine_meshes.gd`.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that

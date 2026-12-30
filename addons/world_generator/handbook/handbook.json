@@ -53,6 +53,7 @@
 			"It is used in every campaign, and you can change it at any time. If another nation had your color, it takes a different one.",
 			"## Settings",
 			"**Pixelated look** turns the large pixels on and off. Without them everything is drawn smoothly, which is more work for the graphics card. Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
+			"**Cutscenes** shows every world card at work, up close. Turn it off and the cards still change the island, but the camera stays where it is.",
 			"**Multiplayer** is not available yet. For now you play against nations controlled by the AI."
 		]},
 		{"id": "creatures", "group": "Playing", "title": "Your creature", "text": [
@@ -186,6 +187,7 @@
 			"Pick it up by its flag, in the book or on the map, and drop it:",
 			{"table": [
 				["On another town", "Storms it. Victory takes half of their goods, up to {army.town_most} of each, and an ember from their hearth."],
+				["On any building of a town, with a Star Mortar", "Shells the town from {army.shell.reach} m away. Each star turns one building into a ruin."],
 				["On their Storage Camp", "Ambushes the sledges on the way to their hearth. Victory takes the goods at the camp, up to {army.ambush_most} of each good."],
 				["On a crystal", "Marches there and holds it. Holding wild crystals is one way to win an island."],
 				["On another army", "Attacks it."],
@@ -235,11 +237,38 @@
 				"sneaks": "In the woods nobody sees them until they are very close. The first blow nearly always lands. They are fragile, so keep them away from Shellbacks, Ragers and beasts.",
 				"ragers": "They can fight for about {gangs.ragers.rage_seconds} seconds, then they are exhausted for {gangs.ragers.gasp_seconds}. Endure the charge, then strike back. They often ignore every order except to attack. A hive mind makes them listen.",
 				"drums": "Gangs near them land half again as many hits, move faster and recover courage sooner. After researching Talking Drums, your orders are heard around them too.",
-				"tuskers": "They need a run-up, so they are best on open ground. Slingers can wear them down. Below {gangs.tuskers.wild_below|pct} of their strength they go wild and trample friend and foe. Nations under water ride another beast that fights the same."
+				"tuskers": "They need a run-up, so they are best on open ground. Slingers can wear them down. Below {gangs.tuskers.wild_below|pct} of their strength they go wild and trample friend and foe. Nations under water ride another beast that fights the same.",
+				"riders": "They gather speed, ride through a gang and turn around behind it. Shellbacks slow them down, and a ballista hits several of them at once. What they ride decides the rest, see the next chapter.",
+				"siege": "Keep them behind your other gangs, because the engine is no use at close range. If all of the crew falls, the engine stays where it is."
 			}},
 			"> Three plans to try: Slingers behind Shellbacks with Drummers. Ragers with a pair of Rusthides. Sneaks in the woods while Clubbers hold the line.",
 			"## Others on the field",
 			{"list": "others"}
+		]},
+		{"id": "machines", "group": "Fighting", "title": "Mounts and siege engines", "text": [
+			"**Riders** and **siege crews** are two more unit cards. What they ride and what they fire is up to you: choose a **body** and improve it with **pieces**, just like your homes and weapons.",
+			"## Building one",
+			"1. Open the **Crafting** page of the book and choose **War machines**.",
+			"2. Drag a body onto the row of your riders or of your siege engine. You pay for a body only once, and can go back to it for free.",
+			"3. Drag pieces onto the row. Each goes to its own slot. Some are for sale at any time, others only after the world has changed in a certain way.",
+			"4. Train **Riders** or a **Siege Crew** on the Units page. A gang keeps the body it was trained with. Better pieces help all gangs at once.",
+			"## Mounts",
+			"A mount is an animal that lives in the region around your hearth, so every nation can choose from different ones. Riders gain its speed and its toughness. You need no research for a mount.",
+			"## Buggies and bikes",
+			"Research **The Wheel** first. Bikes race through a gang and out again. Buggies circle the enemy and throw stones. Both begin with a magic **Bogarite Drive**, which is quiet and fast. The **Marsh Gas Drive** is louder and tougher.",
+			{"list": "ride"},
+			"## Siege engines",
+			"Research **Siege Craft** first. An engine has to stand still to load, and it can't hit anyone who stands right beside it. Keep other gangs in front of it. Shots never fall where they would hit your own gangs.",
+			{"list": "siege"},
+			"## Barrages",
+			"**The Falling Star** is the last thing the Stone Age learns. It opens the **Star Mortar**, which shells the whole battlefield, and whole towns.",
+			"- Drop an army with a Star Mortar on any building of another town, except the hearth. It marches to within {army.shell.reach} m and stops there.",
+			"- Each Star Mortar sends {army.shell.shells} stars, one every {army.shell.every} seconds. A star turns the building it hits into a ruin. Hearths are never hit.",
+			"- Drop the army on the **hearth** to storm the town instead.",
+			"- If your own town is shelled, attack the army that does it. Ruins can be rebuilt by dropping a goblin on them.",
+			"## Animals to ride",
+			"The numbers compare a rider with a goblin on foot.",
+			{"list": "mounts"}
 		]},
 		{"id": "ideas", "group": "Fighting", "title": "Research", "text": [
 			"Research is a tree with three branches: **Tech**, **Evolution** and **Bogarite**. Each branch is studied in its own building: the **{buildings.rock.name}**, the **{buildings.pool.name}** and the **{buildings.refinery.name}**.",

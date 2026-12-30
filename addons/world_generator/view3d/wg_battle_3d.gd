@@ -27,6 +27,10 @@ var _look := ShaderMaterial.new()
 var _skin := ShaderMaterial.new()
 var _many := {}
 var _beasts := {}
+## What WGCreatures says about them, for their saddles.
+var _specs := {}
+## Where the engine of a siege crew is drawn: { at, yaw, gone }.
+var _engines := {}
 ## Whether each side fights with a weapon of its own instead of clubs. See WGMakes.
 var _armed: Array[bool] = [false, false]
 var _tables: WGTables
@@ -42,6 +46,8 @@ func _init() -> void:
 	for ship: String in WGTowns3D.SHIPS:
 		_add("ship_" + ship, WGShipMeshes.hull(ship), _look)
 		_add("shipcloth_" + ship, WGShipMeshes.cloth(ship), _look)
+	for kind in WGEngineMeshes.SHOTS:
+		_add("shot_" + kind, WGCreatureMesh.mesh_of(WGEngineMeshes.shot(kind)), _skin)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	for i in 2:
@@ -67,13 +73,11 @@ func _add(key: String, mesh: Mesh, material: Material) -> void:
 static func sculpt(from: WGBattle, tables: WGTables) -> Dictionary:
 	var out := {}
 	for g in from.groups:
-		var animal: Dictionary = from.kinds[g.kind].get("animal", {})
-		if animal.is_empty():
-			continue
-		var id: String = animal[from.field.home]
-		if not out.has(id):
+		var animal: Dictionary = g.k.get("animal", {})
+		var id: String = animal[from.field.home] if animal else str(g.k.get("mount", {}).get("id", ""))
+		if id != "" and not out.has(id):
 			var spec := WGCreatures.new(null, tables).make(id, [], from.field.home)
-			out[id] = {"made": WGCreatureMesh.arrays(spec, 32), "size": spec.size}
+			out[id] = {"made": WGCreatureMesh.arrays(spec, 32), "size": spec.size, "spec": spec}
 	return out
 
 
@@ -96,6 +100,11 @@ func open(with: WGBattle, between: Array[WGPeople], beasts: Dictionary) -> void:
 		if not _beasts.has(id):
 			_add("beast_" + id, WGCreatureMesh.mesh_of(beasts[id].made), _skin)
 			_beasts[id] = beasts[id].size
+			_specs[id] = beasts[id].spec
+	_engines.clear()
+	for g in battle.groups:
+		if g.k.has("body"):
+			_ready_machine(g)
 	var rows := {}
 	for kind in WGScenery.KINDS:
 		rows["plant_" + kind] = PackedFloat32Array()
@@ -151,6 +160,14 @@ func refresh(sketch: bool, delta: float) -> void:
 		_put(rows.stone, at, 8.0 + sin(clampf(t, 0.0, 1.0) * PI) * 26.0 * s.long - 3.0 * t, 2.1, clock * 9.0, Color(0.72, 0.76, 0.74))
 	for b in battle.bursts:
 		_put_burst(rows.puff, b)
+	for g in battle.groups:
+		# An engine stays where its crew left it.
+		if g.k.act == "siege" and (shows(g) or g.out != ""):
+			_put_engine(rows, g, delta)
+	for s in battle.shots:
+		_put_shot(rows, s)
+	for b in battle.blasts:
+		_put_blast(rows, b)
 	for e in battle.effects:
 		_put_effect(rows.puff, e)
 	var turn := WGBattleMeshes.facing(terrain.camera)
@@ -173,16 +190,20 @@ func ground(at: Vector2) -> Vector3:
 
 ## The height of somebody in a gang.
 func tall(g: Dictionary) -> float:
-	var k: Dictionary = battle.kinds[g.kind]
+	var k: Dictionary = g.k
 	if k.has("ship"):
 		return GOBLIN * float(k.larger) * 0.5 + (AIR * 0.6 if g.flies else 0.0)
 	if k.has("animal"):
 		return _beasts.get(k.animal[battle.field.home], 3.6) * float(k.larger) * 0.8
-	return GOBLIN * (1.3 if g.kind == "chief" else 1.0) * peoples[g.side].tall
+	var up := 0.0
+	if k.get("rides", "") == "ride":
+		var seat := _seats(k)
+		up = seat[-1].y * _measure(k) + _lift(k)
+	return GOBLIN * (1.3 if g.kind == "chief" else 1.0) * peoples[g.side].tall + up
 
 
 func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
-	var k: Dictionary = battle.kinds[g.kind]
+	var k: Dictionary = g.k
 	if k.has("ship"):
 		_put_ship(rows, g, k)
 		return
@@ -197,12 +218,15 @@ func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
 		var chance := WGHash.unit(g.id, 71, i)
 		var size := GOBLIN * (1.3 if g.kind == "chief" else 1.0) * (0.92 + 0.16 * chance)
 		var animal: Dictionary = k.get("animal", {})
+		var rides: bool = k.get("rides", "") == "ride" and k.has("body")
+		if rides:
+			size = _measure(k)
 		if animal:
 			size = _beasts.get(animal[battle.field.home], 3.6) * float(k.larger)
 		var walks: bool = f.was.distance_squared_to(f.at) > 0.04 and battle.stage == "fight"
 		var yaw: float = f.yaw
 		var pace := 0.9 if walks else 0.0
-		var stride: float = f.gone / (size * (0.75 if animal else 0.62)) if walks else 0.0
+		var stride: float = f.gone / (size * (0.75 if animal or rides else 0.62)) if walks else 0.0
 		var lunge := 0.0
 		if fights and not walks:
 			# Leans back, then swings when it strikes.
@@ -216,6 +240,11 @@ func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
 		if reels:
 			yaw += clock * 4.0 + i
 		spot += Vector3(-sin(yaw), 0, -cos(yaw)) * lunge
+		if rides:
+			var bounce := absf(sin(f.gone * 0.22 + chance * 9.0)) * 0.5 if walks and not k.has("mount") else 0.0
+			var hop := sin(clock * 9.0 + i) * 0.5 if g.mode == "gasp" else bounce
+			_put_ride(rows, g, Transform3D(Basis(Vector3.UP, yaw), spot + Vector3(0, hop, 0)), f.gone, stride + chance, pace, chance, dim, far < CLOSE, i == 0)
+			continue
 		var c := cos(yaw) * size
 		var n := sin(yaw) * size
 		var high := size * (0.86 + 0.05 * sin(clock * 9.0 + i) if g.mode == "gasp" else 1.0)
@@ -277,11 +306,164 @@ func _band(rows: PackedFloat32Array, row: PackedFloat32Array, color: Color) -> v
 	rows.append_array(band)
 
 
+# --- Mounts, vehicles and siege engines ----------------------------------------------------
+
+## The models of a machine as its owner has built it. Needs open() to have added the animals.
+func _ready_machine(g: Dictionary) -> void:
+	var k: Dictionary = g.k
+	var spec: Dictionary = _specs.get(k.get("mount", {}).get("id", ""), {})
+	var key := _machine(k)
+	if not _many.has("hull_" + key):
+		_add("hull_" + key, WGCreatureMesh.mesh_of(WGEngineMeshes.hull(k.body, k.parts, spec)), _skin)
+	if not _many.has("trim_" + k.body):
+		_add("trim_" + k.body, WGCreatureMesh.mesh_of(WGEngineMeshes.trim(k.body, spec)), _skin)
+	var logs: bool = "log_wheels" in k.parts
+	if not k.has("mount") and not _many.has("wheel_%s" % logs):
+		_add("wheel_%s" % logs, WGCreatureMesh.mesh_of(WGEngineMeshes.wheel(logs)), _skin)
+	for loaded: float in [0.5, 1.0]:
+		for one in WGEngineMeshes.moving(k.body, k.parts, loaded):
+			if not _many.has(one.key):
+				_add(one.key, WGCreatureMesh.mesh_of(one.made.call()), _skin)
+
+
+static func _machine(k: Dictionary) -> String:
+	return "%s_%s" % [k.body, "_".join(k.parts)]
+
+
+## How large a machine or a mount is drawn against its model.
+func _measure(k: Dictionary) -> float:
+	if k.has("mount"):
+		return _beasts.get(k.mount.id, 3.6) * float(k.mount.larger)
+	return GOBLIN * 0.92
+
+
+func _seats(k: Dictionary) -> PackedVector3Array:
+	return WGEngineMeshes.seats(k.body, _specs.get(k.get("mount", {}).get("id", ""), {})) if k.has("body") else PackedVector3Array([Vector3.ZERO])
+
+
+## How high above the ground it flies.
+func _lift(k: Dictionary) -> float:
+	return 9.0 if k.get("flies", false) else 0.0
+
+
+static func _row(rows: PackedFloat32Array, t: Transform3D, tint: Color, a := 0.0, b := 0.0, c := 0.0, d := 0.5) -> void:
+	var x := t.basis.x
+	var y := t.basis.y
+	var z := t.basis.z
+	rows.append_array([x.x, y.x, z.x, t.origin.x, x.y, y.y, z.y, t.origin.y, x.z, y.z, z.z, t.origin.z, tint.r, tint.g, tint.b, 1.0, a, b, c, d])
+
+
+## Somebody on a mount or a vehicle.
+func _put_ride(rows: Dictionary, g: Dictionary, at: Transform3D, gone: float, stride: float, pace: float, chance: float, dim: float, close: bool, first: bool) -> void:
+	var k: Dictionary = g.k
+	var tint := Color(dim, dim, dim)
+	var size := _measure(k)
+	if k.has("mount"):
+		at.origin.y += _lift(k) + (sin(clock * 2.6 + chance * 6.0) * 1.2 if k.get("flies", false) else 0.0)
+	var big := at * Transform3D(Basis.from_scale(Vector3.ONE * size), Vector3.ZERO)
+	var bob := absf(sin(stride * TAU)) * 0.03 * pace
+	if k.has("mount"):
+		_row(rows["beast_" + k.mount.id], big, tint, stride, pace, 0.9 if k.get("flies", false) else 0.06, chance)
+	var still := big.translated_local(Vector3(0, bob if k.has("mount") else 0.0, 0))
+	_row(rows["hull_" + _machine(k)], still, tint)
+	_row(rows["trim_" + k.body], still, colors[g.side] * dim)
+	for w in WGEngineMeshes.wheels(k.body, k.parts):
+		_row(rows["wheel_%s" % ("log_wheels" in k.parts)], big * Transform3D(Basis(Vector3.RIGHT, -fmod(gone / (w.r * size), TAU)).scaled_local(Vector3.ONE * w.r), w.at), tint)
+	var body := GOBLIN * 0.82
+	var seat := _seats(k)
+	for i in seat.size():
+		var turn := Basis(Vector3.UP, sin(clock * 1.3 + chance * 9.0) * 0.5 if i == 1 else 0.0)
+		# Sits, so its feet are lower than the seat.
+		var t := at * Transform3D(turn.scaled_local(Vector3.ONE * body), seat[i] * size + Vector3(0, bob * size - 0.10 * body, 0))
+		_row(rows["%s@%d" % ["near" if close else "far", g.side]], t, tint, chance, 0.0, -1.0, chance + 0.3 * i)
+		if i == seat.size() - 1:
+			_row(rows["arms@%d" % g.side if _armed[g.side] else "gear_clubs@%d" % g.side], t, tint, chance, 0.0, -1.0, chance)
+		if first or i == 1:
+			_row(rows["band@%d" % g.side], t, colors[g.side] * dim, chance, 0.0, -1.0, chance)
+
+
+## A siege engine follows its crew without jumping.
+func _put_engine(rows: Dictionary, g: Dictionary, delta: float) -> void:
+	var k: Dictionary = g.k
+	if not k.has("body"):
+		return
+	var yaw := atan2(-g.facing.x, -g.facing.y)
+	if not _engines.has(g.id) or battle.stage != "fight":
+		_engines[g.id] = {"at": g.at, "yaw": yaw, "gone": 0.0}
+	var e: Dictionary = _engines[g.id]
+	if g.out == "":
+		var before: Vector2 = e.at
+		e.at = e.at.lerp(g.at, 1.0 - exp(-delta * 4.0))
+		e.yaw = lerp_angle(e.yaw, yaw, 1.0 - exp(-delta * 3.0))
+		e.gone += before.distance_to(e.at)
+	var size := _measure(k)
+	var dim := 0.5 if g.hidden and g.out == "" else 1.0
+	if g.out != "":
+		dim = 0.72
+	var tint := Color(dim, dim, dim)
+	var spot := ground(e.at)
+	var lean := Basis(Vector3.BACK, 0.16 if g.out != "" else 0.0)
+	var big := Transform3D((Basis(Vector3.UP, e.yaw) * lean).scaled_local(Vector3.ONE * size), spot)
+	_row(rows["hull_" + _machine(k)], big, tint)
+	_row(rows["trim_" + k.body], big, colors[g.side] * dim)
+	for w in WGEngineMeshes.wheels(k.body, k.parts):
+		_row(rows["wheel_%s" % ("log_wheels" in k.parts)], big * Transform3D(Basis(Vector3.RIGHT, -fmod(e.gone / (w.r * size), TAU)).scaled_local(Vector3.ONE * w.r), w.at), tint)
+	for one in WGEngineMeshes.moving(k.body, k.parts, float(g.loaded) if g.out == "" else 0.0):
+		_row(rows[one.key], big * one.put, one.tint * dim)
+
+
+## Stones go in a high arc, bolts nearly straight, and stars leave the world for a moment.
+func _put_shot(rows: Dictionary, s: Dictionary) -> void:
+	var t := clampf(s.at + battle._left / s.long, 0.0, 1.0)
+	var far: float = s.from.distance_to(s.to)
+	var high: float = {"bolt": 0.05, "star": 0.55}.get(s.shot, 0.30) * far
+	var way := func(x: float) -> Vector3:
+		var at: Vector2 = s.from.lerp(s.to, x)
+		return Vector3(at.x, lerpf(ground(s.from).y + GOBLIN, ground(s.to).y + 2.0, x) + sin(x * PI) * high, at.y)
+	var at: Vector3 = way.call(t)
+	var tint := WGEngineMeshes.tint_of(s.k.get("parts", []))
+	if s.shot == "bolt":
+		var on: Vector3 = way.call(minf(t + 0.02, 1.02)) - at
+		_row(rows.shot_bolt, Transform3D(Basis.looking_at(on if on.length() > 0.01 else Vector3.FORWARD, Vector3.UP).scaled_local(Vector3.ONE * GOBLIN), at), tint)
+		return
+	var size := GOBLIN * (0.30 if s.shot == "star" else 0.21)
+	_row(rows["shot_" + s.shot], Transform3D(Basis(Vector3(1, 0.4, 0.2).normalized(), clock * 7.0).scaled_local(Vector3.ONE * size), at), tint)
+	var trail := 7 if s.shot == "star" else (4 if tint != Color.WHITE else 0)
+	for i in trail:
+		var back := t - (i + 1) * 0.022
+		if back > 0.0:
+			_row(rows["shot_" + s.shot], Transform3D(Basis(Vector3.UP, clock * 5.0 + i).scaled_local(Vector3.ONE * size * (0.62 - 0.07 * i)), way.call(back)), tint)
+
+
+func _put_blast(rows: Dictionary, b: Dictionary) -> void:
+	var age := maxf(battle.clock + battle._left - b.time, 0.0)
+	var part := clampf(age / 1.5, 0.0, 1.0)
+	var r := float(b.r)
+	var spot := ground(b.at)
+	var star: bool = b.shot == "star"
+	var tint: Color = b.get("tint", Color.WHITE)
+	if star and age < 0.45:
+		_row(rows.shot_star, Transform3D(Basis(Vector3.UP, clock * 8.0).scaled_local(Vector3.ONE * r * 0.55 * sin(age / 0.45 * PI)), spot + Vector3(0, 4, 0)), tint)
+	var dust := Color("#b48ad0") if star else Color("#b7a184")
+	var count := 4 if b.shot == "bolt" else 16
+	var out := 1.0 - pow(1.0 - part, 3.0)
+	for i in count:
+		var turn := TAU * i / count + WGHash.unit(75, i)
+		var at: Vector2 = b.at + Vector2.from_angle(turn) * maxf(r, 6.0) * out * (0.65 + 0.4 * WGHash.unit(76, i))
+		_put(rows.puff, at, 1.0 + 9.0 * part * WGHash.unit(77, i), (7.0 if count > 4 else 3.0) * (1.0 - part) * (0.7 + 0.6 * WGHash.unit(78, i)), turn, dust * (0.85 + 0.3 * WGHash.unit(79, i)))
+	if b.shot != "bolt":
+		# What it threw up comes down again.
+		for i in 7:
+			var turn := i * 2.4
+			var at: Vector2 = b.at + Vector2.from_angle(turn) * r * 0.9 * part
+			_put(rows.stone, at, maxf(sin(minf(part * 1.4, 1.0) * PI) * (14.0 + 10.0 * WGHash.unit(80, i)), 0.3), 1.6 * (1.0 - part * part), clock * 7.0 + i)
+
+
 ## Lies on its back and thinks about it.
 func _put_fallen(rows: Dictionary, f: Dictionary, eye: Vector3) -> void:
-	if battle.kinds[f.kind].has("ship"):
+	var k: Dictionary = battle.groups[f.gang].k
+	if k.has("ship"):
 		# A wreck that has sunk into the ground, and smokes for a while.
-		var k: Dictionary = battle.kinds[f.kind]
 		var s := GOBLIN * float(k.larger) / WGShipMeshes.LONG
 		var gone: float = battle.clock + battle._left - f.time
 		var high := lerpf(AIR if k.ship == "air" else 0.0, (-19.0 if k.ship == "air" else -6.0) * s, clampf(gone / 0.8, 0.0, 1.0))
@@ -290,10 +472,21 @@ func _put_fallen(rows: Dictionary, f: Dictionary, eye: Vector3) -> void:
 			var t := fposmod(gone * 0.35 + i / 5.0, 1.0)
 			_put(rows.puff, f.at + Vector2(sin(i * 2.0 + gone) * 5.0, 6.0 * t), 6.0 + 34.0 * t, (3.0 + 8.0 * t) * (1.0 - t), i, Color("#4a4048"))
 		return
-	var animal: Dictionary = battle.kinds[f.kind].get("animal", {})
-	var size: float = _beasts.get(animal.get(battle.field.home, ""), 3.6) * float(battle.kinds[f.kind].get("larger", 1.0)) if animal else GOBLIN
+	var animal: Dictionary = k.get("animal", {})
+	var size: float = _beasts.get(animal.get(battle.field.home, ""), 3.6) * float(k.get("larger", 1.0)) if animal else GOBLIN
 	var spot := ground(f.at)
 	var down := clampf((battle.clock + battle._left - f.time) / 0.4, 0.0, 1.0)
+	if k.get("rides", "") == "ride" and k.has("body"):
+		# The mount or the vehicle lies on its side, and whoever sat on it beside it.
+		var large := _measure(k)
+		var tipped := Transform3D((Basis(Vector3.UP, f.yaw) * Basis(Vector3.BACK, down * (PI * 0.5 if k.has("mount") else 1.25))).scaled_local(Vector3.ONE * large), spot + Vector3(0, large * (0.2 if k.has("mount") else 0.42) * down, 0))
+		var pale := Color(0.66, 0.66, 0.62)
+		if k.has("mount"):
+			_row(rows["beast_" + k.mount.id], tipped, pale)
+		_row(rows["hull_" + _machine(k)], tipped, pale)
+		for w in WGEngineMeshes.wheels(k.body, k.parts):
+			_row(rows["wheel_%s" % ("log_wheels" in k.parts)], tipped * Transform3D(Basis.from_scale(Vector3.ONE * w.r), w.at), pale)
+		spot = ground(f.at + Vector2.from_angle(f.yaw * 3.0) * large * 0.75 * down)
 	var turned := Basis(Vector3.UP, f.yaw) * Basis(Vector3.BACK if animal else Vector3.RIGHT, down * PI * 0.5) * Basis.from_scale(Vector3.ONE * size)
 	var row := PackedFloat32Array([turned.x.x, turned.y.x, turned.z.x, spot.x, turned.x.y, turned.y.y, turned.z.y, spot.y + size * (0.22 if animal else 0.16) * down,
 		turned.x.z, turned.y.z, turned.z.z, spot.z, 0.66, 0.66, 0.62, 1.0, 0.0, 0.0, 0.0 if animal else -1.0, 0.5])

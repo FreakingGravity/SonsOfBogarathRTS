@@ -11,6 +11,9 @@ var _kinds := {}
 var _people: WGPeople
 ## The pictures are larger when nothing is drawn in pixels.
 var _cell := CELL
+## Units on a mount, a vehicle or with an engine, by machine().
+var _machines := {}
+var _beasts := {}
 
 
 func _init() -> void:
@@ -21,23 +24,36 @@ func refit() -> void:
 	if _people:
 		var again := _people
 		_people = null
-		paint(_kinds, again)
+		paint(_kinds, again, _machines.values())
 
 
-## people are the player's own, see WGTowns3D.people(). Does nothing if they are in the pictures already.
-func paint(kinds: Dictionary, people: WGPeople) -> void:
-	if people == _people:
+## The name of the picture of somebody with a machine, see WGMakes.rig().
+static func machine(unit: Dictionary) -> String:
+	return "%s:%s" % [unit.body, ",".join(unit.parts)]
+
+
+## people are the player's own, see WGTowns3D.people(), and machines are units with a "body". Does nothing if they are
+## in the pictures already.
+func paint(kinds: Dictionary, people: WGPeople, machines: Array = []) -> void:
+	var with := {}
+	for unit: Dictionary in machines:
+		if unit.has("body"):
+			with[machine(unit)] = unit
+	if people == _people and with.keys().all(func(id): return _machines.has(id)):
 		return
+	_machines = with
 	_kinds = kinds
 	_people = people
 	_cell = CELL if WGView3D.pixelated else CELL * 2
 	for c in get_children():
+		remove_child(c)
 		c.queue_free()
 	_order.clear()
 	for id: String in kinds:
 		if not kinds[id].has("animal"):
 			_order.append(id)
 	_order.append("spy")
+	_order.append_array(with.keys())
 	own_world_3d = true
 	size = Vector2i(_cell.x * _order.size(), _cell.y)
 	var look := ShaderMaterial.new()
@@ -48,6 +64,9 @@ func paint(kinds: Dictionary, people: WGPeople) -> void:
 	var bulk := maxf(box.x, box.z)
 	for i in _order.size():
 		var id := _order[i]
+		if with.has(id):
+			_put_machine(with[id], look, Vector3((i - (_order.size() - 1) * 0.5) * wide, 0, 0))
+			continue
 		# Three of a kind, unless one alone fills the picture and they would hide what they carry.
 		if kinds.get(id, {}).has("ship"):
 			var there := Transform3D(Basis(Vector3.UP, 0.85).scaled(Vector3.ONE * 0.029), Vector3((i - (_order.size() - 1) * 0.5) * wide, 0, -0.1))
@@ -99,6 +118,37 @@ func paint(kinds: Dictionary, people: WGPeople) -> void:
 	_ready_to_show = true
 
 
+## As large as it fits, with whoever rides it or stands beside it.
+func _put_machine(unit: Dictionary, look: Material, at: Vector3) -> void:
+	var spec := {}
+	var some: Array = []
+	if unit.has("mount"):
+		var id: String = unit.mount.id
+		if not _beasts.has(id):
+			spec = WGCreatures.new(null, WGTables.load_default()).make(id, [])
+			_beasts[id] = {"spec": spec, "mesh": WGCreatureMesh.mesh_of(WGCreatureMesh.arrays(spec, 26))}
+		spec = _beasts[id].spec
+		some = [[_beasts[id].mesh, Transform3D()], [WGCreatureMesh.mesh_of(WGEngineMeshes.hull(unit.body, unit.parts, spec)), Transform3D()]]
+	else:
+		some = [[WGCreatureMesh.mesh_of(WGEngineMeshes.whole(unit.body, unit.parts)), Transform3D()]]
+	some.append([WGCreatureMesh.mesh_of(WGEngineMeshes.trim(unit.body, spec)), Transform3D(), Color("#c23a26")])
+	var seats := WGEngineMeshes.seats(unit.body, spec)
+	for spot in seats:
+		for mesh: Mesh in [_people.near, _people.meshes.gear_clubs] if spot == seats[-1] else [_people.near]:
+			some.append([mesh, Transform3D(Basis.from_scale(Vector3.ONE * 0.82), spot - Vector3(0, 0.08, 0))])
+	if seats.is_empty():
+		some.append([_people.near, Transform3D(Basis(Vector3.UP, -0.4), Vector3(-1.0, 0, 0.35))])
+	var turn := Basis(Vector3.UP, PI + 0.75)
+	var box := AABB()
+	for n in some.size():
+		var b: AABB = Transform3D(turn, Vector3.ZERO) * (some[n][1] * some[n][0].get_aabb())
+		box = b if n == 0 else box.merge(b)
+	var s := minf(1.95 / box.size.x, 1.2 / (box.size.y * 0.97 + box.size.z * 0.25))
+	var middle := box.get_center() * Vector3(1, 0, 1)
+	for one in some:
+		_put(one[0], look, Transform3D(turn.scaled(Vector3.ONE * s), at - middle * s) * one[1], one[2] if one.size() > 2 else Color.WHITE)
+
+
 func _put(mesh: Mesh, look: Material, where: Transform3D, tint := Color.WHITE) -> void:
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
@@ -123,7 +173,7 @@ func draw(canvas: CanvasItem, kind: Dictionary, box: Rect2, tint := Color.WHITE)
 		picture = WGDeckHud.picture("body_" + str(kind.animal.land))
 		from.size = picture.get_size() if picture else Vector2.ONE
 	else:
-		var i := _order.find(kind.id)
+		var i := _order.find(machine(kind) if kind.has("body") else str(kind.id))
 		if i >= 0 and _ready_to_show:
 			picture = get_texture()
 			from.position.x = i * _cell.x

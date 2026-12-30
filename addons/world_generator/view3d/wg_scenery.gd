@@ -27,6 +27,8 @@ var terrain: WGTerrain3D
 var world: WGWorld: set = _set_world
 var material := ShaderMaterial.new()
 var count := 0
+## False in a frame that is busy enough without new patches.
+var may_fill := true
 
 var _meshes: Array[MultiMesh] = []
 ## Finished patches: a buffer of instances for each kind.
@@ -197,7 +199,7 @@ func refresh() -> bool:
 				wanted.append(Vector4i(0, x, y, 1))
 	if _patches.size() > 2500:
 		clear()
-	var until := Time.get_ticks_usec() + BUDGET_USEC * (2 if _next else 1)
+	var until := Time.get_ticks_usec() + (BUDGET_USEC if may_fill else 0)
 	while not _ahead.is_empty() and Time.get_ticks_usec() < until:
 		var key: Vector4i = _ahead.pop_back()
 		if not _patches.has(key):

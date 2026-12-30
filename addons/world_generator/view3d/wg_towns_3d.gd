@@ -42,6 +42,8 @@ var colors: Array[Color] = [Color.WHITE]
 var flags := {}
 var clock := 0.0
 var dirty := true
+## False while the view has no time to set everything up again. It has to say yes soon, or set dirty.
+var may_sort := true
 ## True while time passes and there are villagers close enough to see them move.
 var moving := false
 var running := false
@@ -89,6 +91,12 @@ var _at_work: WGPeople
 var _edges := {}
 var _lines := {}
 var _stood := -1
+## The animals that armies ride, by id: { spec, mesh }, and the tasks that sculpt them. What a nation has built onto its
+## machines, by "player body". Where stars fell: { to, due }.
+var _mounts := {}
+var _sculpting := {}
+var _rigs := {}
+var _bursts := {}
 ## What is drawn of every city: { key, plan, shown (houses, which grows by itself), rows, drawn }.
 var _cities := {}
 
@@ -139,6 +147,9 @@ func fly(nation: WGNation, usual: Array[Color], player := 0) -> void:
 
 func _exit_tree() -> void:
 	ground.close()
+	for id: String in _sculpting:
+		WorkerThreadPool.wait_for_task_completion(_sculpting[id])
+	_sculpting.clear()
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -165,12 +176,16 @@ func _set_towns(t: WGTowns) -> void:
 	ground.clear()
 	_edges.clear()
 	_cities.clear()
+	_rigs.clear()
+	_bursts.clear()
 	ghost = {}
 	guide = {}
 	held = {}
 	if t:
 		if t.makes:
-			t.makes.happened.connect(func(_p, _w, _i): dirty = true)
+			t.makes.happened.connect(func(_p, _w, _i):
+				_rigs.clear()
+				dirty = true)
 		for kind: String in t.kinds:
 			if not _many.has("house_" + kind):
 				_add("house_" + kind, WGTownMeshes.building(kind), _look)
@@ -335,7 +350,7 @@ func refresh(sketch: bool) -> void:
 	_skin.set_shader_parameter("sketch", sketch)
 	_skin.set_shader_parameter("clock", clock)
 	var eye := terrain.camera.position
-	if dirty or eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
+	if dirty or may_sort and eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
 		_sorted_at = eye
 		_put_places(eye)
 		ground.follow(towns, _here(), world, terrain, _cities)
@@ -788,6 +803,7 @@ func _put_villagers(eye: Vector3) -> void:
 			rows[key] = PackedFloat32Array()
 	var turn := WGBattleMeshes.facing(terrain.camera)
 	_put_armies(rows, eye, turn)
+	_put_shells(rows, eye)
 	_put_spies(rows, eye)
 	for t in _here():
 		var home := _ground(ghost.cell if ghost.get("moves", false) and ghost.player == t.player else t.buildings[0].at)
@@ -918,6 +934,7 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 				at.y = terrain.surface_height(Vector2(at.x, at.z))
 				_put(rows.make_raft, at, Vector3(0, at.y - terrain.surface_height(Vector2(at.x, at.z), true), 0), 50.0 * grow, a.yaw)
 			for i in some.size() + 1:
+				var on: String = some[i - 1].get("body", "") if i > 0 else ""
 				var kind: String = "chief" if i == 0 else (some[i - 1].kind if some[i - 1].kind in WGPeople.GEAR else "clubs")
 				var off := Vector2(0, -9.0) if i == 0 else Vector2(((i - 1) % 3 - 1) * 14.0, 9.0 + 13.0 * ((i - 1) / 3))
 				off = off.rotated(-a.yaw) * grow
@@ -932,10 +949,19 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 				elif not afloat:
 					spot.y -= _under(t, _cell_at(spot), spot, size)
 				var yaw: float = a.yaw + (0.0 if walks else sin(clock * 0.6 + i * 2.0) * 0.4)
+				if on != "":
+					var seat := _put_machine(rows, t.player, on, Transform3D(Basis(Vector3.UP, a.yaw), spot), size, a, walks, color)
+					if seat == Vector3.INF:
+						# The crew walks beside its engine.
+						spot += Vector3(-cos(a.yaw), 0, sin(a.yaw)) * size * 1.0
+					else:
+						spot = seat
+						yaw = a.yaw
+						size *= 0.82
 				var c := cos(yaw) * size
 				var n := sin(yaw) * size
 				var row := PackedFloat32Array([c, 0.0, n, spot.x, 0.0, size, 0.0, spot.y, -n, 0.0, c, spot.z, 1.0, 1.0, 1.0, 1.0,
-					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks and up == 0.0 else 0.0, _beat(a), WGHash.unit(a.id, 98, i)])
+					fposmod(a.gone / (size * 0.62) + i * 0.3, 64.0) if walks else 0.0, 0.75 if walks and up == 0.0 and (on == "" or kind == "siege") else 0.0, _beat(a), WGHash.unit(a.id, 98, i)])
 				_wear(rows, folk, "near" if far < CLOSE else "far", row)
 				_wear(rows, folk, "arms_" + arms if kind == "clubs" and arms != "" else "gear_" + kind, row)
 				if i > 0 and kind != "shields" and kind != "sneaks":
@@ -976,6 +1002,105 @@ func _put_ship(rows: Dictionary, t: Dictionary, a: Dictionary, ship: String, at:
 			var out := Vector2(sin(i * 2.4) * 9.0, 14.0 + 26.0 * t_).rotated(-a.yaw) * s
 			_put(rows.pebble, foot, Vector3(out.x, 2.0 + sin(t_ * PI) * 9.0, out.y), (3.4 - 2.4 * t_) * s, i, Color(0.72, 0.52, 0.36))
 	return maxf(up, 0.0) if sails else 0.0
+
+
+## A mount, a vehicle or an engine of an army. Returns where the feet of its rider are, or INF if nobody sits on it.
+func _put_machine(rows: Dictionary, player: int, body: String, at: Transform3D, size: float, a: Dictionary, walks: bool, color: Color) -> Vector3:
+	var key := "%d %s" % [player, body]
+	if not _rigs.has(key):
+		_rigs[key] = towns.makes.rig(player, body)
+	var k: Dictionary = _rigs[key]
+	if k.is_empty():
+		return Vector3.INF
+	var spec := {}
+	var s := size * 0.95
+	if k.has("mount"):
+		var one := _mount(k.mount.id)
+		if one.is_empty():
+			# Still being sculpted.
+			return at.origin
+		spec = one.spec
+		s = size * float(spec.size) * float(k.mount.larger) / VILLAGER
+		if k.get("flies", false):
+			at.origin.y += size * 0.6
+	var big := at * Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3.ZERO)
+	var stride := fposmod(a.gone / (s * 0.75), 64.0) if walks else 0.0
+	if spec:
+		_machine_row(rows, "mount@" + k.mount.id, func(): return _mounts[k.mount.id].mesh, big, Color.WHITE, stride, 0.8 if walks else 0.0, 0.9 if k.get("flies", false) else 0.06)
+	_machine_row(rows, "machine@%s:%s" % [body, ",".join(k.parts)], func(): return WGCreatureMesh.mesh_of(WGEngineMeshes.hull(body, k.parts, spec) if spec else WGEngineMeshes.whole(body, k.parts)), big, Color.WHITE)
+	_machine_row(rows, "trim@" + body, func(): return WGCreatureMesh.mesh_of(WGEngineMeshes.trim(body, spec)), big, color)
+	var seats := WGEngineMeshes.seats(body, spec)
+	return big * seats[0] - Vector3(0, size * 0.08, 0) if seats else Vector3.INF
+
+
+func _machine_row(rows: Dictionary, key: String, make: Callable, at: Transform3D, tint: Color, stride := 0.0, pace := 0.0, beat := 0.0) -> void:
+	if not rows.has(key):
+		rows[key] = PackedFloat32Array()
+		if not _many.has(key):
+			_add(key, make.call(), _skin)
+	WGBattle3D._row(rows[key], at, tint, stride, pace, beat)
+
+
+## An animal to ride on, or {} while it is sculpted in a thread.
+func _mount(id: String) -> Dictionary:
+	if not _mounts.has(id):
+		_mounts[id] = {}
+		_sculpting[id] = WorkerThreadPool.add_task(_sculpt_mount.bind(id, WGCreatures.new(null, _tables())))
+	return _mounts[id]
+
+
+func _tables() -> WGTables:
+	return towns.makes._tables
+
+
+func _sculpt_mount(id: String, book: WGCreatures) -> void:
+	var spec := book.make(id, [])
+	_on_mount.call_deferred(id, spec, WGCreatureMesh.arrays(spec, 24))
+
+
+func _on_mount(id: String, spec: Dictionary, made: Array) -> void:
+	if not _sculpting.has(id):
+		return
+	WorkerThreadPool.wait_for_task_completion(_sculpting[id])
+	_sculpting.erase(id)
+	_mounts[id] = {"spec": spec, "mesh": WGCreatureMesh.mesh_of(made)}
+	dirty = true
+
+
+## Stars on their way from an artillery to a town, and what is left of those that came down.
+func _put_shells(rows: Dictionary, eye: Vector3) -> void:
+	if armies == null or not armies.exists():
+		return
+	var now := towns.clock + towns._left
+	var star := func(at: Vector3, s: float, turn: float) -> void:
+		_machine_row(rows, "star@", func(): return WGCreatureMesh.mesh_of(WGEngineMeshes.shot("star")), Transform3D(Basis(Vector3(0.3, 1, 0.1).normalized(), turn).scaled_local(Vector3.ONE * s), at), Color.WHITE)
+	for s in armies.shells:
+		moving = moving or running
+		_bursts["%d %d %s" % [s.them, s.id, s.born]] = {"to": s.to, "due": s.due}
+		var from := _ground(s.from) + Vector3(0, VILLAGER, 0)
+		var to := _ground(s.to)
+		var high := from.distance_to(to) * 0.28
+		var t := clampf((now - s.born) / (s.due - s.born), 0.0, 1.0)
+		var grow := clampf(eye.distance_to(from.lerp(to, t)) / 700.0, 1.0, 4.0)
+		for i in 10:
+			var back := t - i * 0.016
+			if back > 0.0:
+				star.call(from.lerp(to, back) + Vector3(0, sin(back * PI) * high, 0), 6.5 * grow * (1.0 - i * 0.085), clock * 6.0 + i)
+	for key: String in _bursts.keys():
+		var b: Dictionary = _bursts[key]
+		var age: float = now - b.due
+		if age < 0.0:
+			continue
+		if age > 2.2:
+			_bursts.erase(key)
+			continue
+		moving = moving or running
+		var part := age / 2.2
+		var spot := _ground(b.to)
+		star.call(spot + Vector3(0, 6, 0), maxf(sin(minf(part * 2.6, 1.0) * PI) * 26.0, 0.01), clock * 8.0)
+		for i in 9:
+			var way := Vector2.from_angle(i * 0.7) * 44.0 * (1.0 - pow(1.0 - part, 2.0))
+			star.call(spot + Vector3(way.x, 3.0 + sin(part * PI) * (14.0 + 3.0 * (i % 3)), way.y), 4.0 * (1.0 - part), clock * 5.0 + i)
 
 
 ## The spies under their blankets, as far as anybody can see them.

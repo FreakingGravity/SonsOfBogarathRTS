@@ -6,10 +6,18 @@ extends HFlowContainer
 signal go_to(play: Dictionary)
 ## A card has done its work on the map.
 signal landed(card: String)
+## Somebody used the check box in this bar.
+signal cutscenes_changed(on: bool)
 
 var deck: WGDeck
 ## Shows a layer in the 3D view and returns when it is there. The World tab sets it.
 var show_layer: Callable
+## Whether the camera flies to every card. Off, the cards still land, and the map changes at once.
+var cutscenes := true:
+	set(on):
+		cutscenes = on
+		if _scenes:
+			_scenes.set_pressed_no_signal(on)
 
 var _editor: WGEditor
 var _edits: WGEditTools
@@ -54,7 +62,8 @@ func setup(edits: WGEditTools, hud: WGDeckHud, space: WGView3D) -> void:
 	_end = _button("End card", "Take this card off the world", func(): _finish(deck.end(_editor.plays[_active.selected], _editor.world)))
 	_scenes = CheckBox.new()
 	_scenes.text = "Cutscenes"
-	_scenes.button_pressed = true
+	_scenes.button_pressed = cutscenes
+	_scenes.toggled.connect(func(on: bool): cutscenes = on; cutscenes_changed.emit(on))
 	_scenes.tooltip_text = "Fly to every card and watch it happen"
 	add_child(_scenes)
 	_choose = CheckBox.new()
@@ -70,6 +79,11 @@ func setup(edits: WGEditTools, hud: WGDeckHud, space: WGView3D) -> void:
 	add_child(_spare)
 	space.overlay.gui_input.connect(_on_view_input)
 	visible = false
+
+
+## See WGCutscene.warm_up().
+func warm_up() -> void:
+	await _cutscene.warm_up()
 
 
 func _button(title: String, tip: String, action: Callable) -> Button:
@@ -100,7 +114,7 @@ func trigger(caption := "", chooser := "", by_world := false) -> void:
 		return
 	var result := deck.trigger(_editor.world)
 	var choose := _choose.button_pressed and not by_world
-	if (_scenes.button_pressed or choose) and _space.is_visible_in_tree():
+	if (cutscenes or choose) and _space.is_visible_in_tree():
 		await _show_scenes(result.drawn, result.plays, result.passed, true, choose, caption, chooser)
 		return
 	await _show(result.drawn, result.areas, true, caption)
@@ -115,7 +129,7 @@ func play(id: String) -> void:
 	if result.play.is_empty():
 		_hud.say("%s finds no room on this map." % deck.cards[id].name)
 		return
-	if (_scenes.button_pressed or _choose.button_pressed) and _space.is_visible_in_tree():
+	if (cutscenes or _choose.button_pressed) and _space.is_visible_in_tree():
 		await _show_scenes([deck.cards[id]], [result.play], {}, false, _choose.button_pressed)
 		return
 	await _show([deck.cards[id]], result.areas, false)
@@ -196,9 +210,17 @@ func _land(areas: Dictionary, play: Dictionary) -> void:
 ## The same, but every card gets its own turn: a player picks its place, and a cutscene shows it. The
 ## first step settles the older cards, and each card then adds its own change to the one before.
 func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool, choose: bool, caption := "", chooser := "") -> void:
+	if not cutscenes and not choose:
+		# Nothing to fly to and nothing to ask, so the map just changes when the cards leave.
+		for p in plays:
+			WGDeck._add_area(passed, p, _editor.world.config.world_meters, _editor.world.size)
+		await _show(cards, passed, shuffle, caption)
+		while not _edits.landed():
+			await get_tree().process_frame
+		return
 	_draw.disabled = true
 	_play.disabled = true
-	_skip_all = not _scenes.button_pressed
+	_skip_all = not cutscenes
 	_world_picks = not choose
 	var so_far: Array[Dictionary] = deck.plays.filter(func(p): return not plays.has(p))
 	var steps: Array[Dictionary] = [{"areas": passed, "plays": so_far.duplicate()}]
@@ -210,7 +232,7 @@ func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool,
 	_hud.narrate({}, _space.get_global_rect())
 	# The map shows a card only once it has landed.
 	_editor.plays = so_far.duplicate() if choose else deck.plays
-	_edits.take_step(await _edits.next_step(), not plays.is_empty())
+	await _edits.take_step(await _edits.next_step(), not plays.is_empty())
 	for i in plays.size():
 		var play: Dictionary = plays[i]
 		# A card that found no room has no play, so go by the play.
@@ -230,7 +252,7 @@ func _show_scenes(cards: Array, plays: Array, passed: Dictionary, shuffle: bool,
 			_hud.narrate(card, _space.get_global_rect())
 			await _cutscene.show_card(card, play, step.bridge, step.fresh[play.layer], step.made.world, step.made.areas.get(play.layer, Rect2i()))
 		_editor.plays = so_far.duplicate() if choose else deck.plays
-		_edits.take_step(step, i < plays.size() - 1)
+		await _edits.take_step(step, i < plays.size() - 1)
 	_hud.close()
 	_editor.plays = deck.plays
 	_list()

@@ -163,7 +163,7 @@ func _begin() -> void:
 		view.landmarks.world = battle.field.world
 	view.landmarks.dirty = true
 	_made = []
-	art.paint(battle.kinds, scene.peoples[side])
+	art.paint(battle.kinds, scene.peoples[side], battle.groups.filter(func(g): return g.side == side).map(func(g): return g.k))
 	var here := battle.field.starts[side]
 	var there := battle.field.starts[1 - side]
 	if battle.type == "town" and side == 1:
@@ -592,11 +592,11 @@ func _paint_token(at: Vector2, g: Dictionary, s: float) -> void:
 	var box := Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0)
 	_top.draw_rect(box.grow(3.0), INK)
 	_top.draw_rect(box, color)
-	glyph(_top, battle.kinds[g.kind].act, at, r * 0.78, INK if color.get_luminance() > 0.35 else PAPER)
+	glyph(_top, g.k.act, at, r * 0.78, INK if color.get_luminance() > 0.35 else PAPER)
 	var bar := Rect2(box.position + Vector2(-2, r * 2.0 + 3), Vector2(r * 2.0 + 4, 9))
 	_top.draw_rect(bar.grow(1), INK)
 	_top.draw_rect(Rect2(bar.position, Vector2(bar.size.x * battle.strength(g), 5)), Color("#86a838"))
-	if float(battle.kinds[g.kind].steady) < 50.0:
+	if float(g.k.steady) < 50.0:
 		_top.draw_rect(Rect2(bar.position + Vector2(0, 6), Vector2(bar.size.x * g.nerve, 3)), Color("#e6a532"))
 	if g.mode == "flee":
 		_line(at + Vector2(r + 4, 6), "!", int(24 * s), RED)
@@ -631,6 +631,12 @@ static func glyph(canvas: CanvasItem, act: String, at: Vector2, r: float, color:
 			canvas.draw_circle(at + Vector2(0, 0.15) * r, r * 0.55, color)
 			canvas.draw_line(at + Vector2(-0.4, -0.1) * r, at + Vector2(-0.85, -0.7) * r, color, t * 1.3)
 			canvas.draw_line(at + Vector2(0.4, -0.1) * r, at + Vector2(0.85, -0.7) * r, color, t * 1.3)
+		"siege":
+			canvas.draw_line(at + Vector2(-0.75, 0.55) * r, at + Vector2(0.75, 0.55) * r, color, t * 1.4)
+			canvas.draw_line(at + Vector2(0.3, 0.5) * r, at + Vector2(-0.45, -0.45) * r, color, t * 1.2)
+			canvas.draw_circle(at + Vector2(-0.52, -0.55) * r, r * 0.32, color)
+			canvas.draw_circle(at + Vector2(-0.5, 0.72) * r, r * 0.2, color)
+			canvas.draw_circle(at + Vector2(0.5, 0.72) * r, r * 0.2, color)
 		"chief":
 			canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-0.8, 0.6) * r, at + Vector2(-0.8, -0.5) * r, at + Vector2(-0.35, 0.0) * r, at + Vector2(0, -0.8) * r, at + Vector2(0.35, 0.0) * r, at + Vector2(0.8, -0.5) * r, at + Vector2(0.8, 0.6) * r]), color)
 		"ship":
@@ -677,7 +683,7 @@ func _paint_list() -> void:
 	var high := step - 10.0
 	for g: Dictionary in mine:
 		var box := Rect2(17, y + 3, 104, high)
-		var kind: Dictionary = battle.kinds[g.kind]
+		var kind: Dictionary = g.k
 		var over: bool = _over.get("gang", -1) == g.id or _held.get("gang", -1) == g.id
 		_top.draw_rect(box.grow(4), INK)
 		_top.draw_rect(box.grow(2.5), AMBER if over else WGStone.RIM)
@@ -879,7 +885,7 @@ func _paint_tag() -> void:
 	elif _over.has("gang"):
 		var g := battle.groups[_over.gang]
 		if g.side != side or _over.has("list"):
-			text = "%s. %s" % [battle.name_of(g), battle.kinds[g.kind].rule]
+			text = "%s. %s" % [battle.name_of(g), g.k.rule]
 		else:
 			text = "%s, %d of %d" % [battle.name_of(g), g.folk.size(), g.whole]
 	if text == "":
