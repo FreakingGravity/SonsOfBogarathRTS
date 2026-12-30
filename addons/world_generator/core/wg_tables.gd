@@ -57,6 +57,9 @@ var items: Array[Dictionary] = []
 var makes := {}
 var make_bases: Array[Dictionary] = []
 var make_parts: Array[Dictionary] = []
+## What a player could do next, and the ways to win. See WGGoals and 98_goals.json.
+var goals: Array[Dictionary] = []
+var ways: Array[Dictionary] = []
 var errors: PackedStringArray = []
 
 
@@ -90,7 +93,7 @@ func _add_file(path: String) -> void:
 
 
 func add_data(data: Dictionary, source := "data") -> void:
-	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices], ["make_bases", make_bases], ["make_parts", make_parts]]:
+	for pair in [["biomes", biomes], ["resources", resources], ["cards", cards], ["bodies", bodies], ["animals", animals], ["creature_cards", creature_cards], ["giants", giants], ["town_buildings", town_buildings], ["habits", habits], ["gangs", gangs], ["battle_plans", battle_plans], ["battle_cards", battle_cards], ["ideas", ideas], ["ages", ages], ["endings", endings], ["items", items], ["voices", voices], ["make_bases", make_bases], ["make_parts", make_parts], ["goals", goals], ["ways", ways]]:
 		var list: Variant = data.get(pair[0], [])
 		if not list is Array:
 			errors.append("%s: \"%s\" must be a list" % [source, pair[0]])
@@ -156,6 +159,7 @@ func validate() -> void:
 	_check_battles()
 	_check_campaign()
 	_check_makes()
+	_check_goals()
 	if biomes.size() > 255:
 		errors.append("At most 255 biomes are supported")
 
@@ -686,6 +690,49 @@ func _check_makes() -> void:
 			if g != "wet" and not woes.has(g):
 				errors.append("%s: on must hold known woes or \"wet\"" % title)
 			_check_factors(p.on[g], WGMakes.GIVES[p.for], title)
+
+
+func _check_goals() -> void:
+	for g in goals:
+		var title := "Goal \"%s\"" % g.id
+		for key in ["name", "text"]:
+			if str(g.get(key, "")) == "":
+				errors.append("%s needs a %s" % [title, key])
+		_check_number(g, "order", title, 0.0)
+		if not g.get("done") is Dictionary or g.done.is_empty():
+			errors.append(title + ": done must be an object of facts and numbers")
+		for key in ["when", "done"]:
+			_check_facts(g.get(key, {}), title)
+		var show: String = str(g.get("show", ""))
+		if show.begins_with("shelf:") and not town_buildings.any(func(b): return b.id == show.trim_prefix("shelf:")):
+			errors.append("%s: show names an unknown building" % title)
+		if show.begins_with("page:") and not show.trim_prefix("page:") in WGWarBook.PAGES:
+			errors.append("%s: show names an unknown page of the book" % title)
+	for w in ways:
+		var title := "Way to win \"%s\"" % w.id
+		for key in ["name", "text"]:
+			if str(w.get(key, "")) == "":
+				errors.append("%s needs a %s" % [title, key])
+		if not w.get("steps") is Array or w.steps.is_empty() or not w.steps.all(func(s): return s is Dictionary and s.get("fact") is String and s.has("of")):
+			errors.append(title + ": steps must be a list of objects with fact and of")
+			continue
+		for s in w.steps:
+			_check_facts({s.fact: s.of}, title)
+
+
+## Facts are checked as far as the tables know them. The others belong to WGGoals.
+func _check_facts(some: Variant, title: String) -> void:
+	if not some is Dictionary:
+		errors.append(title + ": conditions must be objects of facts and numbers")
+		return
+	var known := {"built": town_buildings, "idea": ideas, "gang": gangs, "way": ways}
+	for key: String in some:
+		var much: Variant = some[key]
+		if not (much is float or much is int or much is String or (much is Array and much.size() == 2)):
+			errors.append("%s: %s needs a number, [low, high] or the name of a fact" % [title, key])
+		var from := key.get_slice(":", 0)
+		if key.contains(":") and known.has(from) and not known[from].any(func(o): return o.id == key.get_slice(":", 1)):
+			errors.append("%s: unknown fact \"%s\"" % [title, key])
 
 
 func _check_factors(some: Variant, known: PackedStringArray, title: String) -> void:
