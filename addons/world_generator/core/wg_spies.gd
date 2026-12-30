@@ -253,8 +253,14 @@ func step() -> void:
 func _live(t: Dictionary, s: Dictionary) -> void:
 	var m := _world.cell_meters()
 	towns._rise(s)
+	var drag := armies.defense.drag(t, s) if armies.defense else 1.0
+	if drag <= 0.0:
+		s.goes = ""
+		if not s.has("held") and not s.path.is_empty():
+			_set_out(t, s)
+		return
 	if not s.path.is_empty():
-		var reach := float(towns.rules.walk) * float(rules.pace) * towns.speed(t, s) * WGTowns.STEP / m
+		var reach := drag * float(towns.rules.walk) * float(rules.pace) * towns.speed(t, s) * WGTowns.STEP / m
 		while reach > 0.0 and not s.path.is_empty():
 			var way: Vector2 = s.path[0] - s.at
 			var far := way.length()
