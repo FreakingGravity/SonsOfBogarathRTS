@@ -1,3 +1,4 @@
 .godot/
 generated_worlds/
 *.tmp
+check_reports/
