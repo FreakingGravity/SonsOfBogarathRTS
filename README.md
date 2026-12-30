@@ -319,6 +319,15 @@ one for each age. `habits` says which bodies and creature cards lead to which la
 nation notices spies with: `eyes`, `nose`, `web` or `steps`. `grows` is what the player reads about the template while
 building. The templates themselves are in `plots()` in `core/wg_city.gd`.
 
+### Research, bogarite and warships
+
+`tables/88_research.json` has the research tree, the bogarite buildings and the warships. An idea in any file finds its own
+place in the tree: `branch` is `tech`, `evolution` or `bogarite`, `needs` is one idea or a list, `last` puts it at the end of
+the tree, just before the next age, and `icon` names a building or good to show while there is no picture in `cards/`. A
+building with `study` and `branch` studies that branch. Buildings and gangs with an `idea` or an `age` wait for it.
+`age_in_match` decides whether The Next Age takes effect during a match, and `stir_every` after how many ideas of all
+nations together the world stirs.
+
 ## Change trade
 
 Everything is in `72_trade.json`. `worth` says what goods are swapped for (what is missing counts as 1), `load` how much
@@ -603,5 +612,20 @@ that happens. `armies.order(2, army_id, {"spy": 0})` goes after one that was not
 
 ## Test
 
-`godot --headless --path . --import` once, then
-`godot --headless --path . -s res://tests/run_tests.gd`
+Double-click `check_my_pc.bat` to check the game on your own PC. Close Godot first. It plays a match of a few minutes in
+a window, runs all tests, and leaves a report with frame rates, errors and pictures in `check_reports`. Your campaign
+and your settings are not touched. If it can't find Godot, open the project in Godot once, or drag Godot onto the file.
+
+`tests/run_fast.gd` runs the test groups of `tests/run_tests.gd` several at once, each with its own save folder:
+
+```
+godot --headless --path . -s res://tests/run_fast.gd                  what changed since the last commit
+godot --headless --path . -s res://tests/run_fast.gd -- since main    what changed since a commit or branch
+godot --headless --path . -s res://tests/run_fast.gd -- all           everything
+godot --headless --path . -s res://tests/run_fast.gd -- failed        what failed in the last run
+godot --headless --path . -s res://tests/run_fast.gd -- deck lobby    these groups
+```
+
+Add `list` to see what it would run. What each group says is in `.godot/fast_tests/<group>.log`. New tests are written in
+`run_tests.gd` as before: a function, and its name in the list of groups at the top. `tests/test_map.json` says which
+group uses which function. A group it doesn't know always runs, and `-- learn` brings it up to date.

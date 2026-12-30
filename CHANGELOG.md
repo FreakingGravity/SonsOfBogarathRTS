@@ -12,6 +12,9 @@
 - **Warships.** In the next age a Shipyard builds one kind of ship for each people: airship, burrower, warboat or
   submarine. An army with a ship can reach nations on land, under water and underground. The numbers of all of this are
   in `88_research.json`.
+- **Check the game with one click.** `check_my_pc.bat` plays a short match, runs all tests and leaves a report with frame
+  rates, errors and pictures in `check_reports`. `tests/run_fast.gd` runs several test groups at once and picks those that
+  a change can break. The game itself is unchanged.
 - **Your creature is on the cards.** The game takes the pictures itself. In the lobby, every card shows your creature
   as it would be with that card, and changes when you play one. In the game, your creature stands in the pictures
   of world cards, battle cards, research, relics and ages. New cards get a picture without anybody drawing one.
