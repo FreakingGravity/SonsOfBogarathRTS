@@ -23,6 +23,9 @@ const PLOTS_REACH := 300.0
 const LAY_WAYS := 72
 const LAY_STEP := 8.0
 const LAY_REACH := 720.0
+## See _near_by().
+const BLOCK := 60.0
+const BLOCK_ROOM := 45.0
 ## Houses keep off ground steeper than this, and streets and walls off ground steeper than that.
 const STEEP := 0.30
 const TOO_STEEP := 0.42
@@ -582,7 +585,7 @@ static func sketch(towns: WGTowns, player: int, reach: float) -> Array[PackedVec
 
 
 ## Streets in stretches that stand on good ground, with their lines in cells.
-static func _on_ground(towns: WGTowns, player: int, some: Array[Dictionary]) -> Array[Dictionary]:
+static func _on_ground(towns: WGTowns, player: int, some: Array[Dictionary], near_by := {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var t := towns.towns[player]
 	var home: Vector2 = t.buildings[0].at
@@ -591,7 +594,7 @@ static func _on_ground(towns: WGTowns, player: int, some: Array[Dictionary]) -> 
 		var line := PackedVector2Array()
 		for p: Vector2 in s.line:
 			var cell := home + p / m
-			if towns._stands(t.home, cell) and grade(towns._world, t.home, cell) < TOO_STEEP and not _in_building(towns, cell, 1.0):
+			if towns._stands(t.home, cell) and grade(towns._world, t.home, cell) < TOO_STEEP and not _in_building(towns, cell, 1.0, near_by):
 				line.append(cell)
 				continue
 			if line.size() > 1:
@@ -692,6 +695,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 	var m := world.cell_meters()
 	var home: Vector2 = t.buildings[0].at
 	var salt := salt_of(towns, player)
+	var near_by := _near_by(towns)
 	var ways: Array[PackedVector2Array] = []
 	for line in towns.supply_lines(player):
 		ways.append(line.path)
@@ -730,7 +734,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 		if near:
 			continue
 		var cell: Vector2 = home + at / m
-		if grade(world, t.home, cell) > STEEP or not _free(towns, t, ways, cell, HOUSE * s.size, true):
+		if grade(world, t.home, cell) > STEEP or not _free(towns, t, ways, cell, HOUSE * s.size, true, near_by):
 			continue
 		if not taken.has(key):
 			taken[key] = []
@@ -745,7 +749,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 		while yard_at(yards, salt).length() < out.reach:
 			var to := bend(land, yard_at(yards, salt))
 			var at := Vector2(to.x, to.y)
-			if to.x != INF and _free(towns, t, ways, home + at / m, 15.0, false):
+			if to.x != INF and _free(towns, t, ways, home + at / m, 15.0, false, near_by):
 				out.yards.append({"at": home + at / m, "turn": atan2(at.x, -at.y)})
 			yards += 1
 	var plans := _bent(land, streets(habit, salt, reach, yards))
@@ -766,10 +770,10 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 				line = PackedVector2Array()
 			if line.size() > 1:
 				some.append({"line": line, "wide": s.wide, "kind": s.kind})
-		out.streets.assign(_on_ground(towns, player, some))
+		out.streets.assign(_on_ground(towns, player, some, near_by))
 		return out
 	if count > 0:
-		out.streets.assign(_on_ground(towns, player, plans))
+		out.streets.assign(_on_ground(towns, player, plans, near_by))
 	# The wall, with gates where streets and supply lines pass.
 	if wall != "none":
 		var corners := outline(habit, salt, at_all, wall == "star")
@@ -805,10 +809,10 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 				for j in line.size() - 1:
 					var middle := home + (line[j] + line[j + 1]) * 0.5 / m
 					out.ring.append([line[j], line[j + 1], false])
-					if whole and towns._stands(t.home, middle) and not _in_building(towns, middle, 0.0):
+					if whole and towns._stands(t.home, middle) and not _in_building(towns, middle, 0.0, near_by):
 						out.wall.append([home + line[j] / m, home + line[j + 1] / m, j == 0 and k == 0])
 						out.reach = maxf(out.reach, line[j].length())
-					elif not whole and grade(world, t.home, middle) < TOO_STEEP and towns._stands(t.home, home + line[j] / m) and towns._stands(t.home, home + line[j + 1] / m) and not _in_building(towns, middle, 4.0) and not _on_node(towns, middle, 9.0):
+					elif not whole and grade(world, t.home, middle) < TOO_STEEP and towns._stands(t.home, home + line[j] / m) and towns._stands(t.home, home + line[j + 1] / m) and not _in_building(towns, middle, 4.0, near_by) and not _on_node(towns, middle, 9.0):
 						out.wall.append([home + line[j] / m, home + line[j + 1] / m, j == 0 and k == 0])
 						out.reach = maxf(out.reach, line[j].length())
 	# Fields outside, along the roads that lead away.
@@ -827,7 +831,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 			var fits := true
 			for x: float in [-0.5, 0.0, 0.5]:
 				for y: float in [-0.5, 0.0, 0.5]:
-					fits = fits and _free(towns, t, ways, home + (at + side * x * wide + way * y * 42.0) / m, 6.0, false)
+					fits = fits and _free(towns, t, ways, home + (at + side * x * wide + way * y * 42.0) / m, 6.0, false, near_by)
 			for s in plans:
 				if s.gate:
 					for p: Vector2 in s.line:
@@ -839,7 +843,7 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 
 
 ## True if a house could stand here without being in anybody's way.
-static func _free(towns: WGTowns, t: Dictionary, ways: Array[PackedVector2Array], cell: Vector2, r: float, own: bool) -> bool:
+static func _free(towns: WGTowns, t: Dictionary, ways: Array[PackedVector2Array], cell: Vector2, r: float, own: bool, near_by := {}) -> bool:
 	var m := towns._world.cell_meters()
 	if not towns._stands(t.home, cell):
 		return false
@@ -849,7 +853,7 @@ static func _free(towns: WGTowns, t: Dictionary, ways: Array[PackedVector2Array]
 	var owner := towns.owner_at(cell, t.home)
 	if owner != t.player and (own or owner >= 0):
 		return false
-	if _in_building(towns, cell, r + 3.0) or _on_node(towns, cell, r + 9.0):
+	if _in_building(towns, cell, r + 3.0, near_by) or _on_node(towns, cell, r + 9.0):
 		return false
 	for p in towns._blocked:
 		if cell.distance_to(Vector2(p.x, p.y)) * m < p.z + r:
@@ -861,8 +865,30 @@ static func _free(towns: WGTowns, t: Dictionary, ways: Array[PackedVector2Array]
 	return true
 
 
-static func _in_building(towns: WGTowns, cell: Vector2, room: float) -> bool:
+## The buildings around every place, so that nobody has to ask all of them: squares of BLOCK metres with the buildings
+## that come within BLOCK_ROOM of them.
+static func _near_by(towns: WGTowns) -> Dictionary:
+	var out := {}
 	var m := towns._world.cell_meters()
+	for other in towns.towns:
+		for b: Dictionary in other.buildings:
+			var r := Vector2.ONE * (float(towns.kinds[b.kind].radius) + BLOCK_ROOM)
+			var from := Vector2i(((b.at * m - r) / BLOCK).floor())
+			var to := Vector2i(((b.at * m + r) / BLOCK).floor())
+			for y in range(from.y, to.y + 1):
+				for x in range(from.x, to.x + 1):
+					out.get_or_add(Vector2i(x, y), []).append(b)
+	return out
+
+
+## near_by comes from _near_by() and makes this fast.
+static func _in_building(towns: WGTowns, cell: Vector2, room: float, near_by := {}) -> bool:
+	var m := towns._world.cell_meters()
+	if near_by and room < BLOCK_ROOM:
+		for b: Dictionary in near_by.get(Vector2i((cell * m / BLOCK).floor()), []):
+			if cell.distance_to(b.at) * m < float(towns.kinds[b.kind].radius) + room:
+				return true
+		return false
 	for other in towns.towns:
 		for b: Dictionary in other.buildings:
 			if cell.distance_to(b.at) * m < float(towns.kinds[b.kind].radius) + room:
