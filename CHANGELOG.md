@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A leaderboard.** A slab beside the card book ranks every nation on the island by points for bogarite nodes, goblins, stolen
+  embers and beaten nations. Arrows show who went up or down lately. Point at a nation to see where its points come from, click
+  it for the sea chart, and fold the slab up when it is in the way. The points are `scores` in `90_campaign.json`.
 - **New ways to win an island.** Control more than half of all bogarite nodes for 90 seconds, or beat every other nation by
   taking all embers of its hearth and its other cities. The wins by three embers, by a great city and by time on crystals
   are gone. An army takes a node by standing on it for 15 seconds, and the node stays yours when the army leaves. Banners

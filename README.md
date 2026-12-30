@@ -390,7 +390,8 @@ does to all later ones: `shift` changes the settings of the world, and `cards` a
 `modes` are the kinds of match: `players` are the nations that can win, and `ends` says whether the world ends by itself.
 `claim_seconds` is how long an army needs to take a bogarite node, `reset_seconds` how long most of the nodes have to be kept,
 and `least_nodes` how many a world needs for that way to win. An age with `reset` is left out until a victory leads to it.
-In code, `armies.nodes.owner_of(id)` says who controls a crystal, see `core/wg_nodes.gd`.
+`scores` is what counts on the leaderboard: points for each of the `nodes`, `goblins`, stolen `embers` and beaten nations (`beat`).
+Without it there is no leaderboard. In code, `campaign.ranking()` has every nation in order. `armies.nodes.owner_of(id)` says who controls a crystal, see `core/wg_nodes.gd`.
 
 ## Change the goals
 

@@ -17,6 +17,7 @@
 		"clear_lead": 0.15,
 		"least_lead": 0.5,
 		"grudge_at": 0.6,
+		"scores": {"nodes": 10, "goblins": 1, "embers": 10, "beat": 30},
 		"feats": {
 			"hero_kills": 65,
 			"career_kills": 150,

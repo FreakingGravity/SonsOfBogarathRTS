@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, leaderboard, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "leaderboard", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -5941,6 +5941,109 @@ func _length(way: PackedVector2Array) -> float:
 	for i in way.size() - 1:
 		out += way[i].distance_to(way[i + 1])
 	return out
+
+
+func leaderboard() -> void:
+	var wrong := WGTables.load_default()
+	wrong.campaign = wrong.campaign.duplicate(true)
+	wrong.campaign.scores = {"smell": 3}
+	wrong.validate()
+	ok(wrong.errors.size() == 1, "points for unknown things are reported")
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	ui.dev = false
+	var t: WGTowns = ui._towns
+	var c: WGCampaign = ui._campaign
+	var hud: WGTownHud = ui._town_hud
+	var ranks := hud.ranks
+	var many := t.towns.size()
+
+	# Counting.
+	c.nodes.owners.clear()
+	var before := JSON.stringify(c.to_dict())
+	var list := c.ranking()
+	ok(JSON.stringify(c.to_dict()) == before, "looking at the leaderboard changes nothing")
+	ok(list.size() == many and list.all(func(r): return r.points == t.people(r.player) and r.place >= 1), "every nation is on it, with a point for each goblin")
+	var same := true
+	for i in many - 1:
+		same = same and (list[i].place == list[i + 1].place) == (list[i].points == list[i + 1].points)
+	ok(same and list[0].place == 1, "nations with the same points share a place")
+	var all := c.nodes.all()
+	for i in 5:
+		c.nodes.owners[all[i].id] = 2
+	for i in range(5, 8):
+		c.nodes.owners[all[i].id] = 0
+	list = c.ranking()
+	ok(list[0].player == 2 and list[0].nodes == 5 and list[0].points == 50 + t.people(2) and list[1].player == 0 and list[1].place == 2, "whoever has more nodes is ahead")
+	ranks._marks.clear()
+	ranks.refresh()
+	c._take_ember(0, 1)
+	ok(c.score(0).embers == 1 and c.score(0).points == 40 + t.people(0), "a stolen ember counts")
+	while not c.is_cold(1):
+		c._take_ember(0, 1)
+	c._look_for_defeat(t.towns[1])
+	list = c.ranking()
+	ok(list[0].player == 0 and list[0].beat == 1 and list[-1].player == 1 and list[-1].beaten, "beating a nation puts it last and the winner ahead")
+	ranks.refresh()
+	ok(ranks.climbed(ranks.row_of(0)) == 1 and ranks.climbed(ranks.row_of(2)) == -1, "the arrows know who went up and down")
+	c.clock += WGRankBoard.LOOK_BACK
+	ranks.refresh()
+	c.clock += WGRankBoard.LOOK_BACK
+	ranks.refresh()
+	ok(ranks.climbed(ranks.row_of(0)) == 0, "and forget it after a while")
+
+	# The slab.
+	for i in 3:
+		await process_frame
+	var o: Control = ui._space.overlay
+	var click := func(at: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = at
+		o.gui_input.emit(e)
+		for down in [true, false]:
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = down
+			b.position = at
+			o.gui_input.emit(b)
+	ok(ranks.spots.size() == many + 1, "every nation has a line")
+	for wide in [1280, 1600]:
+		root.size = Vector2i(wide, 860)
+		for i in 3:
+			await process_frame
+		ok(ranks.box.has_area() and not ranks.box.intersects(hud.board.box) and not ranks.box.intersects(hud.book._box) and not hud._shelf.any(func(s): return ranks.box.intersects(s.box)) and not hud._tabs.any(func(s): return ranks.box.intersects(s.box)), "it has a place of its own at %d" % wide)
+	ok(ranks.tell({"nation": 0}).contains("1 nation beaten") and ranks.tell({"nation": 2}).begins_with("Nation 3: 5 bogarite nodes"), "a line says where the points come from")
+	ranks.met = func(who: int) -> bool: return who != 2
+	ok(ranks.name_of(2) == "Unknown" and not ranks.tell({"nation": 2}).contains("node"), "a nation nobody has met keeps its secrets")
+	ranks.met = func(_who: int) -> bool: return true
+	ok(ranks._shown(2).any(func(r): return r.player == 0) and ranks._shown(1)[0].player == 0, "the player is on a short list as well")
+	click.call(ranks.spots[0].box.get_center())
+	for i in 2:
+		await process_frame
+	ok(WGRankBoard.folded and ranks.box.size.y < 50.0, "it folds up")
+	click.call(ranks.spots[0].box.get_center())
+	for i in 2:
+		await process_frame
+	ok(not WGRankBoard.folded, "and opens again")
+	click.call(ranks.spots[1].box.get_center())
+	ok(ui._voyage_hud.visible, "a click on a nation opens the sea chart")
+	ui._voyage_hud.close()
+	ok(WGRankBoard.nth(1) == "1st" and WGRankBoard.nth(2) == "2nd" and WGRankBoard.nth(12) == "12th" and WGRankBoard.nth(23) == "23rd", "places are spelled right")
+	ui.queue_free()
+	root.size = small
+	await process_frame
 
 
 func goals() -> void:

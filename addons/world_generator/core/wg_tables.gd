@@ -698,6 +698,11 @@ func _check_campaign() -> void:
 	else:
 		for key in ["hero_kills", "career_kills", "last_one", "odds", "dig", "birth", "glory_most", "luck_most"]:
 			_check_number(campaign.feats, key, "Campaign feats", 0.0)
+	if not campaign.get("scores", {}) is Dictionary or not campaign.get("scores", {}).keys().all(func(k): return k in WGCampaign.SCORES):
+		errors.append("Campaign: scores must hold points for %s" % ", ".join(WGCampaign.SCORES))
+	else:
+		for key: String in campaign.get("scores", {}):
+			_check_number(campaign.scores, key, "Campaign scores", 0.0)
 	if ages.is_empty():
 		errors.append("Campaign: there must be an age to start in")
 	elif ages[0].get("reset", false):
