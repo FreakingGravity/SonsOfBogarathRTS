@@ -603,5 +603,20 @@ that happens. `armies.order(2, army_id, {"spy": 0})` goes after one that was not
 
 ## Test
 
-`godot --headless --path . --import` once, then
-`godot --headless --path . -s res://tests/run_tests.gd`
+Double-click `check_my_pc.bat` to check the game on your own PC. Close Godot first. It plays a match of a few minutes in
+a window, runs all tests, and leaves a report with frame rates, errors and pictures in `check_reports`. Your campaign
+and your settings are not touched. If it can't find Godot, open the project in Godot once, or drag Godot onto the file.
+
+`tests/run_fast.gd` runs the test groups of `tests/run_tests.gd` several at once, each with its own save folder:
+
+```
+godot --headless --path . -s res://tests/run_fast.gd                  what changed since the last commit
+godot --headless --path . -s res://tests/run_fast.gd -- since main    what changed since a commit or branch
+godot --headless --path . -s res://tests/run_fast.gd -- all           everything
+godot --headless --path . -s res://tests/run_fast.gd -- failed        what failed in the last run
+godot --headless --path . -s res://tests/run_fast.gd -- deck lobby    these groups
+```
+
+Add `list` to see what it would run. What each group says is in `.godot/fast_tests/<group>.log`. New tests are written in
+`run_tests.gd` as before: a function, and its name in the list of groups at the top. `tests/test_map.json` says which
+group uses which function. A group it doesn't know always runs, and `-- learn` brings it up to date.
