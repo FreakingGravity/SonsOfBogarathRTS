@@ -1679,7 +1679,9 @@ func creature_screen() -> void:
 			herd = h
 			break
 	space.look_at_cell(herd.cell, 120.0, true)
-	for i in 400:
+	# The models are made on a thread, and frames without a window can be very short, so this counts time.
+	var patience := Time.get_ticks_msec() + 60000
+	while Time.get_ticks_msec() < patience:
 		await process_frame
 		space.wake()
 		if not space.herds._awake.is_empty() and space.herds._wanted == "":
@@ -1719,7 +1721,8 @@ func creature_screen() -> void:
 	table.press("page", "tail")
 	table.press("hand", "vain_fan")
 	ok(ui._creatures.practice.cards == ["sunken_lamp", "vain_fan"], "cards come from the book")
-	for i in 600:
+	patience = Time.get_ticks_msec() + 60000
+	while Time.get_ticks_msec() < patience:
 		await process_frame
 		if table.settled():
 			break

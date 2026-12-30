@@ -22,7 +22,7 @@ const BY_GODOT: Array[String] = ["_init", "_static_init", "_ready", "_process", 
 	"_unhandled_input", "_unhandled_key_input", "_shortcut_input", "_notification", "_enter_tree", "_exit_tree", "_get_minimum_size",
 	"_make_custom_tooltip", "_has_point", "_get", "_set", "_to_string"]
 ## Files that no test looks at.
-const QUIET: Array[String] = ["export_presets.cfg", ".gitignore", "tests/run_fast.gd", "tests/pc_check.gd", "tests/test_map.json"]
+const QUIET: Array[String] = ["export_presets.cfg", ".gitignore", "tests/test_map.json"]
 
 var root_path := ProjectSettings.globalize_path("res://").trim_suffix("/")
 var groups: PackedStringArray
@@ -104,10 +104,7 @@ func run() -> void:
 			failed.append(g)
 	_write(NOTES + "last.json", JSON.stringify({"seconds": seconds, "failed": failed}, "\t"))
 	if learn:
-		if failed.is_empty():
-			_keep_map(results)
-		else:
-			print("The map stays as it was, because not every group passed.")
+		_keep_map(results)
 		_clear(project)
 	for g in results:
 		results[g].erase("trace")
@@ -135,9 +132,7 @@ func _run_groups(chosen: Array[String], project: String, jobs: int, limit: float
 			var g: String = waiting.pop_front()
 			var saves := base + "/" + g
 			_make_folder(saves)
-			var logs := root_path + "/.godot/fast_tests/" + g + ".log"
-			if FileAccess.file_exists(logs):
-				DirAccess.remove_absolute(logs)
+			var logs := saves + "/said.log"
 			# user:// lies below this folder, so no group sees the files of another, or those of the player.
 			OS.set_environment("APPDATA" if windows else "XDG_DATA_HOME", saves)
 			OS.set_environment("WG_TRACE", saves + "/trace.txt")
@@ -159,6 +154,8 @@ func _run_groups(chosen: Array[String], project: String, jobs: int, limit: float
 			going.erase(g)
 			var code := OS.get_process_exit_code(job.pid) if job.pid > 0 and not late else -1
 			results[g] = _judge(job.log, code, late, took)
+			if FileAccess.file_exists(job.log):
+				DirAccess.copy_absolute(job.log, root_path + "/.godot/fast_tests/" + g + ".log")
 			var trace := base + "/" + g + "/trace.txt"
 			results[g].trace = FileAccess.get_file_as_string(trace) if FileAccess.file_exists(trace) else ""
 			print("%s %s, %d checks, %.0f s" % ["ok    " if results[g].passed else "FAILED", g, results[g].checks, took])
@@ -267,6 +264,9 @@ func _groups_for(f: String, change: Dictionary, since: String, parts: Dictionary
 		return _test_groups(_touched(now, change.new) + _touched(_old(f, since), change.old), parts)
 	if f.begins_with("tests/broken_tables/"):
 		return ["basics"]
+	if f.begins_with("tests/") and f.ends_with(".gd"):
+		# A tool like this one.
+		return []
 	if not f.begins_with(CODE) or f.ends_with("plugin.cfg") or map.get("uses", {}).is_empty():
 		return ["*"]
 	f = f.trim_suffix(".import")
@@ -540,14 +540,16 @@ func _with_notes(code: String, short: String) -> String:
 func _keep_map(results: Dictionary) -> void:
 	var uses := {}
 	var seconds := {}
-	for i in groups.size():
-		seconds[groups[i]] = roundi(results[groups[i]].seconds)
-		for line: String in results[groups[i]].trace.split("\n", false):
+	# A group that failed may have stopped early. It stays unknown, so it always runs.
+	var known := Array(groups).filter(func(g): return results[g].passed)
+	for i in known.size():
+		seconds[known[i]] = roundi(results[known[i]].seconds)
+		for line: String in results[known[i]].trace.split("\n", false):
 			var of: Dictionary = uses.get_or_add(line.get_slice(":", 0), {})
 			var part := line.get_slice(":", 1).strip_edges()
 			of[part] = (of[part] + " " if of.has(part) else "") + str(i)
-	_write(MAP, JSON.stringify({"groups": Array(groups), "seconds": seconds, "uses": uses}, "\t", true) + "\n")
-	print("Learned what every group uses.")
+	_write(MAP, JSON.stringify({"groups": known, "seconds": seconds, "uses": uses}, "\t", true) + "\n")
+	print("Learned what %d of %d groups use." % [known.size(), groups.size()])
 
 
 func _names(numbers: String) -> Array:
