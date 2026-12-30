@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, research, warships. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "research", "warships"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2561,7 +2561,7 @@ func battles() -> void:
 	var chief := c.chief_of(0)
 	ok(c.order(0, 0, "guard", 1) != "" and c.order(0, 0, "steer", Vector2.ZERO) != "", "shouting only covers go and attack")
 	c.groups[0].at = chief.at + Vector2(400, 0)
-	ok(c.order(0, 0, "go", f.middle).contains("hear"), "shouting does not carry far")
+	ok(c.order(0, 0, "go", f.middle).contains("earshot"), "shouting does not carry far")
 	c.groups[0].at = chief.at
 	var why := c.order(0, 0, "go", f.middle)
 	c.pass_time(4.0)
@@ -3742,6 +3742,7 @@ func spies() -> void:
 	t.clock = clock
 	t.sharp = []
 	t.towns[them].war.ideas.third_eye = 1.0
+	a.research.refresh(t.towns[them])
 	ok("eyes" in sp.senses(them), "true sight can be thought of")
 	t.towns[them].war.ideas.erase("third_eye")
 	for i in t._world.biomes.size():
@@ -5226,3 +5227,212 @@ func _length(way: PackedVector2Array) -> float:
 	for i in way.size() - 1:
 		out += way[i].distance_to(way[i + 1])
 	return out
+
+
+## The research tree: three branches, a building for each, and the next age at the end.
+func research() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables are fine: %s" % tables.errors)
+	var round_about := WGTables.load_default()
+	round_about.add_data({"ideas": [{"id": "thick_skin", "needs": "hive_mind"}], "town_buildings": [{"id": "pool", "idea": "nonsense"}]})
+	round_about.validate()
+	ok(round_about.errors.size() >= 2, "ideas that need each other, or don't exist, are refused")
+	var w := build({"world_seed": 5})
+	var crystals := WGBogarite.new(w, tables)
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, crystals)
+	var c := WGCampaign.new(tables)
+	c.open(a, w.config)
+	var r := a.research
+	var me: Dictionary = t.towns[0]
+	var rich := func(): me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}; crystals.nations[0].power = 150.0
+	rich.call()
+	for n in t.towns:
+		n.auto = false
+		n.war.rest = 100000.0
+	ok("Elder Stone" in r.refusal(0, "tapping"), "the tech branch needs an Elder Stone")
+	ok("Brood Pool" in r.refusal(0, "thick_skin"), "evolution needs a Brood Pool")
+	ok("Refinery" in r.refusal(0, "crystal_lore"), "bogarite needs a refinery")
+	ok("Tapping" in t.lacks(0, "tower") and "Tapping" in t.lacks(0, "refinery"), "bogarite buildings have to be researched first")
+	ok(t.lacks(0, "pool") == "", "a pool can be built right away")
+	t._add_building(me, "rock", t._choose_spot(me, "rock"), 1.0)
+	t._add_building(me, "pool", t._choose_spot(me, "pool"), 1.0)
+	ok(t.lacks(0, "rock") == "You can build only one.", "one research building of each kind")
+	ok(a.study(0, "tapping") == "" and a.study(0, "thick_skin") == "" and a.study(0, "fourth_name") != "", "two branches are studied at once, each one idea at a time")
+	for i in 80:
+		a.pass_time(1.0)
+	ok(a.knows(0, "tapping") and a.knows(0, "thick_skin"), "both are learned")
+	ok(a.setup_of({"type": "kingdom", "seed": 1, "at": Vector2.ONE, "sides": [{"player": 0, "army": -1}, {"player": 1, "army": -1}]}).sides.size() == 2 and me.war.gains.gang.health > 1.1, "thick skin counts for the gangs")
+	# Towers on crystals.
+	rich.call()
+	crystals.nations[0].power = 0.0
+	var spots := t.places(0, "tower")
+	ok(not spots.is_empty(), "there is a crystal to build on inside the border")
+	ok(t.build(0, "tower", t.hearth(0).at) != "", "a tower only stands on a crystal")
+	if spots:
+		ok(t.build(0, "tower", spots[0].at, spots[0]) == "", "a tower goes up on it: %s" % t.refusal(0, "tower", spots[0].at))
+		ok(t.places(0, "tower").all(func(p): return p.at != spots[0].at), "and nobody can build a second one there")
+		for i in 120:
+			a.pass_time(1.0)
+		ok(crystals.towers.size() == 1 and crystals.nations[0].power > 3.0 and a.works.income(0) > 5.0, "it gathers bogarite by itself (%.1f, %.1f a minute)" % [crystals.nations[0].power, a.works.income(0)])
+	# More buildings, more at once.
+	rich.call()
+	t._add_building(me, "refinery", t._choose_spot(me, "refinery"), 1.0)
+	ok(a.study(0, "second_circle") == "" and a.study(0, "crystal_lore") == "" and crystals.nations[0].power == 135.0, "ideas cost bogarite")
+	for i in 105:
+		a.pass_time(1.0)
+	ok(r.most_halls(0) == 2 and t.lacks(0, "rock") == "", "The Second Circle allows a second building")
+	ok(crystals.towers.values().all(func(o): return o.tier == 1), "Crystal Lore makes the towers better")
+	t._add_building(me, "rock", t._choose_spot(me, "rock"), 1.0)
+	rich.call()
+	ok(a.study(0, "fourth_name") == "" and a.study(0, "talking_drums") == "" and a.study(0, "spare_hat") != "", "two Elder Stones study two ideas")
+	# Saved on the way.
+	var saved := WGTowns.from_dict(bytes_to_var(var_to_bytes(t.to_dict())), w, tables)
+	var again := WGArmies.new(saved, tables, WGBogarite.from_dict(crystals.to_dict(), w, tables))
+	ok(again.research.studies(0, "tech").size() == 2 and again.towns.gained(0, "halls") == 1, "studies are saved")
+	saved.towns[0].war.erase("studies")
+	saved.towns[0].war.study = "fourth_name"
+	ok(WGArmies.new(saved, tables, null).research.studies(0, "tech") == ["fourth_name"], "older saves keep what they studied")
+	# To the end.
+	var ways: int = t.nature(0).get("ways", []).size()
+	var stirred: Array = []
+	c.stirred.connect(func(n): stirred.append(n))
+	ok("Requires" in r.refusal(0, "next_age"), "the next age is at the very end")
+	var guard := 0
+	while not a.knows(0, "next_age") and guard < 3000:
+		rich.call()
+		for i in tables.ideas:
+			a.study(0, i.id)
+		a.pass_time(1.0)
+		guard += 1
+	print("the whole tree takes %d minutes with nothing to wait for" % (guard / 60))
+	ok(a.knows(0, "next_age") and t.age_of(0) == 1 and t.age == 0 and t.age_of(1) == 0, "only this nation is in the next age")
+	ok(t.boon(0, "gather") > 1.1 and t.boon(1, "gather") == 1.0, "and has what the age gives")
+	ok(t.nature(0).ways.size() == ways + 1, "its people have learned another way")
+	ok(stirred.size() >= 1, "the world answers all this learning")
+	ok(t.lacks(0, "shipyard") == "" and "Copper Age" in t.lacks(1, "shipyard"), "now it can build a shipyard")
+	# Spheres and the shrine.
+	t._add_building(me, "assembly", t._choose_spot(me, "assembly"), 1.0)
+	t._add_building(me, "shrine", t._choose_spot(me, "shrine"), 1.0)
+	var due: Array = []
+	crystals.world_due.connect(func(p): due.append(p))
+	for i in 240:
+		rich.call()
+		a.pass_time(1.0)
+	ok(due == [0], "three spheres make the world listen, once")
+	ok(not a.works.switch_assembly(0) and me.buildings.any(func(b): return b.get("off", false)), "the assembly can be paused")
+
+
+## Warships: which kind, how far they get, and how they fight.
+func warships() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5, "homes": ["land", "sea", "deep", "land"]})
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables, WGBogarite.new(w, tables))
+	a.ages = tables.ages.map(func(x): return x.battle)
+	for n in t.towns:
+		n.auto = false
+	var natures: Array = []
+	for n in t.towns:
+		natures.append({})
+	t.natures = natures
+	var by_home := {}
+	for n in t.towns:
+		by_home[n.home] = n.player
+	ok(by_home.size() == 3, "somebody lives in every place")
+	var plain := {"ways": [], "pace": 1.0, "swim": 1.0, "fight": {}}
+	ok(a.ships.kind_of(by_home.land) == "longboat" and a.ships.kind_of(by_home.sea) == "submarine" and a.ships.kind_of(by_home.deep) == "burrower", "every home has its own warship")
+	for home: String in by_home:
+		var me: int = by_home[home]
+		_rich(t, a, me)
+		t.towns[me].war.ideas.next_age = 1.0
+		t.towns[me].era = 1
+		a.research.refresh(t.towns[me])
+		a.bogarite.nations[me].power = 1000.0
+		var one: Dictionary = a.armies(me)[0]
+		var kind := a.ships.kind_of(me)
+		ok("Shipyard" in a.recruit_refusal(me, one.id, kind), "%s: a warship needs a shipyard" % home)
+		t._add_building(t.towns[me], "shipyard", t._choose_spot(t.towns[me], "yard"), 1.0)
+		for wrong: String in ["airship", "burrower", "longboat", "submarine"]:
+			if wrong != kind:
+				ok(a.recruit_refusal(me, one.id, wrong) != "", "%s: no %s" % [home, wrong])
+		ok(a.recruit(me, one.id, kind) == "" and "One warship" in a.recruit_refusal(me, one.id, kind), "%s: one %s for an army: %s" % [home, kind, a.recruit_refusal(me, one.id, kind)])
+		ok(a.recruit(me, one.id, "clubs") == "", "%s: clubs go along" % home)
+		for c in one.cards:
+			c.done = 1.0
+	# Everywhere from everywhere, with every kind of ship.
+	for home: String in by_home:
+		for how: String in ["longboat", "airship", "submarine", "burrower"]:
+			var me: int = by_home[home]
+			var one: Dictionary = a.armies(me)[0]
+			for c in one.cards:
+				if tables.gangs.any(func(g): return g.id == c.kind and g.has("ship")):
+					c.kind = how
+			for there: String in by_home:
+				if there == home:
+					continue
+				var target := {"player": by_home[there], "town": true}
+				ok(a.order_refusal(me, one.id, target) == "", "%s from %s reaches %s: %s" % [how, home, there, a.order_refusal(me, one.id, target)])
+	# One whole trip.
+	var me: int = by_home.land
+	var one: Dictionary = a.armies(me)[0]
+	for c in one.cards:
+		if a.kinds[c.kind].has("ship"):
+			c.kind = "longboat"
+	var due: Array = []
+	a.battle_due.connect(func(war): due.append(war))
+	for there: String in ["sea", "deep"]:
+		due.clear()
+		ok(a.order(me, one.id, {"player": by_home[there], "town": true}) == "", "to the %s" % there)
+		var guard := 0
+		while due.is_empty() and guard < 1500:
+			a.pass_time(1.0)
+			guard += 1
+		ok(due.size() == 1 and due[0].type == "town" and due[0].home == there, "it takes %d seconds to storm a town in the %s" % [guard, there])
+		if due.is_empty():
+			return
+		var b := a.begin(due[0])
+		ok(b.field.home == ("land" if there == "deep" else there) and b.field.deep == (there == "deep"), "the battle is fought there")
+		b.play_out()
+		one.cards.map(func(c): c.left = 1.0)
+		a.settle(due[0], {"winner": 0, "best": {}, "fates": []})
+		ok(one.job.do == "home", "and then they go home")
+		guard = 0
+		while not a.is_home(me, one) and guard < 1500:
+			a.pass_time(1.0)
+			guard += 1
+		ok(a.is_home(me, one) and not one.has("on") and t._stands("land", one.at), "they are back home after %d seconds" % guard)
+	# Without the ship nobody goes anywhere, and whoever loses it abroad still gets home.
+	a.order(me, one.id, {"player": by_home.sea, "town": true})
+	for i in 60:
+		a.pass_time(1.0)
+	one.cards = one.cards.filter(func(c): return not a.kinds[c.kind].has("ship"))
+	a.order(me, one.id, {"home": true})
+	for i in 900:
+		a.pass_time(1.0)
+	ok(a.is_home(me, one) and not one.has("on"), "an army without its ship finds its way back")
+	ok("warship" in a.order_refusal(me, one.id, {"player": by_home.sea, "town": true}), "on foot nobody gets into the sea")
+	# How they fight.
+	var f := WGBattleField.cut(w, t.hearth(me).at, "land", Vector2.RIGHT, [], 0.0)
+	for kind: String in ["airship", "burrower", "longboat", "submarine"]:
+		var won := 0
+		var kills := 0
+		var even := 0
+		for i in 8:
+			var b := _battle(f, tables, "kingdom", [kind, "clubs"], ["clubs", "slings", "clubs"], 100 + i)
+			_play(b)
+			ok(b.stage == "over", "%s: a battle ends" % kind)
+			won += int(b.winner == 0)
+			even += int(b.winner < 0)
+			kills += b.groups[0].kills
+		print("%s with clubbers against three gangs: won %d and drew %d of 8, %.1f kills" % [kind, won, even, kills / 8.0])
+		ok(kills > 8, "%s does something" % kind)
+		var x := _battle(f, tables, "kingdom", [kind, "clubs"], ["clubs", "slings", "clubs"], 5)
+		var y := _battle(f, tables, "kingdom", [kind, "clubs"], ["clubs", "slings", "clubs"], 5)
+		_play(x)
+		_play(y)
+		ok(x.digest() == y.digest(), "%s: the same battle twice" % kind)
+	var b := _battle(f, tables, "kingdom", ["airship"], ["clubs"])
+	b.ready(0)
+	b.ready(1)
+	ok(b.groups[0].flies and b.refusal(1, b.groups.filter(func(g): return g.side == 1)[0].id, "hit", 0) != "", "clubs can't reach an airship")

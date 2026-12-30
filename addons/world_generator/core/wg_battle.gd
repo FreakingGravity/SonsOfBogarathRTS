@@ -17,13 +17,15 @@ signal happened(side: int, what: String, group: int)
 
 const STEP := 0.2
 const TYPES: PackedStringArray = ["kingdom", "town", "bogarite", "ambush"]
-const ACTS: PackedStringArray = ["line", "skirmish", "wall", "sneak", "rage", "drum", "mob", "haul", "chief", "trample"]
+const ACTS: PackedStringArray = ["line", "skirmish", "wall", "sneak", "rage", "drum", "mob", "haul", "chief", "trample", "ship"]
 const ORDERS: PackedStringArray = ["go", "hit", "guard", "back", "steer"]
 const EFFECTS: PackedStringArray = ["nerve", "heal", "hurt", "slow", "haste", "hide", "blind", "forget", "refill"]
 ## Metres that a thrown stone flies in a second.
 const STONE_SPEED := 150.0
 ## How close hidden gangs are found out.
 const FOUND := 42.0
+## A warship under water shows itself for so many seconds after a shot.
+const SEEN := 5.0
 
 var rules := {}
 var kinds := {}
@@ -42,6 +44,8 @@ var groups: Array[Dictionary] = []
 var effects: Array[Dictionary] = []
 ## Stones in the air: { from, to, at (0 to 1), long, foe, folk, hurt, side }.
 var stones: Array[Dictionary] = []
+## Where something went off: { at, r, time }.
+var bursts: Array[Dictionary] = []
 ## Those who fell: { at, yaw, kind, side, time }.
 var fallen: Array[Dictionary] = []
 ## "muster" until both sides are ready, then "fight", then "over".
@@ -85,6 +89,7 @@ func _init(war := {}, on: WGBattleField = null, tables: WGTables = null) -> void
 		var firm := float(lead.get("steady", 1.0))
 		sides.append({"player": from.player, "arms": from.get("arms", {}), "auto": from.get("auto", true), "talk": talk, "hand": [], "deck": _shuffled(i), "next_card": 3.0, "rest": 0.0,
 			"ready": false, "points": 0.0, "stunned": 0.0, "think": 2.0 + i})
+		_age = from.get("age", war.get("age", {}))
 		for card: Dictionary in from.gangs:
 			_add_group(i, card.kind, card.get("card"), float(card.get("left", 1.0)), _firmer(card.get("boon", {}), firm))
 		_add_group(i, "chief", null, 1.0, lead.get("boon", {}))
@@ -153,7 +158,8 @@ func _add_group(side: int, kind: String, card: Variant, left := 1.0, boon := {})
 	var count := maxi(roundi(int(k.folk) * left), 1)
 	var g := {"id": groups.size(), "side": side, "kind": kind, "k": k, "card": card, "at": Vector2.ZERO, "path": PackedVector2Array(), "folk": [], "mode": "walk", "foe": -1,
 		"order": {}, "heard": {}, "beat": false, "nerve": 1.0, "hidden": false, "lurks": type == "ambush" and side == 0, "stones": int(k.get("stones", 0)), "clock": 0.0,
-		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": count, "whole": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0}
+		"think": groups.size() * 0.1, "out": "", "kills": 0, "facing": Vector2.UP, "size": count, "whole": int(k.folk), "run": Vector2.ZERO, "dizzy": 0.0,
+		"flies": k.get("ship", "") == "air", "shot": -99.0}
 	for i in count:
 		g.folk.append({"at": Vector2.ZERO, "was": Vector2.ZERO, "yaw": 0.0, "gone": 0.0, "health": float(k.health), "wait": WGHash.unit(_seed, 9511, g.id, i), "aim": -1, "stuck": 0.0})
 	groups.append(g)
@@ -164,7 +170,7 @@ func _line_up(side: int) -> void:
 	var here := field.starts[side]
 	var way := (field.starts[1 - side] - here).normalized()
 	var mine := groups.filter(func(g): return g.side == side)
-	var place := {"wall": 0, "line": 1, "trample": 1, "rage": 1, "haul": 1, "mob": 2, "sneak": 2, "skirmish": 3, "drum": 3, "chief": 4}
+	var place := {"wall": 0, "line": 1, "trample": 1, "rage": 1, "haul": 1, "mob": 2, "sneak": 2, "skirmish": 3, "drum": 3, "ship": 3, "chief": 4}
 	mine.sort_custom(func(a, b): return place[a.k.act] < place[b.k.act])
 	for i in mine.size():
 		var g: Dictionary = mine[i]
@@ -338,6 +344,8 @@ func refusal(side: int, id: int, what: String, target: Variant = null) -> String
 			return "No unit there."
 		if (what == "hit") == (groups[target].side == side):
 			return "Invalid target."
+		if what == "hit" and groups[target].flies and not g.k.has("range"):
+			return "Only stones and shots reach it up there."
 	elif what in ["go", "steer"] and not target is Vector2:
 		return "Choose a place."
 	return ""
@@ -518,8 +526,10 @@ func _hides(g: Dictionary) -> bool:
 	if g.mode in ["fight", "flee", "wild"]:
 		g.lurks = false
 		return false
-	if g.lurks:
+	if g.lurks or g.mode == "dive":
 		return true
+	if g.k.get("ship", "") == "dive":
+		return clock - g.shot > SEEN
 	return g.k.get("hides", false) and field.woods(g.at)
 
 
@@ -559,7 +569,7 @@ func _pick(g: Dictionary, within: float, worth := func(_o, far): return far) -> 
 		if o.side == g.side or o.out != "":
 			continue
 		var far: float = g.at.distance_to(o.at)
-		if far > within or (o.mode == "flee" and far > 70.0):
+		if far > within or (o.mode == "flee" and far > 70.0) or o.mode == "dive" or (o.flies and not g.k.has("range")):
 			continue
 		if o.hidden and far > FOUND:
 			continue
@@ -578,6 +588,9 @@ func _go(g: Dictionary, to: Vector2) -> void:
 		return
 	if not g.path.is_empty() and g.path[-1].distance_to(to) < 12.0:
 		return
+	if g.flies or g.mode == "dive":
+		g.path = PackedVector2Array([to])
+		return
 	g.path = field.way(g.at, to)
 
 
@@ -588,7 +601,7 @@ func _think(g: Dictionary, k: Dictionary) -> void:
 			_set_mode(g, "walk")
 			happened.emit(g.side, "rally", g.id)
 		return
-	if not g.order.is_empty() and g.mode not in ["wild", "gasp", "charge"]:
+	if not g.order.is_empty() and g.mode not in ["wild", "gasp", "charge", "dive"]:
 		_obey(g, k)
 		return
 	match k.act:
@@ -601,6 +614,7 @@ func _think(g: Dictionary, k: Dictionary) -> void:
 		"mob": _think_mob(g)
 		"haul": _go(g, field.starts[0])
 		"trample": _think_trample(g, k)
+		"ship": _think_ship(g, k)
 
 
 func _attack(g: Dictionary, foe: int) -> void:
@@ -648,6 +662,8 @@ func _obey(g: Dictionary, k: Dictionary) -> void:
 					g.path = PackedVector2Array()
 			elif k.act == "trample":
 				_charge(g, k, o.to)
+			elif k.has("dive_seconds"):
+				_dive(g, o.to)
 			else:
 				_attack(g, o.to)
 		"guard":
@@ -902,6 +918,81 @@ func _think_trample(g: Dictionary, k: Dictionary) -> void:
 		_idle(g)
 
 
+## An airship hangs over the foe it bombs, a boat and a submarine keep their distance, and a burrower goes for the
+## thickest crowd from below.
+func _think_ship(g: Dictionary, k: Dictionary) -> void:
+	if k.has("dive_seconds"):
+		if g.mode == "dive":
+			if g.clock >= float(k.dive_seconds) or g.foe < 0 or g.at.distance_to(groups[g.foe].at) < 12.0:
+				_surface(g, k)
+			else:
+				_go(g, groups[g.foe].at)
+			return
+		if g.mode == "up" and g.clock < float(k.up_seconds):
+			var close := _pick(g, 60.0)
+			g.foe = close
+			return
+		var prey := _pick(g, 999.0 if not g.lurks else 130.0, func(o, far): return far * (0.6 if o.folk.size() > 4 else 1.2))
+		if prey >= 0:
+			_dive(g, prey)
+		else:
+			_idle(g)
+		return
+	if not g.flies:
+		var near := _pick(g, 52.0, func(o, far): return far if not o.k.has("range") else INF)
+		if near >= 0 and _gap(g, groups[near]) < 30.0:
+			_attack(g, near)
+			return
+	_set_mode(g, "walk")
+	var foe := _pick(g, 999.0 if g.flies else float(k.range) + 90.0, func(o, far): return far * (0.7 if o.mode in ["fight", "pick_up"] else 1.0) * (0.8 if o.k.act == "ship" else 1.0))
+	if foe < 0:
+		_idle(g)
+		return
+	g.foe = foe
+	if g.at.distance_to(groups[foe].at) > float(k.range) * (0.4 if g.flies else 0.9):
+		_go(g, groups[foe].at)
+	else:
+		g.path = PackedVector2Array()
+
+
+func _dive(g: Dictionary, foe: int) -> void:
+	if g.mode == "dive" or (g.mode == "up" and g.clock < float(g.k.up_seconds)):
+		return
+	g.foe = foe
+	_set_mode(g, "dive")
+	g.path = PackedVector2Array()
+	happened.emit(g.side, "dive", g.id)
+
+
+## Out of the ground, right under whoever stands there.
+func _surface(g: Dictionary, k: Dictionary) -> void:
+	_set_mode(g, "up")
+	g.path = PackedVector2Array()
+	g.at = field.near(g.at)
+	for f: Dictionary in g.folk:
+		f.at = g.at
+	_burst(g.at, float(k.blast), float(k.hurt), g)
+	happened.emit(g.side, "surface", g.id)
+
+
+## Hits everybody of the other side around a place, the closest hardest. Whoever is up in the air or under the ground is safe.
+func _burst(at: Vector2, r: float, hurt: float, by: Dictionary) -> void:
+	bursts.append({"at": at, "r": r, "time": clock})
+	if bursts.size() > 24:
+		bursts.pop_front()
+	for o in groups:
+		if o.side == by.side or o.out != "" or o.flies or o.mode == "dive" or o.at.distance_to(at) > r + 60.0:
+			continue
+		var struck := false
+		for i in range(o.folk.size() - 1, -1, -1):
+			var far: float = o.folk[i].at.distance_to(at) if o.out == "" else INF
+			if far < r and _roll() < 0.85:
+				struck = true
+				_hurt(o, i, hurt * (1.0 - 0.5 * far / r), by)
+		if struck:
+			o.nerve = maxf(o.nerve - 0.08 / clampf(float(o.k.steady), 0.5, 4.0), 0.0)
+
+
 ## In a straight line through a gang and out on the other side. The run-up has to be long enough.
 func _charge(g: Dictionary, k: Dictionary, foe: int) -> void:
 	if g.mode == "charge" and not g.path.is_empty() and g.clock < 9.0:
@@ -936,12 +1027,14 @@ func _pace(g: Dictionary, k: Dictionary) -> float:
 		"flee": out *= 1.2
 		"charge", "wild": out *= 1.45
 		"pounce": out *= 1.2
+		"dive": out *= 1.6
+		"up": out = 0.0
 	return out * (1.12 if g.beat else 1.0)
 
 
 func _move(g: Dictionary, k: Dictionary) -> void:
 	var pace := _pace(g, k)
-	var fights: bool = g.mode == "fight" and g.foe >= 0
+	var fights: bool = g.mode in ["fight", "up"] and g.foe >= 0
 	# The middle of a gang walks ahead, and its people keep to their places around it.
 	if not fights and not g.path.is_empty():
 		var lag := 0.0
@@ -971,7 +1064,7 @@ func _move(g: Dictionary, k: Dictionary) -> void:
 				f.aim = _closest_of(foe, f.at)
 			var at: Vector2 = foe.folk[f.aim].at
 			var far: float = f.at.distance_to(at)
-			var arm := float(rules.arm) + (8.0 if k.has("animal") or foe.k.has("animal") else 0.0)
+			var arm := float(rules.arm) + (8.0 if k.has("animal") or foe.k.has("animal") else 0.0) + (14.0 if k.has("ship") or foe.k.has("ship") else 0.0)
 			if far > arm * 0.8:
 				_walk(g, f, at, minf(rate, far - arm * 0.6))
 			else:
@@ -987,7 +1080,7 @@ func _move(g: Dictionary, k: Dictionary) -> void:
 				_trample(g, k, f)
 		if i < g.folk.size():
 			middle += f.at
-	if fights and not g.folk.is_empty():
+	if fights and g.mode != "up" and not g.folk.is_empty():
 		g.at = field.near(middle / g.folk.size())
 		if foe:
 			g.facing = (foe.at - g.at).normalized() if foe.at.distance_to(g.at) > 1.0 else g.facing
@@ -1020,6 +1113,11 @@ func _walk(g: Dictionary, f: Dictionary, to: Vector2, reach: float) -> void:
 		return
 	way /= far
 	reach = minf(reach, far)
+	if g.flies or g.mode == "dive":
+		f.yaw = lerp_angle(f.yaw, _yaw(way, f.yaw), 0.25)
+		f.gone += reach
+		f.at += way * reach
+		return
 	# Slides along whatever is in the way.
 	for turn: float in [0.0, 0.8, -0.8, 1.5, -1.5]:
 		var next: Vector2 = f.at + way.rotated(turn) * reach
@@ -1060,7 +1158,7 @@ func _strike(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary, i: in
 	if _roll() < luck:
 		_hurt(foe, i, hurt, g)
 	# Nobody lets himself be hit for free.
-	if foe.out == "" and foe.mode in ["walk", "pick_up", "hide"] and not fk.act in ["sneak", "trample", "haul"] and foe.order.get("do", "") != "steer" and not (fk.has("keep") and foe.clock > 2.0):
+	if foe.out == "" and foe.mode in ["walk", "pick_up", "hide"] and not fk.act in ["sneak", "trample", "haul", "ship"] and foe.order.get("do", "") != "steer" and not (fk.has("keep") and foe.clock > 2.0):
 		foe.foe = g.id
 		_set_mode(foe, "fight")
 
@@ -1080,7 +1178,7 @@ func _throw(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary) -> voi
 	var luck := float(k.throw) * (0.55 if field.woods(foe.at) else 1.0) * (1.0 if g.path.is_empty() else 0.55) + clampf(high * 0.02, -0.1, 0.15)
 	var fk: Dictionary = foe.k
 	var other: Dictionary = foe.folk[i]
-	if fk.has("animal"):
+	if fk.has("animal") or fk.has("ship"):
 		# Hard to miss.
 		luck = maxf(luck * 1.6, 0.5)
 	if Vector2(-sin(other.yaw), -cos(other.yaw)).dot((f.at - to).normalized()) > 0.0:
@@ -1088,7 +1186,9 @@ func _throw(g: Dictionary, k: Dictionary, f: Dictionary, foe: Dictionary) -> voi
 	var hits := _roll() < luck
 	if not hits:
 		to += Vector2.from_angle(_roll() * TAU) * 14.0
-	stones.append({"from": f.at, "to": to, "at": 0.0, "long": maxf(f.at.distance_to(to) / STONE_SPEED, 0.2), "foe": foe.id if hits else -1, "folk": other, "hurt": float(k.hurt), "by": g.id})
+	stones.append({"from": f.at, "to": to, "at": 0.0, "long": maxf(f.at.distance_to(to) / STONE_SPEED, 0.2), "foe": foe.id if hits else -1, "folk": other, "hurt": float(k.hurt), "by": g.id, "blast": float(k.get("blast", 0.0))})
+	if k.has("ship"):
+		g.shot = clock
 	# One bag for the whole gang.
 	if i % 4 == 0 or f == g.folk[0]:
 		g.stones -= 1
@@ -1100,6 +1200,10 @@ func _fly() -> void:
 		if s.at < 1.0:
 			continue
 		stones.erase(s)
+		if s.blast > 0.0:
+			_burst(s.to, s.blast, s.hurt, groups[s.by])
+			if not (s.foe >= 0 and groups[s.foe].flies):
+				continue
 		if s.foe >= 0 and groups[s.foe].out == "":
 			var i: int = groups[s.foe].folk.find(s.folk)
 			if i >= 0:
@@ -1109,7 +1213,7 @@ func _fly() -> void:
 ## Beasts at a run hit whatever stands in the way. Wild ones don't care whose it is.
 func _trample(g: Dictionary, k: Dictionary, f: Dictionary) -> void:
 	for o in groups:
-		if o == g or o.out != "" or (o.side == g.side and g.mode != "wild") or o.at.distance_to(f.at) > 75.0:
+		if o == g or o.out != "" or (o.side == g.side and g.mode != "wild") or o.flies or o.mode == "dive" or o.at.distance_to(f.at) > 75.0:
 			continue
 		for i in range(o.folk.size() - 1, -1, -1):
 			if o.out == "" and f.at.distance_to(o.folk[i].at) < 17.0 and _roll() < float(k.trample) * STEP * 2.6:
@@ -1118,7 +1222,7 @@ func _trample(g: Dictionary, k: Dictionary, f: Dictionary) -> void:
 
 
 func _hurt(g: Dictionary, i: int, much: float, by: Dictionary) -> void:
-	if g.out != "" or i >= g.folk.size():
+	if g.out != "" or i >= g.folk.size() or g.mode == "dive":
 		return
 	var f: Dictionary = g.folk[i]
 	f.health -= much
@@ -1157,7 +1261,7 @@ func at_heart() -> Array[int]:
 	var out: Array[int] = [0, 0]
 	var r := float(type_rules().get("heart", 0.0))
 	for g in groups:
-		if g.out == "" and not g.mode in ["flee", "wild"]:
+		if g.out == "" and not g.mode in ["flee", "wild", "dive"] and not g.flies:
 			for f: Dictionary in g.folk:
 				if f.at.distance_to(heart) < r:
 					out[g.side] += 1

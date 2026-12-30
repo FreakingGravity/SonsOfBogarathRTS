@@ -34,7 +34,6 @@ const DIZZY := 1.2
 const OLD: PackedStringArray = ["arm", "health", "foe", "known", "leg"]
 ## Room that buildings leave around other things, in metres.
 const SHRINE_ROOM := 44.0
-const WORKSHOP_ROOM := 24.0
 const NODE_ROOM := 16.0
 ## What counts as close to a town that is about to start, in metres.
 const NEARBY := 500.0
@@ -61,6 +60,12 @@ var sharp: Array = []
 var natures: Array = []: set = _set_natures
 ## The number of the age, from 0. Only the looks of the towns follow from it.
 var age := 0
+## The power a nation has gathered counts as something it can pay with, under the name "bogarite". Set by WGArmies.
+var bogarite: WGBogarite
+## The names of ideas, by id.
+var idea_names := {}
+var _age_names: PackedStringArray = []
+var _grown := {}
 
 ## What was gathered from each place, by cell.
 var _taken := {}
@@ -95,6 +100,10 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 		for b in tables.town_buildings:
 			kinds[b.id] = b
 		makes = WGMakes.new(self, tables)
+		for i in tables.ideas:
+			idea_names[i.id] = i.name
+		for a in tables.ages:
+			_age_names.append(a.name)
 	if world and exists():
 		use(world)
 		for s in world.starts:
@@ -125,10 +134,6 @@ func use(world: WGWorld) -> void:
 	for r in world.resources:
 		if r.layer == layer_at(r.pos) and rules.gives.has(r.id):
 			_nodes[r.pos] = {"id": r.id, "good": rules.gives[r.id], "amount": r.amount}
-	for s in world.shrines:
-		_blocked.append(Vector3(s.pos.x + 0.5, s.pos.y + 0.5, SHRINE_ROOM))
-		for spot in WGBogarite.workshop_spots(world, s):
-			_blocked.append(Vector3(spot.x, spot.y, WORKSHOP_ROOM))
 	for c in world.crystals:
 		if c.layer == layer_at(c.pos):
 			_blocked.append(Vector3(c.pos.x + 0.5, c.pos.y + 0.5, SHRINE_ROOM))
@@ -369,7 +374,84 @@ func nodes() -> Array:
 
 ## What an age and rare items give to a nation, such as "gather" for how fast it gathers. See WGCampaign.
 func boon(player: int, what: String, otherwise := 1.0) -> float:
-	return towns[player].get("boons", {}).get(what, otherwise)
+	var out: float = towns[player].get("boons", {}).get(what, otherwise)
+	var more: Dictionary = towns[player].get("war", {}).get("gains", {}).get("town", {})
+	if not more.has(what):
+		return out
+	return out + more[what] if what in ["slots", "picks"] else out * more[what]
+
+
+## The age a nation lives in: that of the island, or a later one it has reached by itself.
+func age_of(player: int) -> int:
+	return maxi(age, towns[player].get("era", 0)) if player >= 0 and player < towns.size() else age
+
+
+## Something all ideas of a nation give together, such as "halls". See WGResearch.
+func gained(player: int, what: String) -> int:
+	return int(towns[player].get("war", {}).get("gains", {}).get(what, 0))
+
+
+func knows(player: int, idea: String) -> bool:
+	return towns[player].get("war", {}).get("ideas", {}).get(idea, 0.0) >= 1.0
+
+
+## What a nation has of something it can pay with.
+func has(player: int, good: String) -> float:
+	if good == "bogarite":
+		return bogarite.nations[player].power if bogarite and player < bogarite.nations.size() else 0.0
+	return towns[player].goods.get(good, 0.0)
+
+
+## What a nation is short of to pay for something, or "".
+func short_of(player: int, cost: Dictionary) -> String:
+	for good: String in cost:
+		var missing := float(cost[good]) - has(player, good)
+		if missing > 0.0:
+			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
+	return ""
+
+
+func pay(player: int, cost: Dictionary) -> void:
+	for good: String in cost:
+		if good == "bogarite":
+			if bogarite:
+				bogarite.nations[player].power = maxf(bogarite.nations[player].power - float(cost[good]), 0.0)
+		else:
+			towns[player].goods[good] -= float(cost[good])
+
+
+## Whether a nation can pay and keep something back. Bogarite is there to be spent.
+func can_spare(player: int, cost: Dictionary, times: float) -> bool:
+	return cost.keys().all(func(good): return has(player, good) >= float(cost[good]) * (1.0 if good == "bogarite" else times))
+
+
+## What a nation still needs before it can have a building or a gang, or "": an idea, or an age.
+func missing(player: int, what: Dictionary) -> String:
+	if what.get("idea", "") != "" and idea_names.has(what.idea) and not knows(player, what.idea):
+		return "Requires %s." % idea_names[what.idea]
+	var from := int(what.get("age", 0))
+	if from > age_of(player):
+		return "Requires the %s." % (_age_names[from] if from < _age_names.size() else "next age")
+	return ""
+
+
+## How many of a building a nation may have, -1 for any number. Research buildings get more with every further city and with an idea.
+func most_of(player: int, kind: String) -> int:
+	var k: Dictionary = kinds.get(kind, {})
+	if not k.has("most"):
+		return -1
+	if not k.get("study", false):
+		return int(k.most)
+	return int(k.most) + gained(player, "halls") + towns[player].buildings.filter(func(b): return b.done >= 1.0 and b.kind == "new_hearth").size()
+
+
+## Lets places to gather inside the border of a nation grow back a little.
+func refill(player: int, much: int) -> void:
+	for cell: Vector2i in _taken.keys():
+		if _nodes.has(cell) and layer_at(cell) == layer_of(player) and owner_at(Vector2(cell) + Vector2(0.5, 0.5), towns[player].home) == player:
+			_taken[cell] = maxi(_taken[cell] - much, 0)
+			if _taken[cell] == 0:
+				_taken.erase(cell)
 
 
 func beds(player: int) -> int:
@@ -581,12 +663,16 @@ func build(player: int, kind: String, cell: Vector2, plot := {}) -> String:
 	if why != "":
 		return why
 	var t := towns[player]
-	var cost := cost_of(player, kind)
-	for good: String in cost:
-		t.goods[good] -= float(cost[good])
+	pay(player, cost_of(player, kind))
 	var b := _add_building(t, kind, cell, 0.0)
+	if kinds[kind].get("plot", "") == "crystal":
+		var c := _crystal_at(t, cell)
+		b.crystal = c.id
+		b.at = Vector2(c.pos) + Vector2(0.5, 0.5)
+	if kinds[kind].has("works"):
+		b.turn = 0.0
 	if plot:
-		b.turn = plot.turn
+		b.turn = plot.turn if not kinds[kind].has("works") else 0.0
 		b.plot = plot.role in ["home", "work"]
 	_call_builder(t, b)
 	happened.emit(player, "placed", b.id)
@@ -619,6 +705,13 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 		return out
 	if role == "store":
 		return _store_places(t, kind, mini(most, 4))
+	if role == "crystal":
+		for c in _world.crystals:
+			var at := Vector2(c.pos) + Vector2(0.5, 0.5)
+			if owner_at(at, t.home) == player and _ground_refusal(t, kind, at) == "":
+				out.append({"at": at, "turn": 0.0, "role": role})
+		out.sort_custom(func(a, b): return a.at.distance_squared_to(hearth(player).at) < b.at.distance_squared_to(hearth(player).at))
+		return out.slice(0, most)
 	if _templates.get(player, {}).get("habit", "") != habit(player):
 		_templates[player] = {"habit": habit(player), "plots": WGCity.plots(habit(player), WGCity.salt_of(self, player))}
 	var home: Vector2 = hearth(player).at
@@ -693,19 +786,34 @@ func _store_places(t: Dictionary, kind: String, most: int) -> Array[Dictionary]:
 ## What a nation is short of for a building, or "".
 func lacks(player: int, kind: String) -> String:
 	var k: Dictionary = kinds[kind]
-	if k.has("most") and towns[player].buildings.filter(func(b): return b.kind == kind).size() >= int(k.most):
-		return "You can build only one."
-	for good in GOODS:
-		var missing: float = float(cost_of(player, kind).get(good, 0)) - towns[player].goods[good]
-		if missing > 0.0:
-			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
-	return ""
+	var wait := missing(player, k)
+	if wait != "":
+		return wait
+	var most := most_of(player, kind)
+	if most >= 0 and towns[player].buildings.filter(func(b): return b.kind == kind).size() >= most:
+		return "You can build only %s." % (["none", "one", "two", "three", "four", "five"][most] if most < 6 else str(most))
+	return short_of(player, cost_of(player, kind))
+
+
+## The crystal at a place, or {}.
+func _crystal_at(t: Dictionary, cell: Vector2) -> Dictionary:
+	for c in _world.crystals:
+		if c.layer == WGWorld.layer_of(t.home) and cell.distance_to(Vector2(c.pos) + Vector2(0.5, 0.5)) * _world.cell_meters() < 14.0:
+			return c
+	return {}
 
 
 ## A building that is about to move away is not in the way.
 func _ground_refusal(t: Dictionary, kind: String, cell: Vector2, moves := {}) -> String:
 	var m := _world.cell_meters()
 	var r := float(kinds[kind].radius)
+	if kinds[kind].get("plot", "") == "crystal":
+		if _crystal_at(t, cell).is_empty():
+			return "It can only stand on a bogarite crystal."
+		for other in towns:
+			if other.buildings.any(func(b): return cell.distance_to(b.at) * m < 14.0):
+				return "This crystal already has a tower."
+		return ""
 	for i in 9:
 		var spot := cell + (Vector2.from_angle(i * TAU / 8.0) * r * 0.8 / m if i < 8 else Vector2.ZERO)
 		if not _stands(t.home, spot):
@@ -848,6 +956,9 @@ func _step(t: Dictionary) -> void:
 			t.goods.food -= float(rules.birth_food)
 			var before := rank(t.player)
 			var v := _add_villager(t, t.folk.size())
+			for i in gained(t.player, "broods"):
+				if people(t.player) < mini(beds(t.player), _most(t)):
+					_add_villager(t, t.folk.size())
 			t.most = most_people(t.player)
 			happened.emit(t.player, "born", v.id)
 			if rank(t.player) != before:
@@ -1126,8 +1237,9 @@ func _think(t: Dictionary) -> void:
 		if next != "" and lacks(t.player, next) == "":
 			var plot := _choose_plot(t, next)
 			var spot: Vector2 = plot.at if plot else _choose_spot(t, next)
-			if spot != Vector2.INF:
-				build(t.player, next, spot, plot)
+			if spot == Vector2.INF or build(t.player, next, spot, plot) != "":
+				# Nowhere to put it. The rest of the plan doesn't wait.
+				t.get_or_add("skip", {})[next] = clock + 90.0
 	var home: Vector2 = hearth(t.player).at
 	for v in idle(t.player):
 		var farm := {}
@@ -1151,9 +1263,10 @@ func _think(t: Dictionary) -> void:
 func _next_in_plan(t: Dictionary) -> String:
 	var have: Array = t.buildings.map(func(b): return b.kind)
 	for kind: String in t.get("plan", rules.plan):
-		if not kind in have:
+		if kind in have:
+			have.erase(kind)
+		elif missing(t.player, kinds[kind]) == "" and t.get("skip", {}).get(kind, 0.0) <= clock:
 			return kind
-		have.erase(kind)
 	return ""
 
 
@@ -1174,8 +1287,11 @@ func _most_wanted(t: Dictionary) -> String:
 
 ## The nearest place on the template that can be walked to, or {}. Camps and totems are chosen by what is around them.
 func _choose_plot(t: Dictionary, kind: String) -> Dictionary:
-	if not kinds[kind].get("plot", "") in ["home", "work"]:
+	if not kinds[kind].get("plot", "") in ["home", "work", "crystal"]:
 		return {}
+	if kinds[kind].plot == "crystal":
+		var some := places(t.player, kind, 1)
+		return some[0] if some else {}
 	var home: Vector2 = hearth(t.player).at
 	for p in places(t.player, kind, 6):
 		if _way_long(t.player, home, p.at) < p.at.distance_to(home) * 1.6 + 60.0 / _world.cell_meters():
@@ -1185,6 +1301,8 @@ func _choose_plot(t: Dictionary, kind: String) -> Dictionary:
 
 ## Tries places all over the nation's land and keeps the best for this kind of building.
 func _choose_spot(t: Dictionary, kind: String) -> Vector2:
+	if kinds[kind].get("plot", "") == "crystal":
+		return Vector2.INF
 	var best := Vector2.INF
 	var most := -INF
 	var m := _world.cell_meters()
@@ -1263,6 +1381,12 @@ func _beside(t: Dictionary, what: Dictionary, id: int) -> Vector2:
 		var spot: Vector2 = what.at + Vector2.from_angle((id * 0.618 + i * 0.17) * TAU) * r / _world.cell_meters()
 		if _stands(t.home, spot):
 			return spot
+	if what.has("crystal"):
+		# Crystals lie wherever they like. Whoever works there stands as close as the ground allows.
+		for i in 40:
+			var spot: Vector2 = what.at + Vector2.from_angle((id * 0.618 + i * 0.382) * TAU) * (r + i * 1.5) / _world.cell_meters()
+			if _stands(t.home, spot):
+				return spot
 	return what.at
 
 
@@ -1290,6 +1414,7 @@ func march_trip(player: int, from: Vector2, to: Vector2) -> Dictionary:
 
 func _set_natures(list: Array) -> void:
 	natures = list
+	_grown.clear()
 	_routes.clear()
 	# The maps these creatures find their ways on are made now, so the first trip doesn't hold up the game.
 	for t in towns:
@@ -1301,8 +1426,19 @@ func _set_natures(list: Array) -> void:
 
 ## What the creature of a nation can do, or {}. Rebels are still the same creatures.
 func nature(player: int) -> Dictionary:
-	player = towns[player].get("rebel", player)
-	return natures[player] if player < natures.size() else {}
+	var of: int = towns[player].get("rebel", player)
+	var born: Dictionary = natures[of] if of < natures.size() else {}
+	if gained(player, "ways") <= 0:
+		return born
+	if not _grown.has(player):
+		_grown[player] = WGNature.grown(born, towns[player].home)
+	return _grown[player]
+
+
+## Call this when a nation learned something that changes its nature.
+func forget_nature(player: int) -> void:
+	_grown.erase(player)
+	_routes.clear()
 
 
 ## One of the factors of a nature, 1 for plain goblins.

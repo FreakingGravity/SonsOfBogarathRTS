@@ -9,6 +9,8 @@ extends RefCounted
 
 ## A nation filled its shrine and the deck is ready.
 signal draw_due(player: int)
+## The same in a match, where only the nation that owns the shrine plays a card.
+signal world_due(player: int)
 
 ## Distances from a shrine to the workshop around it, best first, and the number of directions to choose from.
 const WORKSHOP_METERS: Array[float] = [84.0, 68.0, 110.0]
@@ -20,6 +22,10 @@ var nations: Array[Dictionary] = []
 ## Extraction towers by the id of their crystal: { player, tier }. Tiers count from 0. See "towers" in the
 ## roll tables.
 var towers := {}
+## Who draws from a crystal with an army on it, by its id. A tower there works for them as well. See WGWorks.
+var holders := {}
+## True once the towns of a match do the work. Then the numbers under "match" count.
+var matched := false
 ## Nations with a full shrine, in the order they filled it.
 var waiting: Array[int] = []
 ## Seconds until the deck can draw again.
@@ -36,7 +42,25 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 	if world:
 		use(world)
 		for i in world.starts.size():
-			nations.append({"power": 0.0, "distilling": 0.0, "spheres": 0, "shrine": 0, "made": 0})
+			enlist(i)
+
+
+## Makes sure a nation has its entry.
+func enlist(player: int) -> void:
+	while nations.size() <= player:
+		nations.append({"power": 0.0, "distilling": 0.0, "spheres": 0, "shrine": 0, "made": 0})
+
+
+## A number that is another one in a match, such as "sphere_power".
+func rule(key: String) -> float:
+	return float(rules.get("match", {}).get(key, rules[key]) if matched else rules[key])
+
+
+## What a crystal can give in a minute at some pace: that much while there is something left in it, and what regrows after that.
+func flow_of(id: int, pace: float) -> float:
+	if not _crystals.has(id):
+		return 0.0
+	return pace if power_of(id) > 1.0 else minf(pace, float(_crystals[id].regrow) * (tower_rules(id).regrow if towers.has(id) else 1.0))
 
 
 ## Call this after the world changed. A crystal that lost its ground gives nothing until it is back.
@@ -53,7 +77,7 @@ func power_of(id: int) -> float:
 
 ## Moves power from a crystal to a nation. Returns how much there was to take.
 func gather(player: int, id: int, amount: float) -> float:
-	var got := clampf(amount, 0.0, power_of(id))
+	var got := clampf(minf(amount, float(nations[player].get("cap", INF)) - nations[player].power if matched else INF), 0.0, power_of(id))
 	if got > 0.0:
 		_taken[id] = _taken.get(id, 0.0) + got
 		nations[player].power += got
@@ -104,10 +128,10 @@ func next_upgrade(player: int) -> int:
 ## Starts distilling one sphere. False if a sphere is under way already or the power is short.
 func distill(player: int) -> bool:
 	var n := nations[player]
-	if n.distilling > 0.0 or n.power < rules.sphere_power:
+	if n.distilling > 0.0 or n.power < rule("sphere_power"):
 		return false
-	n.power -= rules.sphere_power
-	n.distilling = maxf(rules.distill_seconds, 0.001)
+	n.power -= rule("sphere_power")
+	n.distilling = maxf(rule("distill_seconds"), 0.001)
 	return true
 
 
@@ -136,7 +160,9 @@ func pass_time(seconds: float) -> void:
 			if _taken[id] <= 0.0:
 				_taken.erase(id)
 	for id: int in towers:
-		gather(towers[id].player, id, tower_rules(id).gather * seconds / 60.0)
+		gather(holders.get(id, towers[id].player), id, tower_rules(id).gather * seconds / 60.0)
+	for id: int in holders:
+		gather(holders[id], id, float(rules.match.siphon) * seconds / 60.0)
 	for n in nations:
 		if n.distilling > 0.0:
 			n.distilling = maxf(n.distilling - seconds, 0.0)
@@ -148,7 +174,10 @@ func pass_time(seconds: float) -> void:
 		var player: int = waiting.pop_front()
 		nations[player].shrine = 0
 		rest = rules.rest_seconds
-		draw_due.emit(player)
+		if matched:
+			world_due.emit(player)
+		else:
+			draw_due.emit(player)
 
 
 ## The fullest crystal of those that lie nearest to a nation, or -1.
@@ -193,7 +222,9 @@ func to_dict() -> Dictionary:
 static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGBogarite:
 	var out := WGBogarite.new(world, tables)
 	# Another number of nations on the same seed starts over.
-	if d.get("nations", []).size() == out.nations.size():
+	# Rebels come on top.
+	if d.get("nations", []).size() >= out.nations.size():
+		out.enlist(d.nations.size() - 1)
 		for i in out.nations.size():
 			out.nations[i].merge(d.nations[i], true)
 		out.waiting.assign(d.waiting)

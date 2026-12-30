@@ -35,6 +35,23 @@ static func of(made: Dictionary, home: String, rules: Dictionary, skills := {}) 
 	return out
 
 
+## A nature that has learned one more way to get around. Those who fly already get faster instead. "born" keeps the ways it had.
+static func grown(n: Dictionary, home: String) -> Dictionary:
+	var out := n.duplicate(true)
+	if n.is_empty():
+		out = {"ways": [], "pace": 1.0, "carry": 1.0, "gather": 1.0, "build": 1.0, "stone": 1.0, "swim": 1.0, "heal": 1.0, "hide": 1.0, "grow": 1.0,
+			"fight": {"hit": 1.0, "health": 1.0, "pace": 1.0}}
+	out.born = out.ways.duplicate()
+	if out.ways.has("air"):
+		out.pace *= 1.2
+		return out
+	for way: String in {"land": ["sea", "climb", "dig"], "sea": ["land", "air"], "deep": ["dig", "sea", "air"]}[home]:
+		if not out.ways.has(way):
+			out.ways.append(way)
+			return out
+	return out
+
+
 ## Traits count in part, so no creature runs away with the game.
 static func _part(trait_value: float, rules: Dictionary) -> float:
 	return clampf(pow(trait_value, float(rules.power)), float(rules.least), float(rules.most))

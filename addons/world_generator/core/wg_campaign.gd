@@ -19,12 +19,14 @@ extends RefCounted
 
 ## The clock ran down to an omen. card is the world card to play.
 signal omen(card: String, number: int)
+## So much was learned that the world answers with a card. number counts them, from 1.
+signal stirred(number: int)
 ## Time for the two players to play a world card each. number counts the rounds on this island, from 1.
 signal cards_due(number: int)
 ## A rare item found an owner, or a new one. how is "glory", "luck" or "taken".
 signal awarded(item: Dictionary, how: String)
 ## Something everybody should know: "ember" (player took one from them), "cold" (them has none left), "city"
-## (player calls itself one), "sits" (player holds a crystal and has half of the time) or "ahead" (player is
+## (player calls itself one), "age" (player has reached the next age), "sits" (player holds a crystal and has half of the time) or "ahead" (player is
 ## close to winning).
 signal news(player: int, them: int, what: String)
 ## The island is over. See over.
@@ -53,6 +55,8 @@ var owned: Array[Dictionary] = []
 var aboard: Array[Dictionary] = []
 ## Commanders, and goblins that a player gave a name, on the same boat: { player, who, leads }.
 var crew: Array[Dictionary] = []
+## Who starts the next island an age ahead, by player. Only when ages don't change during a match, see WGResearch.
+var ahead: Array = []
 ## The settings of the first island.
 var first := {}
 
@@ -111,12 +115,15 @@ func open(with: WGArmies, config: WGConfig) -> void:
 			armies.perks[id] = items[id].gives
 	armies.age = age().get("battle", {})
 	armies.spies.owned = owned
+	armies.ages = ages.map(func(a): return a.get("battle", {}))
 	towns.age = clampi(island - 1, 0, maxi(ages.size() - 1, 0))
 	_refresh()
 	towns.happened.connect(_on_town)
 	armies.battle_over.connect(_on_battle)
 	armies.spies.told.connect(_on_spy)
 	armies.guild.split.connect(_on_split)
+	armies.research.aged.connect(_on_aged)
+	armies.research.stirred.connect(func(number: int): stirred.emit(number))
 
 
 ## Everybody gets off the boat.
@@ -131,6 +138,8 @@ func _land() -> void:
 	stands.clear()
 	var gift := age()
 	for t in towns.towns:
+		if t.player in ahead:
+			t.era = mini(island, ages.size() - 1)
 		stands.append({"home": int(rules.embers), "taken": 0, "city": 0.0, "sat": 0.0})
 		if past.is_empty():
 			continue
@@ -189,6 +198,11 @@ func age() -> Dictionary:
 
 func ending(id: String) -> Dictionary:
 	return endings.get(id, {})
+
+
+## The age one nation lives in. It can be ahead of the island.
+func age_of(player: int) -> Dictionary:
+	return ages[clampi(towns.age_of(player), 0, ages.size() - 1)] if not ages.is_empty() else {}
 
 
 ## What earlier islands left behind: their endings, oldest first.
@@ -437,6 +451,11 @@ func _on_spy(player: int, what: String, them: int, item: String, _at: Vector2) -
 		awarded.emit(one, "stolen")
 
 
+func _on_aged(player: int, _era: int) -> void:
+	_refresh()
+	news.emit(player, -1, "age")
+
+
 func _take_ember(player: int, them: int) -> void:
 	var s := stands[them]
 	if s.home + s.taken <= 0:
@@ -579,7 +598,7 @@ func _refresh() -> void:
 		if one.card >= 0 and one.player < towns.towns.size() and not armies.armies(one.player).any(func(a): return not armies._card(a, one.card).is_empty()):
 			one.card = -1
 	for t in towns.towns:
-		var out: Dictionary = age().get("town", {}).duplicate()
+		var out: Dictionary = age_of(t.player).get("town", {}).duplicate()
 		for one in items_of(t.player):
 			if items[one.id].for != "town":
 				continue
@@ -620,9 +639,12 @@ func sail() -> void:
 	# Rebels stay behind, and what they had is lost again.
 	owned.assign(owned.filter(func(o): return o.player < 0 or not towns.is_rebel(o.player)))
 	crew.clear()
+	ahead.clear()
 	for t in towns.towns:
 		if t.has("rebel"):
 			continue
+		if t.has("head_start"):
+			ahead.append(t.player)
 		for one in armies.guild.everybody(t.player):
 			var leads: bool = one.post in ["chief", "bench"]
 			# A gang with an item brings its goblin along itself.
@@ -685,7 +707,7 @@ func mark(world: WGWorld, tables: WGTables) -> WGDeck:
 
 # --- Saving --------------------------------------------------------------------------------
 
-const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "first", "clock", "doom", "omens", "ballots", "stands", "feats", "tries", "over", "final"]
+const _SAVED: PackedStringArray = ["island", "seed_value", "wins", "past", "owned", "aboard", "crew", "ahead", "first", "clock", "doom", "omens", "ballots", "stands", "feats", "tries", "over", "final"]
 
 
 func untouched() -> bool:

@@ -41,6 +41,8 @@ var battle_lines := {}
 var army := {}
 var spy := {}
 var ideas: Array[Dictionary] = []
+## The branches of the research tree and what its end needs. See WGResearch.
+var research := {}
 ## Commanders, the loyalty of armies and the names of goblins. See WGGuild and 85_commanders.json.
 var commander := {}
 var names := {}
@@ -98,7 +100,7 @@ func add_data(data: Dictionary, source := "data") -> void:
 				errors.append("%s: every entry in \"%s\" needs an id" % [source, pair[0]])
 				continue
 			_put(pair[1], e)
-	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes]]:
+	for pair in [["bogarite", bogarite], ["giant_rules", giant_rules], ["dragon", dragon], ["creature_lines", creature_lines], ["town", town], ["town_lines", town_lines], ["city", city], ["battle", battle], ["battle_lines", battle_lines], ["army", army], ["spy", spy], ["commander", commander], ["names", names], ["campaign", campaign], ["makes", makes], ["research", research]]:
 		var numbers: Variant = data.get(pair[0], {})
 		if not numbers is Dictionary:
 			errors.append("%s: \"%s\" must be an object" % [source, pair[0]])
@@ -376,7 +378,7 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		var title := "Building \"%s\"" % b.id
 		if str(b.get("name", "")) == "":
 			errors.append(title + " needs a name")
-		_check_goods(b.get("cost"), title)
+		_check_goods(b.get("cost"), title, true)
 		for key in ["border", "radius"]:
 			_check_number(b, key, title, 1.0)
 		if not b.get("start", false):
@@ -446,7 +448,7 @@ func _check_battles() -> void:
 		for key in ["hit", "hurt", "every", "steady"]:
 			_check_number(g, key, title, 0.0)
 		if g.get("taught", true):
-			_check_goods(g.get("cost"), title)
+			_check_goods(g.get("cost"), title, true)
 			_check_number(g, "slots", title, 1.0)
 			_check_number(g, "seconds", title, 1.0)
 		if g.has("animal") and not (g.animal is Dictionary and ["land", "sea"].all(func(h): return animals.any(func(a): return a.id == g.animal.get(h)))):
@@ -537,18 +539,50 @@ func _check_armies() -> void:
 		_check_number(army, key, "Army", 0.0)
 	if battle_plans.is_empty():
 		errors.append("Battle: there must be at least one plan")
-	var before := {}
+	var all := ideas.map(func(i): return i.id)
 	for i in ideas:
 		var title := "Idea \"%s\"" % i.id
 		if str(i.get("name", "")) == "":
 			errors.append(title + " needs a name")
-		_check_goods(i.get("cost"), title)
+		_check_goods(i.get("cost"), title, true)
 		_check_number(i, "seconds", title, 1.0)
-		if not i.get("gives") is Dictionary or not i.gives.keys().all(func(k): return k in ["slots", "armies", "talk", "eyes"]):
-			errors.append(title + ": gives must hold slots, armies, talk or eyes")
-		if i.get("needs", "") != "" and not before.has(i.needs):
-			errors.append("%s: needs an idea that comes before it" % title)
-		before[i.id] = true
+		if not i.get("gives") is Dictionary or not i.gives.keys().all(func(k): return k in WGResearch.NUMBERS or k in ["town", "gang"]):
+			errors.append("%s: gives must hold town, gang, %s" % [title, ", ".join(WGResearch.NUMBERS)])
+		else:
+			_check_factors(i.gives.get("town", {}), WGCampaign.TOWN, title)
+			_check_factors(i.gives.get("gang", {}), WGCampaign.GANG, title)
+		if _needs_itself(i.id, i.id, []):
+			errors.append(title + ": needs must not lead back to itself")
+		for n: String in _needs(i):
+			if not n in all:
+				errors.append("%s: needs \"%s\", which is no idea" % [title, n])
+		if research.has("branches") and i.get("branch", "tech") != "" and not research.branches.any(func(b): return b.id == i.get("branch", "tech")):
+			errors.append(title + ": branch must be one of the branches of the research tree")
+	for end in research.get("ends", []):
+		if not end in all:
+			errors.append("Research: ends lists \"%s\", which is no idea" % end)
+	for one in town_buildings + gangs:
+		if one.has("idea") and not one.idea in all:
+			errors.append("\"%s\" waits for \"%s\", which is no idea" % [one.id, one.idea])
+
+
+static func _needs(i: Dictionary) -> Array:
+	var from: Variant = i.get("needs", "")
+	return from if from is Array else ([from] if from != "" else [])
+
+
+func _needs_itself(id: String, from: String, seen: Array) -> bool:
+	for i in ideas:
+		if i.id != from:
+			continue
+		for n: String in _needs(i):
+			if n == id:
+				return true
+			if not n in seen:
+				seen.append(n)
+				if _needs_itself(id, n, seen):
+					return true
+	return false
 
 
 func _check_campaign() -> void:
@@ -663,12 +697,13 @@ func _check_factors(some: Variant, known: PackedStringArray, title: String) -> v
 		errors.append("%s: numbers must be for %s" % [title, ", ".join(known)])
 
 
-func _check_goods(goods: Variant, title: String) -> void:
+## With power, it may cost bogarite as well.
+func _check_goods(goods: Variant, title: String, power := false) -> void:
 	if not goods is Dictionary:
 		errors.append(title + ": goods and costs must be objects")
 		return
 	for good in goods:
-		if not good in WGTowns.GOODS or not (goods[good] is float or goods[good] is int):
+		if not (good in WGTowns.GOODS or power and good == "bogarite") or not (goods[good] is float or goods[good] is int):
 			errors.append("%s: goods must be numbers for %s" % [title, ", ".join(WGTowns.GOODS)])
 
 
