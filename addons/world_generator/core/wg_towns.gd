@@ -36,6 +36,8 @@ const SKILLS: PackedStringArray = ["brawn", "voice", "nerve", "charm"]
 const NAME_LONG := 24
 ## Seconds between two decisions of a nation that runs itself.
 const THINK := 4.0
+## What nations are compared by, see size_of(), each with a number that keeps the first few from counting too much.
+const SIZES := {"folk": 1.0, "town": 100.0, "ideas": 1.0, "gangs": 2.0, "cities": 0.0}
 ## Seconds a villager needs to find its feet after it was carried.
 const DIZZY := 1.2
 ## What villagers of older saves still carry from the time when single goblins fought.
@@ -615,9 +617,82 @@ func pay(player: int, cost: Dictionary) -> void:
 			towns[player].goods[good] = towns[player].goods.get(good, 0.0) - float(cost[good])
 
 
-## Whether a nation can pay and keep something back. Bogarite is there to be spent.
+## Whether a nation can pay and keep something back. Bogarite and scarce goods are there to be spent.
 func can_spare(player: int, cost: Dictionary, times: float) -> bool:
-	return cost.keys().all(func(good): return has(player, good) >= float(cost[good]) * (1.0 if good == "bogarite" else times))
+	return cost.keys().all(func(good): return has(player, good) >= float(cost[good]) * (1.0 if good == "bogarite" or good in RARE else times))
+
+
+## Whether a nation is one that others keep behind: that of a player, also while it runs itself.
+func _leads(t: Dictionary) -> bool:
+	return not t.has("rebel") and (t.player == 0 or not t.auto)
+
+
+## How large a nation is in one of the things in SIZES: goblins, what its buildings cost, ideas, trained gangs, and cities.
+func size_of(player: int, what: String) -> float:
+	var t := towns[player]
+	var out := 0.0
+	match what:
+		"folk":
+			out = people(player)
+		"town":
+			for b: Dictionary in t.buildings:
+				if b.done >= 1.0 and not b.get("ruin", false):
+					for good: String in kinds[b.kind].get("cost", {}):
+						out += float(kinds[b.kind].cost[good])
+		"ideas":
+			# Those that are being studied count too.
+			out = t.get("war", {}).get("ideas", {}).size()
+		"gangs":
+			for a: Dictionary in t.get("war", {}).get("armies", []):
+				for c: Dictionary in a.cards:
+					out += float(c.done >= 1.0)
+		"cities":
+			out = hearths(player).size()
+	return out
+
+
+## How fast a nation that runs itself does something, against its usual speed: one of SIZES, or all of them together for
+## gathering. See _keep_behind(). Always 1 for the nation of a player.
+func tempo(player: int, what := "all") -> float:
+	var t := towns[player]
+	return float(t.get("paces", {}).get(what, 1.0)) if t.auto and not _leads(t) else 1.0
+
+
+## Whether a nation that runs itself is as far as it should be in one of SIZES, and starts nothing more of it for now.
+func enough(player: int, what: String) -> bool:
+	var t := towns[player]
+	return t.auto and not _leads(t) and t.get("enough", {}).get(what, false)
+
+
+## Nations that run themselves stay a little behind the player who is furthest: whoever comes too close takes its time or
+## waits, and whoever falls far behind hurries somewhat. They always grow as much as "alone" says for every minute, so the
+## island comes alive even when the player does nothing.
+func _keep_behind(t: Dictionary) -> void:
+	var how: Dictionary = rules.get("behind", {})
+	var first := towns.filter(_leads)
+	if how.is_empty() or first.is_empty() or _leads(t) or t.has("rebel"):
+		t.erase("paces")
+		t.erase("enough")
+		return
+	# Each nation has a distance of its own, so they don't march in step.
+	var share := lerpf(float(how.share[0]), float(how.share[1]), WGHash.unit(t.player, 9211))
+	var paces := {}
+	var full := {}
+	var all := 0.0
+	for what: String in SIZES:
+		var most := 0.0
+		for o: Dictionary in first:
+			most = maxf(most, size_of(o.player, what))
+		var mine := size_of(t.player, what)
+		var start := float({"folk": rules.folk, "cities": 1}.get(what, 0))
+		var goal := maxf(most * (share if what != "cities" else 1.0), start + float(how.alone[what]) * clock / 60.0)
+		full[what] = mine >= goal
+		var ratio: float = (mine + SIZES[what]) / maxf(goal + SIZES[what], 1.0)
+		paces[what] = clampf(1.0 - (ratio - 1.0) * float(how.pull), float(how.slowest), float(how.fastest))
+		all += paces[what] / SIZES.size()
+	paces.all = all
+	t.paces = paces
+	t.enough = full
 
 
 ## What a nation still needs before it can have a building or a gang, or "": an idea, or an age.
@@ -1267,7 +1342,7 @@ func _step(t: Dictionary) -> void:
 	t.hungry = hungry
 	t.most = most_people(t.player)
 	if _growing(t):
-		t.grown += STEP * boon(t.player, "grow") * gift(t.player, "grow") * makes.growth(t.player)
+		t.grown += STEP * boon(t.player, "grow") * gift(t.player, "grow") * makes.growth(t.player) * tempo(t.player, "folk")
 		if t.grown >= float(rules.birth_seconds):
 			t.grown = 0.0
 			t.goods.food -= float(rules.birth_food)
@@ -1281,6 +1356,7 @@ func _step(t: Dictionary) -> void:
 			if rank(t.player) != before:
 				happened.emit(t.player, "rank", v.id)
 	if t.auto and fposmod(clock + t.player * 0.4, THINK) < STEP:
+		_keep_behind(t)
 		_think(t)
 	for v: Dictionary in t.folk:
 		_live(t, v)
@@ -1321,7 +1397,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 			if b.done >= 1.0:
 				_free(t, v)
 				return
-			b.done = minf(b.done + STEP * pace * boon(t.player, "build") * gift(t.player, "build") * (makes.gain(t.player, "home", "raise") if b.kind == "hut" else 1.0) / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
+			b.done = minf(b.done + STEP * pace * tempo(t.player, "town") * boon(t.player, "build") * gift(t.player, "build") * (makes.gain(t.player, "home", "raise") if b.kind == "hut" else 1.0) / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
 			if b.done >= 1.0:
 				finish(t, b)
 		"gather", "farm":
@@ -1381,7 +1457,7 @@ func finish(t: Dictionary, b: Dictionary) -> void:
 
 ## Whether a new goblin is on its way.
 func _growing(t: Dictionary) -> bool:
-	return people(t.player) < mini(beds(t.player), _most(t)) and t.goods.food >= float(rules.birth_food)
+	return people(t.player) < mini(beds(t.player), _most(t)) and t.goods.food >= float(rules.birth_food) and not enough(t.player, "folk")
 
 
 ## The most goblins a nation can have.
@@ -1402,9 +1478,10 @@ func _haste(t: Dictionary) -> float:
 func _works(t: Dictionary, v: Dictionary) -> float:
 	if v.job.do == "farm":
 		var b := building(t.player, v.job.id)
-		return makes.pace(t.player, str(kinds[b.kind].farm), b.at, not kinds[b.kind].has("on")) if b else 1.0
+		return makes.pace(t.player, str(kinds[b.kind].farm), b.at, not kinds[b.kind].has("on")) * (tempo(t.player) if kinds[b.kind].farm != "food" else 1.0) if b else 1.0
 	var good := str(_nodes.get(v.job.node, {}).get("good", ""))
-	return (gift(t.player, "stone") if good == "stone" else 1.0) * makes.pace(t.player, good, Vector2(v.job.node) + Vector2(0.5, 0.5))
+	# Food is left alone, so nobody starves for the sake of it.
+	return (tempo(t.player) if good != "food" else 1.0) * (gift(t.player, "stone") if good == "stone" else 1.0) * makes.pace(t.player, good, Vector2(v.job.node) + Vector2(0.5, 0.5))
 
 
 static func _total(load: Dictionary) -> float:
@@ -1596,7 +1673,7 @@ func _think(t: Dictionary) -> void:
 	if fposmod(clock + t.player * 0.4, THINK * 2.0) < STEP:
 		makes.think(t.player)
 		trade.think(t.player)
-	if t.buildings.all(func(b): return b.done >= 1.0 or b.get("ruin", false) or b.has("army")) and not _expand(t):
+	if t.buildings.all(func(b): return b.done >= 1.0 or b.get("ruin", false) or b.has("army")) and not enough(t.player, "town") and not _expand(t):
 		var next := _next_in_plan(t)
 		if next == "" and people(t.player) >= beds(t.player) and people(t.player) < _most(t):
 			next = "hut"
@@ -1649,7 +1726,7 @@ func _expand(t: Dictionary) -> bool:
 				if build(t.player, kind, p.at) == "":
 					return true
 	var hearts := hearths(t.player).size()
-	if t.has("rebel") or t.folk.size() < int(rules.found_folk) * hearts or hearts > int(rules.found_most):
+	if t.has("rebel") or enough(t.player, "cities") or t.folk.size() < int(rules.found_folk) * hearts or hearts > int(rules.found_most):
 		return false
 	for kind: String in kinds:
 		if not kinds[kind].get("found", false):

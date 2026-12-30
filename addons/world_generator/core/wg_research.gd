@@ -194,7 +194,7 @@ func step(t: Dictionary) -> void:
 			all -= 1
 			if all < 0 or (of != "" and used[of] > halls(t.player, of).size()):
 				continue
-			t.war.ideas[id] = minf(t.war.ideas[id] + WGTowns.STEP * towns.boon(t.player, "study") / float(i.seconds), 1.0)
+			t.war.ideas[id] = minf(t.war.ideas[id] + WGTowns.STEP * towns.boon(t.player, "study") * towns.tempo(t.player, "ideas") / float(i.seconds), 1.0)
 			if t.war.ideas[id] >= 1.0:
 				t.war.studies.erase(id)
 				_learn(t, i)
@@ -239,6 +239,8 @@ func refresh(t: Dictionary) -> void:
 
 ## What a nation that runs itself takes up next. It keeps something back for the town.
 func think(t: Dictionary) -> void:
+	if towns.enough(t.player, "ideas"):
+		return
 	for b: Dictionary in branches() + [{"id": ""}]:
 		if free_halls(t.player, b.id) <= 0:
 			continue
@@ -246,4 +248,4 @@ func think(t: Dictionary) -> void:
 		for i: Dictionary in some:
 			if branch_of(i) == b.id and refusal(t.player, i.id) == "" and towns.can_spare(t.player, i.cost, 1.0 if i.gives.has("age") else 1.4):
 				study(t.player, i.id)
-				break
+				return

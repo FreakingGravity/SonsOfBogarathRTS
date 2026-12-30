@@ -532,6 +532,8 @@ func _think(t: Dictionary) -> void:
 				return
 	if t.has("rebel") or towns.people(t.player) < int(rules.from_folk) or t.buildings.any(func(b): return b.done < 1.0 and not b.get("ruin", false)):
 		return
+	if towns.enough(t.player, "town"):
+		return
 	# Somebody who can't raise an army yet does that first.
 	if armies._house(t.player, "train").is_empty():
 		return

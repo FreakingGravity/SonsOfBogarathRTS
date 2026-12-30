@@ -430,7 +430,8 @@
 			{"cards": "items"}
 		]},
 		{"id": "others", "group": "The campaign", "title": "The other nations", "text": [
-			"They gather, build, train, research and march by the same rules as you. They get no bonuses.",
+			"They gather, build, train, research and march by the same rules as you.",
+			"- They keep **a little behind you**. A nation that comes too close to you in goblins, buildings, research or gangs takes its time, and one that falls far behind hurries a little. If you grow slowly, so do they, but they never stop.",
 			"- They stay at home for the first {army.attack_after|min} minutes. After that they attack their nearest neighbors: a town, a supply line or a wild crystal.",
 			"- Each prefers a certain kind of army. Learn what your neighbor uses, and bring what beats it.",
 			"- After a battle they rest for a few minutes. That is a good time to attack.",

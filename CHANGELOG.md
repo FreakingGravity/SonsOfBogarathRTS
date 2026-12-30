@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Other nations stay a little behind you.** They compare themselves with you in goblins, buildings, research, gangs and
+  cities. Whoever comes too close takes its time, and whoever falls far behind hurries a little. Each nation keeps a
+  distance of its own, and all of them still grow slowly if you do nothing. The numbers are under `behind` in
+  `70_towns.json`; without them, every nation grows as fast as it can, as before.
+- **No nation stays without an army.** Two of the six ways to build an army could get stuck for a whole match, waiting for
+  hides that the nation could already pay with.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as

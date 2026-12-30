@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, research_screen, warships, crossings, card_photos, land, defenses. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, research_screen, warships, crossings, card_photos, land, defenses, behind. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "behind"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2202,7 +2202,7 @@ func towns() -> void:
 	ok(a.to_dict().towns.hash() == b.to_dict().towns.hash(), "the same time gives the same towns, in large or small steps")
 	ok(took < 9600, "eight minutes of six towns pass in under ten seconds (%d ms)" % took)
 	for n in a.towns:
-		ok(n.folk.size() >= 14 and n.buildings.size() >= 6, "nation %d grows by itself (%d villagers, %d buildings)" % [n.player, n.folk.size(), n.buildings.size()])
+		ok(n.folk.size() >= (14 if n.player == 0 else 12) and n.buildings.size() >= 6, "nation %d grows by itself (%d villagers, %d buildings)" % [n.player, n.folk.size(), n.buildings.size()])
 		ok(GOODS_OK.call(n), "nation %d never owes goods" % n.player)
 		ok(n.folk.all(func(v): return a._stands(n.home, v.at)), "nation %d keeps its villagers on the ground they live on" % n.player)
 		var edge := a.border(n.player)
@@ -6833,3 +6833,55 @@ func land() -> void:
 	ok(a.base_of(0, one) == t.hearth(0) and a.most_armies(0) == armies_before, "its army has to go back to the first one")
 	a.pass_time(60.0)
 	ok(t.owner_at(city.at, me.home) == them.player, "and the land around it changes hands")
+
+
+## Nations that run themselves stay a little behind the player, and still do something.
+func behind() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables are fine (%s)" % ", ".join(tables.errors))
+	var w := build({"world_seed": 5}, tables)
+	var start := func(with: WGTables, auto: bool) -> WGArmies:
+		var a := WGArmies.new(WGTowns.new(w, with), with, WGBogarite.new(w, with))
+		a.towns.towns[0].auto = auto
+		return a
+	# Deciding what is enough.
+	var t: WGTowns = start.call(tables, false).towns
+	var them := t.towns[1]
+	for i in 2:
+		t._add_villager(them, them.folk.size())
+	t.pass_time(8.0)
+	ok(t.enough(1, "folk") and t.tempo(1, "folk") < 1.0, "a nation larger than the player waits")
+	for i in 14:
+		t._add_villager(t.towns[0], t.towns[0].folk.size())
+	t.pass_time(8.0)
+	ok(not t.enough(1, "folk") and t.tempo(1, "folk") > 1.0, "and hurries once the player is far ahead")
+	ok(t.tempo(0, "folk") == 1.0 and not t.enough(0, "folk"), "the player is never held back")
+	t.towns[0].auto = true
+	t.pass_time(8.0)
+	ok(t.tempo(0) == 1.0 and not t.towns[0].has("paces"), "not even while the nation runs itself")
+	them.auto = false
+	ok(t.tempo(1) == 1.0 and not t.enough(1, "town"), "nor is another nation that is played")
+	# A match against a player who grows, and against one who does nothing.
+	var busy: WGArmies = start.call(tables, true)
+	var lazy: WGArmies = start.call(tables, false)
+	for a: WGArmies in [busy, lazy]:
+		a.pass_time(900.0)
+	for what in ["folk", "town", "ideas", "gangs"]:
+		var most := busy.towns.size_of(0, what)
+		var sum := 0.0
+		for i in range(1, busy.towns.towns.size()):
+			sum += busy.towns.size_of(i, what) / (busy.towns.towns.size() - 1)
+		ok(sum < most and sum > most * 0.4, "in %s the others are a little behind (%.1f to %.1f)" % [what, sum, most])
+	for n in lazy.towns.towns.slice(1):
+		ok(lazy.towns.size_of(n.player, "folk") >= 12.0 and lazy.towns.size_of(n.player, "town") > 400.0, "nation %d grows although the player does nothing (%d goblins, buildings worth %d)" % [n.player, lazy.towns.size_of(n.player, "folk"), lazy.towns.size_of(n.player, "town")])
+	ok(busy.towns.towns.all(func(n): return busy.towns.size_of(n.player, "gangs") > 0.0), "everybody has an army (%s)" % str(busy.towns.towns.map(func(n): return busy.towns.size_of(n.player, "gangs"))))
+	# Saving.
+	var back := WGTowns.from_dict(bytes_to_var(var_to_bytes(busy.towns.to_dict())), w, tables)
+	ok(range(1, 6).all(func(i): return back.tempo(i) == busy.towns.tempo(i)), "a saved match goes on at the same pace")
+	# Without the numbers everything is as before.
+	var none := WGTables.load_default()
+	none.town.erase("behind")
+	none.validate()
+	var plain: WGTowns = start.call(none, false).towns
+	plain.pass_time(60.0)
+	ok(none.errors.is_empty() and plain.towns.all(func(n): return plain.tempo(n.player) == 1.0 and not plain.enough(n.player, "folk")), "a game can leave this out")

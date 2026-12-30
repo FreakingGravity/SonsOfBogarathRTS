@@ -745,7 +745,7 @@ func _train(t: Dictionary) -> void:
 						slip = false
 					else:
 						yard = false
-					c.done = minf(c.done + WGTowns.STEP * towns.boon(t.player, "train") / float(kind_of(c).seconds), 1.0)
+					c.done = minf(c.done + WGTowns.STEP * towns.boon(t.player, "train") * towns.tempo(t.player, "gangs") / float(kind_of(c).seconds), 1.0)
 					if c.done >= 1.0:
 						happened.emit(t.player, "trained", a.id)
 			elif home and c.left < 1.0:
@@ -1339,9 +1339,11 @@ func _think(t: Dictionary) -> void:
 		return
 	var plan: Array = plans[p % plans.size()].gangs
 	_make_room(t)
-	var full := true
+	# With as many gangs as it should have, it makes do with those.
+	var enough := towns.enough(p, "gangs")
+	var full := not enough
 	for a: Dictionary in t.war.armies:
-		if not is_home(p, a):
+		if not is_home(p, a) or (enough and not a.chief.is_empty()):
 			continue
 		if guild.exists() and a.chief.is_empty() and not guild.pick(p, a.id):
 			full = false
@@ -1367,7 +1369,7 @@ func _think(t: Dictionary) -> void:
 	if towns.clock < float(rules.attack_after) * float(temper(p).get("after", 1.0)) or t.war.rest > 0.0 or _out(t) >= towns.hearths(p).size():
 		return
 	for a: Dictionary in t.war.armies:
-		if is_home(p, a) and fit(a).size() == a.cards.size() and not a.cards.is_empty() and _next_card(p, a, plan) == "" and strength(a) > 0.8:
+		if is_home(p, a) and fit(a).size() == a.cards.size() and not a.cards.is_empty() and (_next_card(p, a, plan) == "" or enough and a.cards.size() > 1) and strength(a) > 0.8:
 			_go_to_war(t, a)
 			return
 

@@ -284,6 +284,9 @@ how much a gift is liked and what a raid takes. Write only what you want to chan
 
 `tables/70_towns.json` has everything about towns. `town` holds the rules: goods to begin with, seconds to gather,
 walking speed, what a villager eats, how many metres a hearth may be carried at the start (`settle`, 0 for not at all), and the `plan` that nations follow when they run themselves.
+`behind` keeps those nations a little behind the player: `share` is how much of your size they aim for (lowest and highest,
+each nation has its own), `slowest` and `fastest` limit their speed, `pull` is how sharply they react, and `alone` is what
+they reach in every minute whatever you do. Leave `behind` out and they grow as fast as they can.
 `town_buildings` lists what can be built. `cost` is in any of the six goods, `border` and `radius` in metres.
 `beds`, `farm`, `gather` (how much faster everybody works), `drop` (goods can be left there) and `line` (they have to
 be hauled on) `train` (armies and spies train there) and `muster` (commanders are picked there) say what it does. `plot` says where it belongs on

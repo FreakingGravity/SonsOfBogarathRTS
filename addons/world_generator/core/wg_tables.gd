@@ -364,6 +364,16 @@ func _check_towns(resource_ids: Dictionary) -> void:
 		_check_number(town, key, "Town", 1.0)
 	for key in ["eat", "birth_food"]:
 		_check_number(town, key, "Town", 0.0)
+	if town.has("behind"):
+		for key in ["pull", "slowest", "fastest"]:
+			_check_number(town.behind, key, "Town behind", 0.0)
+		if not _is_range(town.behind.get("share")):
+			errors.append("Town behind: share must be [low, high]")
+		if not town.behind.get("alone") is Dictionary:
+			errors.append("Town behind: alone must have a number for each of %s" % ", ".join(WGTowns.SIZES.keys()))
+		else:
+			for key: String in WGTowns.SIZES:
+				_check_number(town.behind.alone, key, "Town behind, alone", 0.0)
 	_check_goods(town.get("goods"), "Town")
 	if town.has("nature"):
 		for key in ["power", "least", "most", "fly", "fly_from", "climb", "dig", "dig_stone", "swim_from", "heal", "herd"]:

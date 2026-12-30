@@ -32,6 +32,8 @@
 		"birth_seconds": 25,
 		"birth_food": 25,
 		"most_folk": 60,
+		"behind": {"share": [0.82, 0.94], "pull": 2.5, "slowest": 0.45, "fastest": 1.25,
+			"alone": {"folk": 0.5, "town": 45, "ideas": 0.2, "gangs": 0.16, "cities": 0.045}},
 		"ranks": [
 			{"name": "Camp", "folk": 0},
 			{"name": "Hamlet", "folk": 10},
