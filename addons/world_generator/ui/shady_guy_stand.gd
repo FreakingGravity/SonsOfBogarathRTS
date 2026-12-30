@@ -1,13 +1,13 @@
 class_name WGShadyGuyStand
 extends SubViewport
 ## The Shady Guy on a stage of his own, for the cellar of the lobby. He is the model of the Small Farm game,
-## unchanged, with its painted look (menu/shady_guy.gdshader). Draw its texture where he stands.
+## without the hat he only wears over there, with its painted look (menu/shady_guy.gdshader). Draw its texture where he stands.
 
 const MODEL := preload("res://addons/world_generator/menu/shady_guy.res")
 const PAINT := preload("res://addons/world_generator/menu/shady_guy.gdshader")
 ## Where his only eye sits in the model.
 const EYE := Vector3(-3.0, 50.4, 11.0)
-## The part of him that the picture shows, from his belt to above the hat, in units of the model.
+## The part of him that the picture shows, from his belt to above the cap, in units of the model.
 const TALL := 58.0
 const MIDDLE := 48.0
 const AWAY := 250.0
