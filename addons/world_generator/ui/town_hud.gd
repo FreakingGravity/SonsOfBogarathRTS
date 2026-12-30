@@ -1697,7 +1697,7 @@ func _draw_chart() -> void:
 ## The plate under the chart that lets the nation run itself. It glows while it does.
 func _draw_switch() -> void:
 	var on: bool = towns.towns[player].auto
-	var box := Rect2(14, _stock.end.y + (72.0 if campaign else 12.0), 270, 40)
+	var box := Rect2(14, _stock.end.y + (72.0 if campaign else 12.0), 210.0 if _has_ladder() else 270.0, 40)
 	_switch = box
 	WGStone.plate(self, box, on or _over.has("switch"))
 	if on:
@@ -1717,7 +1717,7 @@ func _draw_ladder() -> void:
 	_ladder = Rect2()
 	if not _has_ladder() or settling():
 		return
-	_ladder = Rect2(_switch.end.x + 10, _switch.position.y, 52, 40)
+	_ladder = Rect2(_switch.end.x + 8, _switch.position.y, 52, 40)
 	var over: bool = _over.has("ladder") or _held.has("army") and _ladder.has_point(_mouse)
 	WGStone.plate(self, _ladder, over, not at_home())
 	var down := shown_layer() < 0
