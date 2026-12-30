@@ -633,6 +633,9 @@ static func glyph(canvas: CanvasItem, act: String, at: Vector2, r: float, color:
 			canvas.draw_line(at + Vector2(0.4, -0.1) * r, at + Vector2(0.85, -0.7) * r, color, t * 1.3)
 		"chief":
 			canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-0.8, 0.6) * r, at + Vector2(-0.8, -0.5) * r, at + Vector2(-0.35, 0.0) * r, at + Vector2(0, -0.8) * r, at + Vector2(0.35, 0.0) * r, at + Vector2(0.8, -0.5) * r, at + Vector2(0.8, 0.6) * r]), color)
+		"ship":
+			canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-0.85, 0.15) * r, at + Vector2(0.85, 0.15) * r, at + Vector2(0.5, 0.7) * r, at + Vector2(-0.5, 0.7) * r]), color)
+			canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(-0.05, -0.85) * r, at + Vector2(-0.05, 0.0) * r, at + Vector2(0.65, 0.0) * r]), color)
 		"haul":
 			canvas.draw_rect(Rect2(at + Vector2(-0.6, -0.4) * r, Vector2(1.2, 0.6) * r), color)
 			canvas.draw_line(at + Vector2(-0.85, 0.5) * r, at + Vector2(0.85, 0.5) * r, color, t)

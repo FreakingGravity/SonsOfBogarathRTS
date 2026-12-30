@@ -79,9 +79,9 @@ func base(player: int, kind: String) -> Dictionary:
 
 
 ## The bases a nation can choose from: those of its own age and of all before.
-func pool(kind: String) -> Array[Dictionary]:
+func pool(kind: String, player := -1) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var now: int = _towns.get_ref().age
+	var now: int = _towns.get_ref().age_of(player) if player >= 0 else _towns.get_ref().age
 	for id: String in bases:
 		if bases[id].for == kind and _ages.find(bases[id].get("age", "")) <= now:
 			out.append(bases[id])
@@ -410,7 +410,7 @@ func think(player: int) -> void:
 	for kind: String in ["tool", "weapon"]:
 		if m[kind].base != "" or (kind == "weapon" and not _t(player).buildings.any(func(b): return b.kind == "yard" and b.done >= 1.0)):
 			continue
-		var some := pool(kind)
+		var some := pool(kind, player)
 		if some.is_empty():
 			continue
 		# The one it likes best among those it has the rare goods for.

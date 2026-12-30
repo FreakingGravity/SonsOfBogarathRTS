@@ -61,6 +61,7 @@ static func _building(kind: String) -> ArrayMesh:
 		"bench": return _bench()
 		"totem": return _totem()
 		"guild": return _guild()
+		"market": return _market()
 		"yard": return _yard()
 		"rock": return _rock()
 		"pool": return WGBuildingMeshes.pool()
@@ -282,6 +283,70 @@ static func _guild() -> ArrayMesh:
 		m.limb(foot, foot + Vector3(0.3, tall, 0), 0.6, WOOD_DARK, 5)
 		for face: float in [-1.0, 1.0]:
 			m.quad(foot + Vector3(0.4, tall - 5.6, 0), foot + Vector3(5.6, tall - 5.0, 0.8), foot + Vector3(5.2, tall - 0.8, 0.4), foot + Vector3(0.4, tall - 0.4, 0), rag, Vector3(0, 0, face))
+	return m.mesh()
+
+
+## Two stalls under striped awnings around an open square, with goods on the tables, scales, and a sledge ready to leave.
+static func _market() -> ArrayMesh:
+	var m := WGPropMeshes.new()
+	m.shadow(14.0, 14.0)
+	m.cone(Vector3(0, -10, 0), 20.0, 19.0, 10.8, SOIL_LIGHT, 12, 0.07)
+	m.cone(Vector3(0, 0.7, 3.0), 11.0, 10.4, 0.5, Color("#c49a62"), 12, 0.06)
+	var red := Color("#b5442f")
+	for stall in 2:
+		var side := -1.0 if stall == 0 else 1.0
+		var mid := Vector3(side * 8.6, 0, -5.0 if stall == 0 else -3.0)
+		var high := 13.6 if stall == 0 else 12.0
+		for x: float in [-6.4, 6.4]:
+			m.limb(mid + Vector3(x, 0, -5.4), mid + Vector3(x, high, -5.4), 0.8, WOOD_DARK, 5)
+			m.limb(mid + Vector3(x, 0, 5.0), mid + Vector3(x, high - 4.0, 5.2), 0.7, WOOD, 5)
+		m.limb(mid + Vector3(-7.4, high, -5.4), mid + Vector3(7.4, high, -5.4), 0.6, WOOD, 5)
+		m.limb(mid + Vector3(-7.4, high - 4.0, 5.2), mid + Vector3(7.4, high - 4.0, 5.2), 0.6, WOOD, 5)
+		# The awning, in stripes that hang over at the front.
+		var out := Vector3(0, 0.93, 0.36)
+		for i in 6:
+			var a := mid.x - 7.8 + i * 2.6
+			var tone := red if i % 2 == stall else BONE
+			var back := Vector3(a, high + 0.7, mid.z - 6.2)
+			var front := Vector3(a, high - 3.6, mid.z + 6.6)
+			var wide := Vector3(2.62, 0, 0)
+			m.quad(front, front + wide, back + wide, back, tone, out)
+			m.quad(front - Vector3(0, 0.12, 0), front + wide - Vector3(0, 0.12, 0), back + wide - Vector3(0, 0.12, 0), back - Vector3(0, 0.12, 0), tone.darkened(0.35), -out)
+			m.quad(front + Vector3(0.2, -2.2, 0.25), front + wide + Vector3(-0.2, -2.2, 0.25), front + wide, front, tone.darkened(0.08), Vector3.BACK)
+		# The table and what lies on it.
+		WGLandmarks._block(m, mid + Vector3(0, 4.4, 2.0), Vector3(6.2, 0.5, 2.3), WOOD)
+		for x: float in [-5.2, 5.2]:
+			m.limb(mid + Vector3(x, 0, 2.0), mid + Vector3(x, 4.2, 2.0), 0.8, WOOD_DARK, 5)
+		for i in 3:
+			var at := mid + Vector3(-4.0 + i * 4.0, 4.9, 2.0)
+			if (i + stall) % 3 == 0:
+				m.cone(at, 1.1, 1.7, 1.6, STRAW.darkened(0.12), 8, 0.04)
+				for k in 5:
+					m.blob(at + _way(k, 4) * (0.8 if k < 4 else 0.0) + Vector3(0, 1.8, 0), Vector3.ONE * 0.7, Color("#c8402f") if k % 2 else Color("#a45f98"), 0.1, 6, 4)
+			elif (i + stall) % 3 == 1:
+				for k in 3:
+					m.limb(at + Vector3(-1.5, 0.5 + 0.9 * float(k == 2), -0.6 + k * 1.1 - 1.6 * float(k == 2)), at + Vector3(1.5, 0.5 + 0.9 * float(k == 2), -0.6 + k * 1.1 - 1.6 * float(k == 2)), 0.5, WOOD_DARK.lightened(0.12), 6)
+			else:
+				for k in 3:
+					m.blob(at + _way(k, 3) * 0.9 + Vector3(0, 0.6, 0), Vector3(0.9, 0.8, 0.8), [STONE, STONE_MID, STONE_DARK][k], 0.3, 6, 4)
+	# Scales on a post in the middle.
+	m.limb(Vector3(0, 0, 1.0), Vector3(0, 11.0, 1.0), 0.8, WOOD_DARK, 6)
+	m.limb(Vector3(-4.2, 10.4, 1.0), Vector3(4.2, 9.4, 1.0), 0.45, BONE, 5)
+	for side: float in [-1.0, 1.0]:
+		var tip := Vector3(side * 4.0, 9.9 - side * 0.5, 1.0)
+		for x: float in [-1.2, 1.2]:
+			m.limb(tip, tip + Vector3(x, -3.4, 0), 0.14, HIDE_DARK, 4)
+		m.cone(tip + Vector3(0, -4.0, 0), 0.9, 1.7, 0.7, STRAW, 8)
+	# A loaded sledge and some baskets.
+	for side: float in [-1.0, 1.0]:
+		m.limb(Vector3(1.0 + side * 2.0, 1.4, 8.0), Vector3(1.0 + side * 2.0, 1.4, 15.4), 0.5, WOOD_DARK, 5)
+	for i in 4:
+		m.limb(Vector3(-1.4, 1.9, 8.8 + i * 1.9), Vector3(3.4, 1.9, 8.8 + i * 1.9), 0.45, WOOD, 5)
+	WGLandmarks._block(m, Vector3(1.0, 3.6, 10.6), Vector3(1.7, 1.5, 1.7), WOOD.lightened(0.1))
+	m.blob(Vector3(1.0, 3.2, 14.0), Vector3(1.8, 1.4, 1.5), HIDE, 0.1, 7, 4)
+	for i in 3:
+		var at := Vector3(-7.6 + i * 2.7, 0.9, 11.4 - i * 1.2)
+		m.cone(at, 1.2, 1.6, 2.2, STRAW.darkened(0.1 * i), 8, 0.04)
 	return m.mesh()
 
 

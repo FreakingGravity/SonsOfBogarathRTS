@@ -821,6 +821,7 @@ func _declare(type: String, attacker: Array, defender: Array, at: Vector2, prize
 			one.erase("legs")
 			one.was = one.at
 	wars.append(war)
+	towns.trade.quarrel(t.player, defender[0].player)
 	if t.auto and defender[0].auto:
 		war.due = towns.clock + FAR_BATTLE
 		war.out = [null]

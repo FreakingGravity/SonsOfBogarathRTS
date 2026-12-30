@@ -15,7 +15,7 @@
 		"match": {"cap": 150, "sphere_power": 40, "distill_seconds": 45, "siphon": 8, "gather": 1.5, "regrow": 3, "spheres": 3, "carry_seconds": 8, "auto_reserve": 110, "town_loot": 25}
 	},
 	"town": {
-		"plan": ["hut", "camp", "hut", "garden", "hut", "rock", "totem", "bench", "guild", "yard", "tower", "hut", "refinery", "camp", "hut", "pool", "garden", "tower", "hut", "totem", "assembly", "shrine", "tower", "shipyard", "storage", "hut", "watch_fire", "hut", "thorn_fence", "hut"]
+		"plan": ["hut", "camp", "hut", "garden", "hut", "rock", "totem", "bench", "guild", "yard", "tower", "hut", "refinery", "market", "camp", "hut", "pool", "garden", "tower", "hut", "totem", "assembly", "shrine", "tower", "shipyard", "storage", "hut", "watch_fire", "hut", "thorn_fence", "hut"]
 	},
 	"town_buildings": [
 		{"id": "rock", "text": "The elders gather here to pass on what they know.", "rule": "Studies the Tech branch.", "branch": "tech"},

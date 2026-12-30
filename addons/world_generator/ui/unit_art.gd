@@ -49,6 +49,11 @@ func paint(kinds: Dictionary, people: WGPeople) -> void:
 	for i in _order.size():
 		var id := _order[i]
 		# Three of a kind, unless one alone fills the picture and they would hide what they carry.
+		if kinds.get(id, {}).has("ship"):
+			var there := Transform3D(Basis(Vector3.UP, 0.85).scaled(Vector3.ONE * 0.029), Vector3((i - (_order.size() - 1) * 0.5) * wide, 0, -0.1))
+			_put(WGShipMeshes.hull(kinds[id].ship), look, there)
+			_put(WGShipMeshes.cloth(kinds[id].ship), look, there, Color("#c98a4b"))
+			continue
 		var many := 1 if id in ["chief", "spy"] or bulk > 1.0 else 3
 		for k in many:
 			var spot := Vector3((i - (_order.size() - 1) * 0.5) * wide + (k - (many - 1) * 0.5) * 0.52, 0, -0.42 * (k % 2) - 0.1)
@@ -94,7 +99,7 @@ func paint(kinds: Dictionary, people: WGPeople) -> void:
 	_ready_to_show = true
 
 
-func _put(mesh: Mesh, look: Material, where: Transform3D) -> void:
+func _put(mesh: Mesh, look: Material, where: Transform3D, tint := Color.WHITE) -> void:
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
 	m.use_colors = true
@@ -102,7 +107,7 @@ func _put(mesh: Mesh, look: Material, where: Transform3D) -> void:
 	m.mesh = mesh
 	m.instance_count = 1
 	m.set_instance_transform(0, where)
-	m.set_instance_color(0, Color.WHITE)
+	m.set_instance_color(0, tint)
 	m.set_instance_custom_data(0, Color(0, 0, -1, 0))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = m

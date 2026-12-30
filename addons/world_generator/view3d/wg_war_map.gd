@@ -381,10 +381,10 @@ func _armies() -> Array[Dictionary]:
 		return out
 	for t in armies.towns.towns:
 		# What goes on below is on no map.
-		if t.home == "deep":
-			continue
 		var home := 0
 		for a: Dictionary in t.war.armies:
+			if armies.ships.ground(t, a) == "deep":
+				continue
 			var gangs := armies.fit(a).size()
 			if gangs == 0:
 				continue

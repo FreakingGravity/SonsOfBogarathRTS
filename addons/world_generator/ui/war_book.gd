@@ -6,7 +6,7 @@ extends RefCounted
 
 const PAGES: PackedStringArray = ["Units", "Research", "Relics", "Crafting"]
 const NAMES: PackedStringArray = ["First army", "Second army", "Third army", "Fourth army", "Fifth army", "Sixth army"]
-const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a", "spy": "#5d5872"}
+const COLORS := {"line": "#a27044", "skirmish": "#7f97a8", "wall": "#7d6b3c", "sneak": "#5f8a35", "rage": "#c23a26", "drum": "#d99a2b", "trample": "#7c6a62", "chief": "#8a5fb0", "mob": "#b5603c", "haul": "#b98a5a", "spy": "#5d5872", "ship": "#a45fe0"}
 const WIDE := 262.0
 ## The height of an army in the book, with the line of its commander.
 const ROW := 98.0
@@ -39,7 +39,7 @@ func find(at: Vector2) -> Dictionary:
 static func face(kind: Dictionary) -> Dictionary:
 	var n := int(kind.get("slots", 0))
 	return {"name": kind.name, "text": kind.text, "rule": kind.rule, "color": COLORS.get(kind.act, "#8f978a"),
-		"label": "One goblin" if kind.folk == 1 else "%d %s" % [int(kind.folk), "beasts" if kind.has("animal") else "goblins"], "corner": "Own slot" if kind.id == "spy" else "" if n == 0 else ("1 slot" if n == 1 else "%d slots" % n)}
+		"label": "Warship" if kind.has("ship") else "One goblin" if kind.folk == 1 else "%d %s" % [int(kind.folk), "beasts" if kind.has("animal") else "goblins"], "corner": "Own slot" if kind.id == "spy" else "" if n == 0 else ("1 slot" if n == 1 else "%d slots" % n)}
 
 
 ## What an army is called, such as "First army". It keeps that name when another one is gone.
@@ -78,13 +78,13 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 		return
 	var mine := armies.armies(player)
 	var room := hud.size.y - 176.0
-	var units: Array = armies.kinds.values().filter(func(k): return k.get("taught", true))
+	var units: Array = armies.kinds.values().filter(func(k): return armies.offers(player, k.id))
 	if has_spies():
 		units.append(spy_kind())
 	var rows := ceili(units.size() / 4.0)
 	var many: bool = page == 3 and _makes().of(player).offers.any(func(o): return o.parts.size() > 3)
 	var more: bool = armies.guild.exists() and mine.size() < armies.most_armies(player)
-	var high := mine.size() * ROW + (MORE if more else 0.0) + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 338.0 if many else 306.0) + 8.0
+	var high := mine.size() * ROW + (MORE if more else 0.0) + (62.0 if has_spies() else 0.0) + 34.0 + maxf(rows * 88.0, 338.0 if many else 306.0) + 8.0
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
@@ -116,8 +116,7 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	elif page == 2:
 		_paint_finds(hud, Rect2(_box.position.x + 8.0 * k, y + 2.0 * k, (WIDE - 16.0) * k, _box.end.y - y - 6.0 * k), k, over, held)
 	else:
-		for i in armies.ideas.size():
-			_paint_idea(hud, armies.ideas[i], Rect2(_box.position.x + 8.0 * k, y + (2.0 + i * 33.0) * k, (WIDE - 16.0) * k, 29.0 * k), k, over)
+		_paint_studies(hud, Rect2(_box.position.x + 8.0 * k, y + 4.0 * k, (WIDE - 16.0) * k, _box.end.y - y - 8.0 * k), k, over)
 	_paint_large(hud, over, held)
 
 
@@ -239,8 +238,8 @@ func report() -> PackedStringArray:
 		if a.cards.is_empty():
 			continue
 		out.append("%s: %s. %s" % [army_name(a), ", ".join(a.cards.map(func(c): return armies.kinds[c.kind].name)), state(armies, them, a).replace("nation %d" % (player + 1), "you")])
-	if t.war.study != "":
-		out.append("Researching: %s" % armies.idea(t.war.study).name)
+	if not t.war.studies.is_empty():
+		out.append("Researching: %s" % ", ".join(t.war.studies.map(func(id): return armies.idea(id).name)))
 	var some: Array = campaign.items_of(them) if campaign else []
 	out.append("Relics: %s" % ", ".join(some.map(func(o): return campaign.items[o.id].name)) if some else "No relics, only goods to steal")
 	var other := armies.spies.spy(them)
@@ -327,7 +326,7 @@ func _paint_makes(hud: WGTownHud, at: Vector2, k: float, over: Dictionary, held:
 					hud.draw_rect(hole.grow(2.0), WGStone.AMBER, false, 2.0)
 				hud._line(Vector2(x, row.end.y - 2.0 * k), slot.capitalize(), int(15 * k), WGStone.MUTED, hole.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 				x += 43.0 * k
-		var rest := makes.pool(kind).filter(func(o): return o.id != b.get("id", ""))
+		var rest := makes.pool(kind, player).filter(func(o): return o.id != b.get("id", ""))
 		var each := minf((row.end.x - x) / maxf(rest.size(), 1.0), 80.0 * k)
 		for o in rest:
 			var box := Rect2(x, row.position.y + 3.0 * k, each - 5.0 * k, 42.0 * k)
@@ -454,7 +453,7 @@ func _paint_unit(hud: WGTownHud, kind: Dictionary, box: Rect2, k: float, over: D
 	var up: bool = over.get("unit", "") == kind.id or (over.has("novice") and kind.id == "spy")
 	if up:
 		box.position.y -= 3.0 * k
-	var short: bool = armies.lacks(player, kind.cost) != "" or armies._house(player, "train").is_empty()
+	var short: bool = armies.lacks(player, kind.cost) != "" or armies.house_refusal(player, kind.id) != ""
 	small(hud, kind, box, {}, Color(0.66, 0.63, 0.60) if short else Color.WHITE)
 	spots.append({"box": Rect2(box.position, box.size + Vector2(0, 20.0 * k)), "what": {"novice": true} if kind.id == "spy" else {"unit": kind.id}})
 	# The price, one small number for each good.
@@ -467,30 +466,38 @@ func _paint_unit(hud: WGTownHud, kind: Dictionary, box: Rect2, k: float, over: D
 		x += box.size.x / goods.size()
 
 
-func _paint_idea(hud: WGTownHud, i: Dictionary, box: Rect2, k: float, over: Dictionary) -> void:
+## What is studied right now, and the way to the whole tree, see WGResearchTree.
+func _paint_studies(hud: WGTownHud, box: Rect2, k: float, over: Dictionary) -> void:
+	var tree := armies.research
 	var war: Dictionary = armies.towns.towns[player].war
-	var knows := armies.knows(player, i.id)
-	var thinks: bool = war.study == i.id
-	var why := "" if knows or thinks else armies.study_refusal(player, i.id)
-	WGStone.plate(hud, box, over.get("idea", "") == i.id, why != "" or knows)
-	if thinks:
-		hud.draw_rect(Rect2(box.position, Vector2(box.size.x * war.ideas[i.id], box.size.y)), Color("#8a4fb4", 0.6))
-	hud._line(box.position + Vector2(6.0, 20.0) * k, i.name, int(18 * k), WGStone.GOOD if knows else (WGStone.TEXT if why == "" else WGStone.OFF))
-	if knows or thinks:
-		hud._line(box.position + Vector2(0, 20.0 * k), "Complete" if knows else "In progress", int(16 * k), WGStone.GOOD if knows else WGStone.TEXT, box.size.x - 6.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
-	else:
-		var x := box.end.x - 4.0 * k
-		for n in range(2, -1, -1):
-			var good := WGTowns.GOODS[n]
-			if i.cost.get(good, 0) <= 0:
-				continue
-			var text := str(int(i.cost[good]))
-			x -= hud._wide(text, int(15 * k)) + 1.0
-			hud._line(Vector2(x, box.position.y + 20.0 * k), text, int(15 * k), WGStone.TEXT if armies.towns.towns[player].goods[good] >= float(i.cost[good]) else WGStone.BAD)
-			x -= 16.0 * k
-			hud._draw_model(good, Rect2(x, box.position.y + 6.0 * k, 16.0 * k, 16.0 * k), Color(1.0, 0.96, 0.9))
-			x -= 3.0 * k
-	spots.append({"box": box, "what": {"idea": i.id}})
+	var y := box.position.y
+	var all := tree.open_ideas(player)
+	for b: Dictionary in tree.branches():
+		var row := Rect2(box.position.x, y, box.size.x, 26.0 * k)
+		var mine := all.filter(func(i): return WGResearch.branch_of(i) == b.id)
+		WGStone.hole(hud, row)
+		var share := mine.filter(func(i): return tree.knows(player, i.id)).size() / maxf(mine.size(), 1.0)
+		hud.draw_rect(Rect2(row.position + Vector2(2, 2), Vector2((row.size.x - 4.0) * share, row.size.y - 4.0)), Color(Color(str(b.color)), 0.75))
+		hud._line(row.position + Vector2(8.0, 18.0) * k, b.name, int(17 * k))
+		hud._line(row.position + Vector2(0, 18.0 * k), "%d of %d" % [roundi(share * mine.size()), mine.size()], int(16 * k), WGStone.TEXT, row.size.x - 8.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 31.0 * k
+	y += 4.0 * k
+	for id: String in war.studies:
+		var i := armies.idea(id)
+		var row := Rect2(box.position.x, y, box.size.x, 27.0 * k)
+		WGStone.plate(hud, row, over.get("idea", "") == id)
+		hud.draw_rect(Rect2(row.position, Vector2(row.size.x * war.ideas[id], row.size.y)), Color(Color(str(tree.branch(WGResearch.branch_of(i)).get("color", "#e9a436"))), 0.5))
+		hud._line(row.position + Vector2(8.0, 19.0) * k, i.name, int(17 * k), WGStone.TEXT, row.size.x - 60.0 * k)
+		hud._line(row.position + Vector2(0, 19.0 * k), "%d%%" % int(war.ideas[id] * 100.0), int(16 * k), WGStone.AMBER, row.size.x - 8.0 * k, HORIZONTAL_ALIGNMENT_RIGHT)
+		spots.append({"box": row, "what": {"idea": id}})
+		y += 32.0 * k
+	var idle := 0
+	for b: Dictionary in tree.branches():
+		idle += maxi(tree.free_halls(player, b.id), 0)
+	var gate := Rect2(box.position.x, y + 2.0 * k, box.size.x, 34.0 * k)
+	WGStone.plate(hud, gate, over.has("tree") or idle > 0)
+	hud._line(gate.position + Vector2(0, 23.0 * k), "Open the research tree" if idle == 0 else "%d scholar%s ready. Open the tree" % [idle, " is" if idle == 1 else "s are"], int(18 * k), WGStone.AMBER, gate.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	spots.append({"box": gate, "what": {"idea": "", "tree": true}})
 
 
 func _paint_report(hud: WGTownHud, lines: PackedStringArray) -> void:
@@ -540,7 +547,7 @@ func _paint_large(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	elif over.has("item"):
 		var i: Dictionary = campaign.items[over.item]
 		c = {"name": i.name, "text": i.text, "rule": i.rule + " " + campaign._record(i.id).story, "color": i.color, "label": "Relic", "corner": "For a gang" if i.for == "gang" else "For the town"}
-	elif over.has("idea"):
+	elif over.get("idea", "") != "":
 		var i := armies.idea(over.idea)
 		c = {"name": i.name, "text": i.text, "rule": i.rule, "color": "#8a5fb0", "label": "Research", "corner": "Complete" if armies.knows(player, i.id) else "%d seconds" % int(i.seconds)}
 	if c.is_empty() and kind.is_empty():

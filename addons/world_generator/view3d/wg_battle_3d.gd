@@ -5,6 +5,8 @@ extends Node3D
 ## air, those who fell, the trees and buildings around, and what cards do. Call refresh() every frame.
 
 const GOBLIN := 13.0
+## How high an airship is over a battle, in metres.
+const AIR := 46.0
 const CLOSE := 330.0
 ## Colors of the puffs, by what a card does.
 const PUFFS := {"hide": "#b9b2a4", "slow": "#6f4a2c", "hurt": "#e7dcc0", "haste": "#e6a532", "nerve": "#d98a3a", "forget": "#a45fe0", "blind": "#d9b56a", "heal": "#b9d060", "refill": "#969d92"}
@@ -37,6 +39,9 @@ func _init() -> void:
 		_add("plant_" + kind, WGPropMeshes.scenery(kind), _look)
 	_add("stone", WGTownMeshes.pebble(), _look)
 	_add("puff", WGBattleMeshes.puff(), _look)
+	for ship: String in WGTowns3D.SHIPS:
+		_add("ship_" + ship, WGShipMeshes.hull(ship), _look)
+		_add("shipcloth_" + ship, WGShipMeshes.cloth(ship), _look)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	for i in 2:
@@ -137,7 +142,15 @@ func refresh(sketch: bool, delta: float) -> void:
 	for s in battle.stones:
 		var t: float = s.at + battle._left / s.long
 		var at: Vector2 = s.from.lerp(s.to, minf(t, 1.0))
+		if s.get("blast", 0.0) > 0.0:
+			# What a warship throws is larger, and out of the air it only falls.
+			var drops: bool = battle.groups[s.by].flies
+			var high: float = AIR * (1.0 - t * t) if drops else 14.0 + sin(clampf(t, 0.0, 1.0) * PI) * 30.0 * s.long
+			_put(rows.stone, at, high, 4.6, clock * 7.0, Color(0.95, 0.55, 1.3))
+			continue
 		_put(rows.stone, at, 8.0 + sin(clampf(t, 0.0, 1.0) * PI) * 26.0 * s.long - 3.0 * t, 2.1, clock * 9.0, Color(0.72, 0.76, 0.74))
+	for b in battle.bursts:
+		_put_burst(rows.puff, b)
 	for e in battle.effects:
 		_put_effect(rows.puff, e)
 	var turn := WGBattleMeshes.facing(terrain.camera)
@@ -161,6 +174,8 @@ func ground(at: Vector2) -> Vector3:
 ## The height of somebody in a gang.
 func tall(g: Dictionary) -> float:
 	var k: Dictionary = battle.kinds[g.kind]
+	if k.has("ship"):
+		return GOBLIN * float(k.larger) * 0.5 + (AIR * 0.6 if g.flies else 0.0)
 	if k.has("animal"):
 		return _beasts.get(k.animal[battle.field.home], 3.6) * float(k.larger) * 0.8
 	return GOBLIN * (1.3 if g.kind == "chief" else 1.0) * peoples[g.side].tall
@@ -168,6 +183,9 @@ func tall(g: Dictionary) -> float:
 
 func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
 	var k: Dictionary = battle.kinds[g.kind]
+	if k.has("ship"):
+		_put_ship(rows, g, k)
+		return
 	var fights: bool = g.mode == "fight"
 	var dim := 0.5 if g.hidden else 1.0
 	var reels: bool = battle.sides[g.side].stunned > 0.0 or g.dizzy > 0.0
@@ -213,6 +231,44 @@ func _put_gang(rows: Dictionary, g: Dictionary, eye: Vector3) -> void:
 			_band(rows["band@%d" % g.side], row, colors[g.side])
 
 
+func _put_ship(rows: Dictionary, g: Dictionary, k: Dictionary) -> void:
+	var dim := 0.6 if g.hidden else 1.0
+	for f: Dictionary in g.folk:
+		var at := battle.place_of(f)
+		var s := GOBLIN * float(k.larger) / WGShipMeshes.LONG
+		var walks: bool = f.was.distance_squared_to(f.at) > 0.04 and battle.stage == "fight"
+		var high := 0.0
+		match k.ship:
+			"air": high = AIR - 8.0 + sin(clock * 1.2 + g.id) * 1.8
+			"dig":
+				# Only the ground moves while it is below. It comes up in one jump.
+				if g.mode == "dive":
+					high = -14.0 * s
+				elif g.mode == "up":
+					high = lerpf(-14.0, 0.0, smoothstep(0.0, 0.35, g.clock)) * s + sin(clampf(g.clock / 0.5, 0.0, 1.0) * PI) * 10.0
+			_: high = absf(sin(clock * 5.0)) * 0.7 if walks else 0.0
+		var yaw: float = f.yaw
+		_put(rows["ship_" + k.ship], at, high, s, -yaw, Color(dim, dim, dim))
+		_put(rows["shipcloth_" + k.ship], at, high, s, -yaw, colors[g.side] * dim)
+		if walks and k.ship != "air":
+			for i in 6:
+				var t := fposmod(clock * 0.9 + i / 6.0, 1.0)
+				var out := Vector2(sin(i * 2.4) * 8.0, 16.0 + 16.0 * t).rotated(-yaw) * s
+				_put(rows.puff, at + out, 1.0 + 5.0 * t, (3.0 + 5.0 * t) * (1.0 - t), i, Color("#a5825a") * (0.9 + 0.2 * (i % 2)))
+
+
+## Something went off: smoke, a flash of violet, and earth that flies.
+func _put_burst(rows: PackedFloat32Array, b: Dictionary) -> void:
+	var t: float = (battle.clock + battle._left - b.time) / 1.1
+	if t < 0.0 or t > 1.0:
+		return
+	for i in 16:
+		var a := WGHash.unit(75, i)
+		var out := Vector2.from_angle(i * 2.4) * float(b.r) * (0.25 + 0.75 * a) * sqrt(t)
+		var color: Color = [Color("#f3c8ff"), Color("#a45fe0"), Color("#6f4a2c"), Color("#4a4048")][i % 4]
+		_put(rows, b.at + out, 2.0 + sin(minf(t * 1.3, 1.0) * PI) * (10.0 + 18.0 * a), (6.0 + 6.0 * a) * (1.0 - t), a * 6.0, color * (1.5 if t < 0.2 else 1.0))
+
+
 func _band(rows: PackedFloat32Array, row: PackedFloat32Array, color: Color) -> void:
 	var band := row.duplicate()
 	band[12] *= color.r
@@ -223,6 +279,17 @@ func _band(rows: PackedFloat32Array, row: PackedFloat32Array, color: Color) -> v
 
 ## Lies on its back and thinks about it.
 func _put_fallen(rows: Dictionary, f: Dictionary, eye: Vector3) -> void:
+	if battle.kinds[f.kind].has("ship"):
+		# A wreck that has sunk into the ground, and smokes for a while.
+		var k: Dictionary = battle.kinds[f.kind]
+		var s := GOBLIN * float(k.larger) / WGShipMeshes.LONG
+		var gone: float = battle.clock + battle._left - f.time
+		var high := lerpf(AIR if k.ship == "air" else 0.0, (-19.0 if k.ship == "air" else -6.0) * s, clampf(gone / 0.8, 0.0, 1.0))
+		_put(rows["ship_" + k.ship], f.at, high, s, -f.yaw + 0.3 * clampf(gone, 0.0, 1.0), Color(0.42, 0.40, 0.40))
+		for i in 5 if gone < 14.0 else 0:
+			var t := fposmod(gone * 0.35 + i / 5.0, 1.0)
+			_put(rows.puff, f.at + Vector2(sin(i * 2.0 + gone) * 5.0, 6.0 * t), 6.0 + 34.0 * t, (3.0 + 8.0 * t) * (1.0 - t), i, Color("#4a4048"))
+		return
 	var animal: Dictionary = battle.kinds[f.kind].get("animal", {})
 	var size: float = _beasts.get(animal.get(battle.field.home, ""), 3.6) * float(battle.kinds[f.kind].get("larger", 1.0)) if animal else GOBLIN
 	var spot := ground(f.at)

@@ -52,11 +52,13 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	facts["most_armies"] = func(p): return armies.most_armies(p) if armies else 0
 	facts["gangs"] = func(p): return _gangs(p).size()
 	facts["ideas"] = func(p): return armies.ideas.filter(func(i): return armies.knows(p, i.id)).size() if armies else 0
-	facts["studying"] = func(p): return int(armies.towns.towns[p].war.study != "") if armies else 0
+	facts["studying"] = func(p): return armies.towns.towns[p].war.studies.size() if armies else 0
 	facts["spies"] = func(p): return int(not armies.spies.spy(p).is_empty()) if armies and armies.spies.exists() else 0
 	facts["rivals"] = func(p): return _rivals(p).size()
 	facts["crystals"] = func(p): return _crystals(p).size()
 	facts["power"] = func(p): return armies.bogarite.nations[p].power if armies and armies.bogarite and p < armies.bogarite.nations.size() else 0.0
+	facts["traders"] = func(p): return towns.towns[p].folk.filter(func(v): return v.job.get("do", "") == "trade").size()
+	facts["trades"] = func(p): return towns.trade.count(p) if towns.trade else 0
 	if campaign:
 		facts["embers"] = func(p): return campaign.stands[p].taken
 		facts["embers_home"] = func(p): return campaign.stands[p].home
@@ -64,12 +66,13 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 		facts["held_seconds"] = func(p): return campaign.stands[p].sat
 		facts["city_seconds"] = func(p): return campaign.stands[p].city
 		facts["minutes_left"] = func(_p): return campaign.time_left() / 60.0
-		facts["age"] = func(_p): return campaign.island
+		facts["age"] = func(p): return towns.age_of(p) + 1
 		facts["danger"] = func(p): return danger(p).far
 		facts["ahead"] = func(p): return int(campaign._leader() == p)
 	places["crystal"] = _nearest_crystal
 	places["rival"] = _nearest_rival
 	places["danger"] = func(p): return towns.hearth(danger(p).player).at if danger(p).player >= 0 else NOWHERE
+	places["market"] = func(p): return towns.trade.market(p).get("at", NOWHERE) if towns.trade and towns.trade.exists() else NOWHERE
 	places["home"] = func(p): return towns.hearth(p).at
 
 

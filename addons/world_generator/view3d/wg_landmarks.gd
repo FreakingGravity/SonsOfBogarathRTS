@@ -320,7 +320,7 @@ func _put_works(what: String, player: int, at: Vector3, turn: float, s: float, f
 			var level := clampf(n.power / maxf(n.get("cap", 0.0) if bogarite.matched else bogarite.rule("sphere_power"), 1.0), 0.0, 1.0) * 0.9
 			if busy and not bogarite.matched:
 				level = maxf(level, 0.9 * (1.0 - done))
-			var boils := busy or bogarite.matched and n.power > 0.0
+			var boils: bool = busy or bogarite.matched and n.power > 0.0
 			_put_tank(rows.tanks, at, Vector3(0, tank.foot, 0) * s, tank.radius * s, tank.tall * s, level, player, 1.0 if boils else 0.0)
 			var side := WGBuildingMeshes.SIDE_TANK
 			_put_tank(rows.tanks, at, out.call(side.at), side.radius * s, side.tall * s, 0.25 + 0.6 * sin((done if busy else fposmod(clock * 0.05, 1.0) * float(boils)) * PI), player + 3.0, 0.5 if boils else 0.0)

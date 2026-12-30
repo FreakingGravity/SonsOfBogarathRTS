@@ -17,6 +17,7 @@ const MOST := 1.9
 ## Within this distance villagers have the finer model. Beyond GONE they aren't drawn.
 const CLOSE := 520.0
 const GONE := 4200.0
+const SHIPS: PackedStringArray = ["air", "dig", "sail", "dive"]
 const FIRE := Color("#ff9a3c")
 ## Height of an army's banner up close, in metres.
 const BANNER := 34.0
@@ -111,6 +112,9 @@ func _init() -> void:
 	_add("pebble", WGTownMeshes.pebble(), _look)
 	_add("make_ruin", WGMakeMeshes.ruin(), _look)
 	_add("make_raft", WGMakeMeshes.raft(), _look)
+	for ship: String in SHIPS:
+		_add("ship_" + ship, WGShipMeshes.hull(ship), _look)
+		_add("shipcloth_" + ship, WGShipMeshes.cloth(ship), _look)
 	_add("pole", WGBattleMeshes.banner_pole(), _look)
 	_add("cloth", WGBattleMeshes.banner_cloth(), _look)
 	_add("flag", null, _look)
@@ -310,11 +314,16 @@ func _here() -> Array:
 	return towns.towns.filter(func(t): return WGWorld.layer_of(t.home) == layer)
 
 
+## Whether an army is on the layer on show, such as one that came by ship.
+func _visited() -> bool:
+	return armies != null and armies.exists() and towns.towns.any(func(t): return t.war.armies.any(func(a): return WGWorld.layer_of(armies.ships.ground(t, a)) == terrain.relief.layer))
+
+
 func refresh(sketch: bool) -> void:
 	moving = false
 	if towns == null or world == null or terrain.relief == null or not towns.exists():
 		return
-	visible = not _here().is_empty()
+	visible = not _here().is_empty() or _visited()
 	if not visible:
 		return
 	if _layer != terrain.relief.layer:
@@ -344,7 +353,7 @@ func _put_places(eye: Vector3) -> void:
 			cities.append(_city_rows(t))
 	var rows := {}
 	for key: String in _many:
-		if not key in ["glow", "pole", "cloth", "flag", "make_raft"] and not "@" in key:
+		if not key in ["glow", "pole", "cloth", "flag", "make_raft"] and not key.begins_with("ship") and not "@" in key:
 			rows[key] = PackedFloat32Array()
 	for cell: Vector2i in towns.nodes():
 		if towns.layer_at(cell) != terrain.relief.layer:
@@ -775,7 +784,7 @@ func _put_villagers(eye: Vector3) -> void:
 	seen.clear()
 	var rows := {}
 	for key: String in _many:
-		if key in ["glow", "pole", "cloth", "flag", "make_raft"] or "@" in key:
+		if key in ["glow", "pole", "cloth", "flag", "make_raft"] or key.begins_with("ship") or "@" in key:
 			rows[key] = PackedFloat32Array()
 	var turn := WGBattleMeshes.facing(terrain.camera)
 	_put_armies(rows, eye, turn)
@@ -817,7 +826,7 @@ func _put_villagers(eye: Vector3) -> void:
 			var pace := 0.75 if walks else (0.45 if works else 0.0)
 			var stride: float = v.gone / (size * 0.62) if walks else (clock * 1.3 if works else 0.0)
 			var yaw: float = v.yaw + (sin(clock * 0.7 + v.id) * 0.35 if not walks and not works else 0.0)
-			var hauls: bool = v.job.get("do", "") == "haul"
+			var hauls: bool = v.job.get("do", "") == "haul" or v.job.get("do", "") == "trade" and not v.load.is_empty()
 			# Wings are folded, unless somebody is lifted by the scruff of its neck.
 			var wings := -1.0
 			if kind.swims and t.home == "sea" and not hauls:
@@ -869,11 +878,11 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 	seen_armies.clear()
 	if armies == null or not armies.exists():
 		return
-	for t in _here():
+	for t in towns.towns:
 		var color: Color = colors[t.player % colors.size()]
 		for a: Dictionary in t.war.armies:
 			var some := armies.fit(a)
-			if some.is_empty():
+			if some.is_empty() or WGWorld.layer_of(armies.ships.ground(t, a)) != terrain.relief.layer:
 				continue
 			var lifted: bool = held.get("army", -1) == a.id and held.player == t.player
 			var at := _ground(armies.place_of(a))
@@ -886,10 +895,17 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 			var tall := BANNER * clampf(pow(far / 700.0, 0.9), 1.0, 5.0)
 			# The banner goes up with whoever carries it.
 			var up := 0.0 if lifted else _aloft(a, at, a.yaw, VILLAGER)
+			var ship: Dictionary = armies.ships.of(a)
+			var sails: bool = ship and not lifted and a.get("goes", "") in ["fly", "dig", "sail", "dive"]
+			if ship and far < GONE:
+				up = _put_ship(rows, t, a, ship.ship, at, sails, far, color)
 			_put(rows.pole, at, Vector3(0, 3.0 if lifted else up, 0), tall, turn)
 			var own: bool = flags.has(t.player)
 			_put(rows.flag if own else rows.cloth, at, Vector3(0, 3.0 if lifted else up, 0), tall, turn + 0.12 * sin(clock * 2.1 + a.id), Color.WHITE if own else color)
 			seen_armies.append({"player": t.player, "id": a.id, "at": at + Vector3(0, up, 0), "tall": tall})
+			if sails:
+				# Everybody is on board.
+				continue
 			var folk := people(t.player)
 			if far > GONE or not folk.ready:
 				continue
@@ -924,6 +940,42 @@ func _put_armies(rows: Dictionary, eye: Vector3, turn: float) -> void:
 				_wear(rows, folk, "arms_" + arms if kind == "clubs" and arms != "" else "gear_" + kind, row)
 				if i > 0 and kind != "shields" and kind != "sneaks":
 					_wear(rows, folk, "band", _tinted(row, color))
+
+
+## A warship: beside its army while that stands about, and with everybody on board while it is on the way. Returns how
+## high up it is.
+func _put_ship(rows: Dictionary, t: Dictionary, a: Dictionary, ship: String, at: Vector3, sails: bool, far: float, color: Color) -> float:
+	var s := clampf(pow(far / 600.0, 0.9), 1.0, 1.9) * 1.25
+	var spot := Vector2(at.x, at.z)
+	if not sails:
+		spot += Vector2(34.0, -8.0).rotated(-a.yaw) * s
+	var ground := terrain.surface_height(spot, true)
+	var water := maxf(terrain.surface_height(spot) - ground, 0.0)
+	var up := 0.0
+	var lean := 0.0
+	match ship:
+		"air":
+			var way := Vector2(-sin(a.yaw), -cos(a.yaw))
+			var even := 0.0
+			for i in 7:
+				even += terrain.surface_height(spot + way * (i - 3) * 26.0) / 7.0
+			up = maxf(even + 38.0, terrain.surface_height(spot) + 20.0) - ground if sails else 5.0
+			up += sin(clock * 1.1 + a.id) * 2.0
+		"dig": up = (-7.0 + sin(clock * 9.0) * 0.8) * s if sails else 0.0
+		"dive": up = maxf(water - 11.0 * s, 0.0) + (sin(clock * 0.9 + a.id) * 1.2 if water > 1.0 else 0.0)
+		_: up = maxf(water - 3.4 * s, 0.0) + (sin(clock * 1.3 + a.id) * 1.2 if water > 1.0 else 0.0)
+	var foot := Vector3(spot.x, 0, spot.y)
+	_put(rows["ship_" + ship], foot, Vector3(0, up, 0), s, -a.yaw)
+	_put(rows["shipcloth_" + ship], foot, Vector3(0, up, 0), s, -a.yaw, color)
+	if ship == "air":
+		rows.glow.append_array([15.0 * s, 0.0, 0.0, foot.x, 0.0, 15.0 * s, 0.0, up + 16.0 * s, 0.0, 0.0, 15.0 * s, foot.z, 0.64, 0.37, 0.88, 1.0, 0.0, 0.0, 0.5, 0.0])
+	elif ship == "dig" and sails:
+		# The ground it throws up.
+		for i in 7:
+			var t_ := fposmod(clock * 0.8 + i / 7.0, 1.0)
+			var out := Vector2(sin(i * 2.4) * 9.0, 14.0 + 26.0 * t_).rotated(-a.yaw) * s
+			_put(rows.pebble, foot, Vector3(out.x, 2.0 + sin(t_ * PI) * 9.0, out.y), (3.4 - 2.4 * t_) * s, i, Color(0.72, 0.52, 0.36))
+	return maxf(up, 0.0) if sails else 0.0
 
 
 ## The spies under their blankets, as far as anybody can see them.

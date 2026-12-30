@@ -86,6 +86,8 @@ var _show_town: Button
 var _campaign: WGCampaign
 var _voyage_hud: WGVoyageHud
 var _guild_hud: WGGuildHud
+var _market_hud: WGMarketHud
+var _research_tree: WGResearchTree
 var _shows: Array[Array] = []
 var _showing := false
 ## A world card is landing while the game goes on.
@@ -309,9 +311,13 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	_campaign.open(_armies, w.config)
 	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
 	_campaign.cards_due.connect(func(number: int): _play_round.call_deferred(number))
+	_campaign.stirred.connect(func(number: int): _stir.call_deferred(number))
+	_bogarite.world_due.connect(func(who: int): _shrine_card.call_deferred(who))
 	_campaign.ended.connect(_on_island_over)
 	_shows.clear()
 	_guild_hud.close()
+	_market_hud.close()
+	_research_tree.close()
 	_town_hud.open(_towns, _armies, _campaign)
 	_town_tools.open(_towns, _armies, _campaign)
 	_voyage_hud.arrive(_campaign, _space.towns.colors)
@@ -447,6 +453,56 @@ func _take_card() -> void:
 		_next_show()
 	elif taken != "" and _show_town.button_pressed:
 		_town_tools.go_home()
+
+
+## The nations have learned so much that the world answers: a card of its own lands somewhere in the wild.
+func _stir(number: int) -> void:
+	var makes := _towns.makes
+	var campaign := _campaign
+	while _landing or _showing or not _shows.is_empty() or not _battles.is_empty() or _battle_hud.visible:
+		await get_tree().process_frame
+		if campaign != _campaign:
+			return
+	if not campaign.over.is_empty() or makes == null or not makes.exists():
+		return
+	var hands := makes.deal(_deck, campaign.round_number() + 2000 + number)
+	if hands.is_empty() or hands[0].cards.is_empty():
+		return
+	_landing = true
+	_deck.hearths = makes.hearths()
+	var play: Dictionary = await _deck_tools.play_quietly(hands[0].cards[0], makes.tame, func(p: Dictionary) -> Vector2: return makes.wild(_deck, p), false)
+	if play:
+		_town_hud.announce("The nations have learned so much that the world answers: %s." % _deck.cards[play.card].name)
+	_landing = false
+
+
+## Three spheres lie on a shrine: its nation plays a world card of its own. That of the player comes like any other, and
+## waits beside the map until it is taken.
+func _shrine_card(who: int) -> void:
+	var makes := _towns.makes
+	var campaign := _campaign
+	while _landing or _showing or not _shows.is_empty() or not _battles.is_empty() or _battle_hud.visible or (who == _town_hud.player and not campaign.waiting.is_empty()):
+		await get_tree().process_frame
+		if campaign != _campaign:
+			return
+	if not campaign.over.is_empty():
+		return
+	var number: int = campaign.round_number() + 1000 + _bogarite.nations[who].get("called", 0)
+	_bogarite.nations[who].called = _bogarite.nations[who].get("called", 0) + 1
+	var hands := makes.deal(_deck, number)
+	var cards: PackedStringArray = hands[0].cards if hands else PackedStringArray()
+	if cards.is_empty():
+		return
+	if who == _town_hud.player and not _towns.towns[who].auto:
+		campaign.waiting = Array(cards)
+		_town_hud.announce("Your shrine has been heard. Pick up the world card and choose where it lands.")
+		return
+	_landing = true
+	_deck.hearths = makes.hearths()
+	var play: Dictionary = await _deck_tools.play_quietly(makes.choice(who, cards, number), makes.tame, func(p: Dictionary) -> Vector2: return makes.aim(who, _deck, p), false)
+	if play:
+		_town_hud.world_card(who, play)
+	_landing = false
 
 
 func _on_island_over(outcome: Dictionary) -> void:
@@ -926,6 +982,7 @@ func wear(new: WGNation) -> void:
 	_voyage_hud.colors = _space.towns.colors
 	_voyage_hud.flags = _space.towns.flags
 	_guild_hud.flags = _space.towns.flags
+	_market_hud.flags = _space.towns.flags
 	_battle_hud.lines = nation.lines(_words, "battle")
 	_battle_hud.wear()
 	_space.wake()
@@ -1305,6 +1362,25 @@ func _build_ui() -> void:
 		_space.wake()
 		if not _guild_hud.visible and _space.is_visible_in_tree():
 			_space.overlay.grab_focus())
+	_market_hud = WGMarketHud.new()
+	add_child(_market_hud)
+	_market_hud.paint_good = _town_hud.model_on
+	_market_hud.changed.connect(func():
+		_space.towns.dirty = true
+		_space.wake()
+		if not _market_hud.visible and _space.is_visible_in_tree():
+			_space.overlay.grab_focus())
+	_research_tree = WGResearchTree.new()
+	add_child(_research_tree)
+	_research_tree.paint_model = _town_hud.model_on
+	_research_tree.closed.connect(func():
+		_space.wake()
+		if _space.is_visible_in_tree():
+			_space.overlay.grab_focus())
+	_town_hud.research_wanted.connect(func(at: String):
+		_town_hud._let_go()
+		_research_tree.open(_armies, _town_hud.player, _space.towns.people(_town_hud.player), at))
+	_town_hud.market_wanted.connect(func(): _market_hud.open(_towns, _town_hud.player, _space.towns.colors))
 	_guild_hud.look_at.connect(func(cell: Vector2): _space.look_at_cell(cell, 900.0))
 	_town_hud.guild_wanted.connect(func(id: int): _town_hud._let_go(); _guild_hud.open(_armies, _town_hud.player, _space.towns.colors, id))
 	_town_hud.watch_wanted.connect(func(war: Dictionary):
@@ -1317,7 +1393,7 @@ func _build_ui() -> void:
 	_visitor_tools.look_at.connect(_look_at)
 	_visitor_tools.show_layer = _show_layer
 	_visitor_tools.paid.connect(func(): _bogarite_tools.refresh())
-	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _voyage_hud.visible or _guild_hud.visible or _showing or not _shows.is_empty() or not _battles.is_empty() or _space.directed or get_tree().paused
+	_visitor_tools.busy = func() -> bool: return _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _voyage_hud.visible or _guild_hud.visible or _market_hud.visible or _research_tree.visible or _showing or not _shows.is_empty() or not _battles.is_empty() or _space.directed or get_tree().paused
 	_town_tools.busy = _visitor_tools.busy
 	_town_hud.settles = settles
 	_town_hud.busy = _visitor_tools.busy
