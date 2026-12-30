@@ -2496,7 +2496,25 @@ func town_screen() -> void:
 	press.call(tool.get_center(), true)
 	press.call(tool.get_center(), false)
 	ok(hud._held_kind == "" and not hud._draws and view.towns.ghost.is_empty() and not view.aiming, "a click on the shelf puts it away")
+	# What towers cover.
+	move.call(Vector2(hud.size.x * 0.5, hud.size.y * 0.5))
+	var stands: Dictionary = t._add_building(t.towns[0], "turret", home + Vector2(0, 90.0 / ui.world.cell_meters()), 1.0)
+	hud._over = {}
+	hud._show_cover()
+	ok(hud._covered.size() == 1 and not hud._covered[0].ready and view.terrain._material.get_shader_parameter("cover_count") == 1, "on the defense shelf the land shows what a tower covers, and that nobody mans it")
+	hud._held_kind = "net_cage"
+	view.towns.ghost = {"player": 0, "kind": "net_cage", "cell": home, "fits": true}
+	hud._show_cover()
+	ok(hud._covered.size() == 1 and hud._covered[0].what == "net_cage" and hud._covered[0].at == home, "a new cage shows its own reach before it stands")
+	hud._let_go()
 	hud.tab = "town"
+	hud._show_cover()
+	ok(hud._covered.is_empty() and view.terrain._material.get_shader_parameter("cover_count") == 0, "other shelves don't show it")
+	hud._over = {"id": stands.id, "player": 0}
+	hud._show_cover()
+	ok(hud._covered.size() == 1, "but pointing at a tower does")
+	hud._over = {}
+	t.towns[0].buildings.erase(stands)
 	# An alarm.
 	t.clash.emit(0, 1, "army", home)
 	await process_frame
@@ -6832,6 +6850,8 @@ func defenses() -> void:
 	for i in 3000:
 		d.step()
 	ok(one.cards.any(func(c): return c.left < 1.0) and one.cards.all(func(c): return c.left > 0.1), "then it wears an army down, but never to nothing")
+	var land_covered := d.cover(mine.player)
+	ok(land_covered.any(func(c): return c.id == tower.id and c.what == "turret" and c.ready and c.reach == d.rules.turret.reach) and d.covers("watch_fire").reach == t.kinds.watch_fire.sight and d.covers("hut").is_empty(), "it covers as much land as it shoots over")
 	# A mine, a trench and a net.
 	for c in one.cards:
 		c.left = 1.0
