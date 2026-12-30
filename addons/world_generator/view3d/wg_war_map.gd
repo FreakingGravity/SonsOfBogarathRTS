@@ -342,7 +342,7 @@ func _draw_marks() -> void:
 			var tower: Dictionary = view.landmarks.bogarite.towers.get(c.id, {}) if view.landmarks.bogarite else {}
 			var who: int = _campaign.nodes.owner_of(c.id) if _campaign and _campaign.exists() else tower.get("player", -1)
 			if p != Vector2.INF:
-				WGWarMapArt.crystal(_marks, p, s * 0.40, _clock, _color(who) if who >= 0 else Color.TRANSPARENT)
+				WGWarMapArt.crystal(_marks, p, s * 0.52, _clock, _color(who) if who >= 0 else Color.TRANSPARENT)
 	var towns := view.towns.towns
 	var on := towns != null and towns.exists()
 	var homes := _homes()

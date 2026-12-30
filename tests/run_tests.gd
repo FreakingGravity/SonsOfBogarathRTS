@@ -3842,11 +3842,11 @@ func city_screen() -> void:
 	# A creature with wings.
 	ui._creatures.choose_body(0, "winged")
 	ui._creature_tools.changed.emit()
-	t.age = 3
+	t.age = 4
 	show.dirty = true
 	for i in 5:
 		await process_frame
-	ok(t.habit(0) == "roost" and show._cities[0].plan.habit == "roost" and show._cities[0].rows.keys().any(func(k): return k.ends_with("~3")), "a creature with wings and a later age change the city")
+	ok(t.habit(0) == "roost" and show._cities[0].plan.habit == "roost" and show._cities[0].rows.keys().any(func(k): return k.ends_with("~4")), "a creature with wings and a later age change the city")
 	ok(show._cities[0].rows.keys().any(func(k): return k.begins_with("city_wall_star")) and show._cities[0].rows.keys().any(func(k): return k.begins_with("city_bridge")), "with bastions and rope bridges")
 	# One more house at a time.
 	var count: float = show._cities[0].shown
@@ -3858,13 +3858,13 @@ func city_screen() -> void:
 	ok(now > count and now <= WGCity.houses(t.city, t.most_people(0), t.age), "new houses go up one after the other (%.1f, %.1f)" % [count, now])
 	# The creature sails along to the next island.
 	ui._town_tools._pause.button_pressed = true
-	ui._campaign._end(0, "city")
+	ui._campaign._end(0, "nodes")
 	ui._on_sail(false)
 	while ui._thread.is_started():
 		await process_frame
 	for i in 5:
 		await process_frame
-	ok(ui._campaign.island == 2 and ui._creatures.nations[0].body == "winged" and ui._towns.habit(0) == "roost" and ui._towns.age == 1, "the creature and its way of building come along to the next island")
+	ok(ui._campaign.island == 2 and ui._creatures.nations[0].body == "winged" and ui._towns.habit(0) == "roost" and ui._towns.age == ui._campaign.stage and ui._campaign.age().id == "medieval", "the creature and its way of building come along to the next island")
 	ui.queue_free()
 	await process_frame
 
@@ -4816,7 +4816,7 @@ func handbook() -> void:
 	for list: Array in [t.town_buildings, t.gangs, t.ideas, t.habits, t.giants, t.make_bases, t.make_parts]:
 		for one: Dictionary in list:
 			ok(one.name in all, "%s is in the handbook" % one.name)
-	var cards := {"battle_cards": t.battle_cards, "items": t.items, "ages": t.ages, "endings": t.endings, "bodies": t.bodies, "creature_cards": t.creature_cards, "world_cards": t.cards}
+	var cards := {"battle_cards": t.battle_cards, "items": t.items, "ages": t.ages, "endings": t.endings.filter(func(e): return e.how != WGCampaign.PAST), "bodies": t.bodies, "creature_cards": t.creature_cards, "world_cards": t.cards}
 	for kind: String in cards:
 		var faces: Array = book._faces(kind)
 		var used: bool = book.chapters.any(func(c): return c.text.any(func(b): return b is Dictionary and b.get("cards", "") == kind))
@@ -4828,11 +4828,11 @@ func handbook() -> void:
 		ok(WGHandbook.SHEETS.values().any(func(s): return b.id in s[1]), "%s has its picture" % b.name)
 	# The numbers follow the tables.
 	t.campaign.reset_seconds = 77
-	t.campaign.doom_seconds = 1200.0
+	t.campaign.claim_seconds = 21
 	var other := WGHandbook.new(t, "winning")
 	root.add_child(other)
 	var said: String = words.call(other)
-	ok(other.chapter == "winning" and "77 goblins" in said and "20 minutes" in said, "it reads the numbers from the tables")
+	ok(other.chapter == "winning" and "77 seconds" in said and "21 seconds" in said, "it reads the numbers from the tables")
 	ok(other.fill("a {no.such} {campaign.reset_seconds}") == "a {no.such} 77", "what it does not know stays as it is")
 	other.queue_free()
 	for shape in [Vector2(640, 400), Vector2(1280, 720), Vector2(1920, 1080), Vector2(3440, 1440)]:

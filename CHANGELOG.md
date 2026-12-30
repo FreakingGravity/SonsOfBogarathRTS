@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **New ways to win an island.** Control more than half of all bogarite nodes for 90 seconds, or beat every other nation by
+  taking all embers of its hearth and its other cities. The wins by three embers, by a great city and by time on crystals
+  are gone. An army takes a node by standing on it for 15 seconds, and the node stays yours when the army leaves. Banners
+  and the map show who controls what. A beaten nation no longer marches, and its nodes go to whoever beat it.
+- **Playing alone is a sandbox.** The world no longer ends after 35 minutes, there are no omens, and the other nations can't
+  win. Rules for a match of two players, with a clock, are prepared as `modes` in `90_campaign.json`. There is no
+  multiplayer yet.
+- **The great reset and the Medieval Age.** A victory skips ahead to a new age between iron and powder, with houses of its
+  own. Only the great reset leads there. Saved campaigns stay in the age they were in.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as

@@ -369,10 +369,15 @@ worth, and `rebels` how small the nation of a defector starts and stays.
 ## Change campaigns
 
 `tables/90_campaign.json` has the number of islands, what it takes to win one, the seconds until the world ends
-(`doom_seconds`) and how good or lucky one has to be for a relic (`feats`). `ages` and `items` give boons, as
+(`doom_seconds`, only where the match has `ends`) and how good or lucky one has to be for a relic (`feats`). `ages` and `items` give boons, as
 factors: `battle` and items for a `gang` change the numbers of a unit, `town` and items for a `town` change `gather`,
 `grow`, `build`, `march`, `heal`, `train`, `study` and `slots`. `endings` say how an island can end, and what that
 does to all later ones: `shift` changes the settings of the world, and `cards` are world cards that lie there for good.
+
+`modes` are the kinds of match: `players` are the nations that can win, and `ends` says whether the world ends by itself.
+`claim_seconds` is how long an army needs to take a bogarite node, `reset_seconds` how long most of the nodes have to be kept,
+and `least_nodes` how many a world needs for that way to win. An age with `reset` is left out until a victory leads to it.
+In code, `armies.nodes.owner_of(id)` says who controls a crystal, see `core/wg_nodes.gd`.
 
 ## Change the goals
 
@@ -393,7 +398,7 @@ Facts that need no code: `built:<building>`, `goods:<good>`, `idea:<research>`, 
 `rule:<number of the campaign>`, `way:<way to win>` (1 for the one a nation is furthest on), and the names in `_init()` of `core/wg_goals.gd`,
 such as `folk`, `minutes`, `armies` and `embers`. Code adds more with
 `goals.facts["markets"] = func(player: int) -> float: ...`, and places with `goals.places["market"] = func(player: int) -> Vector2: ...`.
-In texts, `{folk}` is a fact, `{min:rule:hold_seconds}` one in minutes, `{name:camp}` a building and `{rival}` the nation closest to winning.
+In texts, `{folk}` is a fact, `{min:rule:doom_seconds}` one in minutes, `{name:camp}` a building and `{rival}` the nation closest to winning.
 
 `ways` are the bars. Each has `steps`, a `fact` and the number it takes (`of`), and `seen`, how far another nation has to be
 before everybody knows. They only show the ways to win. The rules for winning are in `core/wg_campaign.gd`.
