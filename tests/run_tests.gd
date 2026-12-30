@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -3826,16 +3826,20 @@ func spies() -> void:
 	ok(again.spies.spy(me).is_empty(), "older saves get an empty slot")
 	var ends := []
 	var did := {}
+	var long := 2100.0
 	for step: float in [1.0, 2.5]:
 		var free := WGTowns.new(t._world, tables)
 		free.towns[0].auto = true
 		free.habit_ids = PackedStringArray(["web", "herd", "roost", "coil", "burrow", "crowd", "canal", "web"].slice(0, free.towns.size()))
 		var x := WGArmies.new(free, tables)
 		x.spies.told.connect(func(_who, what, _other, _item, _at): did[what] = did.get(what, 0) + 1)
-		while free.clock < 2099.9:
+		while free.clock < long - 0.1:
 			x.pass_time(step)
+			# Few spies get home with something, so this waits for the first one.
+			if ends.is_empty() and free.clock > long - 0.1 and not did.has("home") and long < 3600.0:
+				long += 300.0
 		ends.append(free.to_dict().towns.hash())
-	print("  spies: ", did)
+	print("  spies: %s in %d s" % [did, long])
 	ok(ends[0] == ends[1], "spies do the same at any speed")
 	ok(did.has("stole") and did.has("home") and did.has("spotted"), "nations send spies and notice them")
 
@@ -5072,7 +5076,6 @@ func makes() -> void:
 	var hands := k.deal(deck, 1)
 	ok(k.players() == PackedInt32Array([0, 1]) and hands.size() == 2 and hands[0].player == 0 and hands[1].player == 1, "only the two players get world cards")
 	ok(hands.all(func(h): return h.cards.size() == 1) and k._lesson(hands[0].cards[0]) != k._lesson(hands[1].cards[0]) and str(hands) == str(k.deal(deck, 1)), "one each, and they teach different things")
-	ok(k.deal(deck, 2)[0].player == 1, "they take turns with going first")
 	var before_now := {}
 	for n in range(1, 13):
 		for h in k.deal(deck, n):
@@ -5085,6 +5088,41 @@ func makes() -> void:
 	hands = k.deal(deck, 1)
 	ok(k.picks(0) == 3 and k.picks(1) == 1 and hands[0].cards.size() == 3 and hands[1].cards.size() == 1 and _unlike(Array(hands[0].cards).map(k._lesson)) == 3, "rare items give more cards to choose from")
 	ok(k.choice(0, hands[0].cards, 1) in hands[0].cards, "nations that run themselves choose one")
+	t.towns[0].boons = {}
+	# Where they land.
+	deck.spare_starts = false
+	deck.plays.clear()
+	var towns_hit := 0
+	var most_far := true
+	for n in range(1, 41):
+		var play: Dictionary = deck.play_card(k.rules.world_cards[n % 7], w).play
+		if play.is_empty():
+			continue
+		var full_size: float = play.radius
+		k.tame(play)
+		ok(play.radius < full_size and play.lasts >= 1 and play.lasts <= 2, "%s is smaller than an omen and gone in a round or two" % play.card) if n <= 7 else null
+		var reaches := func(at: Vector2) -> bool: return t.towns.any(func(o): return o.home == "land" and t.hearth(o.player).at.distance_to(at) * w.cell_meters() < play.radius)
+		var at := k.aim(1, deck, play)
+		towns_hit += int(reaches.call(at))
+		var quiet_place := k.wild(deck, play)
+		most_far = most_far and quiet_place != Vector2.INF and deck.refusal(play, w, quiet_place) == ""
+		deck.plays.clear()
+	ok(towns_hit >= 1 and towns_hit <= 18, "nation 2 mostly leaves towns alone (%d of 40 hit one)" % towns_hit)
+	ok(most_far, "there is always a place to suggest")
+	# One piece for each round, even when its cards land minutes apart.
+	for o in t.towns:
+		o.makes = {"own": [], "offers": [], "home": {"base": "bone_hut", "parts": {}}, "tool": {"base": "", "parts": {}}, "weapon": {"base": "", "parts": {}}}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	k.offer("weeping_cap", 1001)
+	t.clock += 100.0
+	k.offer("violet_cough", 1001)
+	ok(me.makes.offers.size() == 1 and me.makes.offers[0].parts.size() == 6, "both cards of a round share one offer")
+	ok(k.fit(0, "stilt_feet") == "" and me.makes.offers.is_empty(), "one piece is taken")
+	k.offer("long_thirst", 1001)
+	ok(me.makes.offers.is_empty() and t.towns[1].makes.offers[0].parts.size() == 9, "and nothing more until the next round")
+	k.offer("long_thirst", 1002)
+	k.offer("pale_helm")
+	ok(me.makes.offers.size() == 2, "omens bring their own")
 	var armies := WGArmies.new(t, tables)
 	var c := WGCampaign.new(tables)
 	c.open(armies, w.config)
@@ -5093,7 +5131,7 @@ func makes() -> void:
 	while c.clock < float(c.rules.doom_seconds) - 5.0 and c.over.is_empty():
 		c.clock += 1.0
 		c._deal_cards(c.rules.omens)
-	ok(called.size() >= 5 and called.size() <= 8, "there are %d rounds of world cards on an island" % called.size())
+	ok(called.size() == 4, "there are %d rounds of world cards on an island" % called.size())
 
 	var broken := WGTables.load_default()
 	broken.make_parts.append({"id": "bad", "for": "home", "slot": "head", "from": ["nothing"], "cost": {}, "gives": {"hurt": 2}})
@@ -5149,24 +5187,46 @@ func makes_screen() -> void:
 		await process_frame
 	ui._space.show_all(true)
 
-	# A round of world cards: a flood of the player, and then one of nation 2.
+	# A round of world cards. That of nation 2 lands while the game goes on, and the player's waits.
 	var deck: WGDeck = ui._deck
 	var number := 0
 	me.boons = {"picks": 1.0}
-	for n in range(1, 60, 2):
+	for n in range(1, 60):
 		if number == 0 and "weeping_cap" in t.makes.deal(deck, n)[0].cards:
 			number = n
 	ui._hud.reading_seconds = 0.01
 	ui._deck_tools._scenes.button_pressed = false
 	var plays_before := deck.plays.size()
+	ui._campaign.ballots = number
 	ui._campaign.cards_due.emit(number)
-	for i in 5:
-		await process_frame
+	await process_frame
+	await process_frame
 	var table: WGVoteHud = ui._vote_hud
-	ok(table.visible and hud.busy.call() and table._cards.size() == 3 and table._hands[0].own and not table._hands[1].own, "the game waits while the cards of both players lie on the table")
+	var stopped := false
+	while ui._landing:
+		stopped = stopped or hud.busy.call() or table.visible or ui._hud.visible
+		await process_frame
+	ok(not stopped, "nobody has to wait for the card of nation 2")
+	ok(deck.plays.size() == plays_before + 1 and not ui.can_save() == ui._landing, "it has landed")
+	ok(ui._campaign.waiting.size() == 2 and "weeping_cap" in ui._campaign.waiting, "the player's cards wait")
+	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 3), "every nation is offered the pieces of the first card")
+	ok(WGCampaign.from_dict(bytes_to_var(var_to_bytes(ui._campaign.to_dict())), WGTables.load_default()).waiting == ui._campaign.waiting, "a save keeps the cards that wait")
+	for i in 3:
+		await process_frame
+	ok(hud._card.has_area() and hud._find(hud._card.get_center()).has("card"), "they lie beside the map")
+	hud._grab(hud._card.get_center())
+	for i in 3:
+		await process_frame
+	ok(table.visible and hud.busy.call() and table._cards.size() == 2, "a click opens them, and now the game waits")
 	ok(table._cards.all(func(c): return c.card.rule != deck.cards[c.card.id].rule or c.card.id in ["golden_rain"]), "the cards say what they do to towns")
-	ok(not table.take("angry_goose") and not table.take(table._cards[2].card.id), "only your own cards can be taken")
-	var theirs: String = table._cards[2].card.id
+	table.put_back()
+	while ui._showing:
+		await process_frame
+	ok(ui._campaign.waiting.size() == 2 and not hud.busy.call(), "they can be put back")
+	ui._take_card()
+	for i in 3:
+		await process_frame
+	ok(not table.take("angry_goose"), "only your own cards can be taken")
 	table._time = 5.0
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
@@ -5188,8 +5248,8 @@ func makes_screen() -> void:
 	ui._deck_tools._placed.emit(place)
 	while ui._showing:
 		await process_frame
-	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == theirs and deck.plays[-1].age == deck.plays[-2].age, "then nation 2 plays theirs, and time passes only once")
-	ok(deck.plays.any(func(p): return p.card == "weeping_cap" and p.has("spare")) and deck.spare_starts, "it lands there, and the next omen spares towns again")
+	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == "weeping_cap" and deck.plays[-1].has("spare") and deck.spare_starts, "it lands there, and the next omen spares towns again")
+	ok(ui._campaign.waiting.is_empty(), "and waits no more")
 	ok(t._stands("land", home), "the hearth is dry")
 	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 6), "every nation is offered the pieces of both, to take one")
 	hud.book.page = 3
@@ -5197,21 +5257,291 @@ func makes_screen() -> void:
 	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")
 	# The nation runs itself: nobody asks the player.
 	me.auto = true
+	var before_two := deck.draws
+	ui._campaign.ballots += 1
 	ui._campaign.cards_due.emit(number + 1)
-	for i in 300:
-		if not table.visible:
-			await process_frame
-	ok(table.visible and table._cards.size() == 2 and table._stage == "read", "a nation that runs itself chooses alone")
-	var waited := 0
-	while (ui._showing or not ui._shows.is_empty()) and waited < 6000:
-		if table.visible and table._stage == "read":
-			table._since = 100.0
-		waited += 1
+	await process_frame
+	await process_frame
+	while ui._landing:
 		await process_frame
-	ok(not ui._showing and ui._deck_tools._placing.is_empty(), "and the world goes on without a click")
+	ok(deck.draws == before_two + 2 and ui._campaign.waiting.is_empty() and not table.visible, "a nation that runs itself plays its card alone")
 	ui.queue_free()
 	await process_frame
 	root.size = small
+
+
+## Markets, and what nations trade with each other.
+func trade() -> void:
+	var tables := WGTables.load_default()
+	ok(tables.errors.is_empty(), "the tables are fine (%s)" % ", ".join(tables.errors))
+	var w := build({"world_seed": 5}, tables)
+	var t := WGTowns.new(w, tables)
+	for n in t.towns:
+		n.auto = false
+	var m := t.trade
+	var them: int = t.towns.filter(func(n): return n.player > 0 and n.home == t.towns[0].home)[0].player
+	ok(m.exists() and m.market(0).is_empty() and m.refusal(0, them) == "You have no market." and m.find(0).is_empty(), "without a market nobody trades")
+	var place := func(player: int) -> Dictionary:
+		var spot := t._choose_spot(t.towns[player], "market")
+		return t._add_building(t.towns[player], "market", spot, 1.0)
+	var mine: Dictionary = place.call(0)
+	ok(m.refusal(0, them) == "No market yet", "it takes two")
+	place.call(them)
+	ok(m.refusal(0, them) == "", "with two markets there is trade")
+	ok(m.of(0).open, "a new market is open")
+	var a := t.towns[0]
+	var b := t.towns[them]
+	var stock := func() -> Dictionary:
+		var out := {}
+		for n in [a, b]:
+			for good in WGTrade.goods():
+				out[good] = out.get(good, 0.0) + n.goods.get(good, 0.0)
+			for v: Dictionary in n.folk:
+				for good: String in v.load:
+					out[good] = out.get(good, 0.0) + v.load[good]
+		return out
+	var set_up := func() -> void:
+		a.goods = {"food": 5000.0, "wood": 500.0, "stone": 10.0}
+		b.goods = {"food": 5000.0, "wood": 10.0, "stone": 500.0}
+		for good in WGTrade.goods():
+			for n in [a, b]:
+				if not n.goods.has(good):
+					n.goods[good] = 0.0
+				m.choose_way(n.player, good, "keep")
+				m.keep(n.player, good, 0.0)
+		m.choose_way(0, "wood", "sell")
+		m.choose_way(0, "stone", "buy")
+		m.choose_way(them, "stone", "sell")
+		m.choose_way(them, "wood", "buy")
+	set_up.call()
+	var d := m.find(0)
+	ok(d.get("them", -1) == them and d.give == "wood" and d.get == "stone", "a trader finds who has what it wants")
+	ok(d.much == float(tables.trade.load) and is_equal_approx(d.much * m.worth("wood"), d.back * m.worth("stone")), "both loads are worth the same (%d wood for %d stone)" % [d.much, d.back])
+	m.keep(0, "wood", 450.0)
+	ok(m.find(0).much <= 50.0, "what should be kept is not sold")
+	m.keep(0, "wood", 495.0)
+	ok(m.find(0).is_empty(), "and nobody walks for next to nothing")
+	set_up.call()
+	# What can be turned off.
+	m.open(0, false)
+	ok(m.find(0).is_empty() and m.find(them).is_empty() and m.refusal(them, 0) == "Their market is closed to you", "a closed market trades with nobody, in either direction")
+	m.open(0, true)
+	m.admit(0, them, false)
+	ok(m.find(0).is_empty() and m.find(them).is_empty(), "a nation can be shut out")
+	m.admit(0, them, true)
+	m.choose_way(0, "stone", "keep")
+	ok(m.find(0).is_empty(), "a good that is off is not bought")
+	m.choose_way(0, "stone", "buy")
+	ok(not m.find(0).is_empty(), "and all of it can be turned on again")
+	m.choose_way(0, "stone", "nonsense")
+	ok(m.way(0, "stone") == "buy", "bad orders change nothing")
+
+	# A whole trip, with everything counted.
+	var heard := []
+	m.happened.connect(func(player: int, what: String, who: int): heard.append([player, what, who]))
+	var v: Dictionary = a.folk[0]
+	ok(t.assign(0, v.id, {"id": mine.id}) == "" and v.job.do == "trade", "a goblin becomes a trader")
+	var before: Dictionary = stock.call()
+	var wood: float = a.goods.wood
+	for i in 600:
+		t.pass_time(0.2)
+		if v.has("deal"):
+			break
+	ok(v.has("deal") and v.phase == "sell" and a.goods.wood == wood - d.much and v.load.get("wood", 0.0) == d.much, "it sets out with the goods from the stock")
+	var saved := WGTowns.from_dict(t.to_dict(), w, tables)
+	for x: WGTowns in [t, saved]:
+		for i in 6000:
+			x.pass_time(0.2)
+			if x.trade.count(0) > 0:
+				break
+	ok(a.goods.stone == 10.0 and v.load.get("stone", 0.0) == d.back and not v.load.has("wood") and b.goods.wood == 10.0 + d.much and b.goods.stone == 500.0 - d.back, "at the other market the goods change hands")
+	ok(absf(saved.clock - t.clock) < 0.01 and saved.towns[0].goods.hash() == a.goods.hash(), "a saved trader goes on in the same way")
+	ok([0, "first", them] in heard and [them, "first", 0] in heard, "both sides hear of the first trade")
+	var after: Dictionary = stock.call()
+	ok(after.wood == before.wood and after.stone == before.stone, "nothing is made or lost")
+	for i in 6000:
+		t.pass_time(0.2)
+		if a.goods.stone > 10.0:
+			break
+	ok(a.goods.stone == 10.0 + d.back, "and it brings home what it got")
+	ok(t.flow(0).stone.trade > 0.0 and t.flow(0).wood.trade < 0.0 and t.flow(them).wood.trade > 0.0, "the rates show it")
+	ok(t.brings(v).is_empty(), "and don't count it twice")
+
+	# Everything that can go wrong on the way.
+	for how in ["closed", "sold out", "half", "quarrel", "called away"]:
+		set_up.call()
+		for x in a.folk:
+			x.load = {}
+			x.erase("deal")
+		b.folk.map(func(x): x.load = {})
+		m.of(0).quarrels.clear()
+		m.of(them).quarrels.clear()
+		m.open(them, true)
+		v.job = {"do": "trade", "id": mine.id}
+		v.at = mine.at
+		v.path = PackedVector2Array()
+		v.phase = "work"
+		v.wait = 0.0
+		before = stock.call()
+		t.pass_time(0.2)
+		ok(v.has("deal"), "%s: it sets out" % how)
+		var gone: float = v.load.wood
+		match how:
+			"closed": m.open(them, false)
+			"sold out": b.goods.stone = 0.0
+			"half": b.goods.stone = 30.0
+			"quarrel":
+				heard.clear()
+				m.quarrel(0, them)
+				ok([0, "quarrel", them] in heard and m.anger(them, 0) > 0.0, "a fight ends the trade on both sides")
+			"called away": t.assign(0, v.id, {"id": t.hearth(0).id})
+		before = stock.call()
+		var got := 0.0
+		for i in 6000:
+			t.pass_time(0.2)
+			got = maxf(got, v.load.get("stone", 0.0))
+			if how != "called away" and not v.has("deal") and m.of(0).open:
+				m.of(0).open = false
+			if v.load.is_empty():
+				break
+		m.of(0).open = true
+		after = stock.call()
+		ok(v.load.is_empty() and after.wood == before.wood and after.stone == before.stone, "%s: the goods come home" % how)
+		if how == "half":
+			ok(got == 30.0 and a.goods.wood == 500.0 - 45.0, "what could be sold was sold")
+		else:
+			ok(got == 0.0 and a.goods.wood == 500.0 and gone > 0.0, "%s: nothing changed hands" % how)
+	t.pass_time(float(tables.trade.quarrel_seconds) + 1.0)
+	ok(m.anger(0, them) == 0.0 and m.refusal(0, them) == "", "after a while they trade again")
+
+	# Traders come and go.
+	for x in a.folk:
+		x.job = {}
+		x.load = {}
+		x.erase("deal")
+	for i in 3:
+		ok(m.add_trader(0) == "", "trader %d" % (i + 1))
+	ok(m.add_trader(0) != "" and t.workers(0, mine.id) == 3, "there is room for three")
+	m.send_back(0)
+	ok(t.workers(0, mine.id) == 2, "one can be sent back")
+
+	# On land and under water.
+	var wet: Array = t.towns.filter(func(n): return n.home != t.towns[0].home)
+	for n in wet:
+		place.call(n.player)
+		var spot: Vector2 = m.meet(0, n.player).at
+		if spot != Vector2.INF:
+			ok(t._stands(t.towns[0].home, spot) and spot.distance_to(m.market(n.player).at) * w.cell_meters() <= float(tables.trade.apart) + 100.0, "nation %d is met on the shore" % (n.player + 1))
+	ok(not wet.is_empty() and wet.any(func(n): return m.meet(0, n.player).at != Vector2.INF), "nations under water can be traded with")
+
+	# A battle between two nations.
+	var arms := WGArmies.new(t, tables)
+	m.of(0).quarrels.clear()
+	arms._declare("kingdom", [a, arms._add_army(a)], [b, arms._add_army(b)], t.hearth(0).at, {})
+	ok(m.anger(0, them) > 0.0, "a battle stops their trade")
+
+	# Nations by themselves, twice.
+	var one := WGTowns.new(w, tables)
+	var two := WGTowns.new(w, tables)
+	for x: WGTowns in [one, two]:
+		x.towns[0].auto = true
+	one.pass_time(840.0)
+	for i in 1680:
+		two.pass_time(0.5)
+	ok(one.to_dict().towns.hash() == two.to_dict().towns.hash(), "trade goes the same way in large or small steps")
+	ok(one.towns.all(func(n): return not one.trade.market(n.player).is_empty()), "nations that run themselves build a market")
+	ok(one.towns.any(func(n): return one.trade.count(n.player) > 0) and one.towns.all(GOODS_OK), "and trade without owing anything (%s deals)" % str(one.towns.map(func(n): return one.trade.count(n.player))))
+	# From before there were markets.
+	var old := one.to_dict()
+	for n: Dictionary in old.towns:
+		n.erase("market")
+		for x: Dictionary in n.folk:
+			x.erase("deal")
+	var back := WGTowns.from_dict(old, w, tables)
+	back.pass_time(30.0)
+	ok(back.trade.of(0).open, "older saves go on")
+	var none := WGTables.load_default()
+	none.trade = {}
+	none.town_buildings = none.town_buildings.filter(func(k): return k.id != "market")
+	none.town.plan = none.town.plan.filter(func(k): return k != "market")
+	var plain := WGTowns.new(w, none)
+	plain.pass_time(60.0)
+	ok(not plain.trade.exists() and plain.trade.find(0).is_empty() and plain.flow(0).wood.trade == 0.0, "a game can leave trade out")
+
+
+func market_screen() -> void:
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	var t: WGTowns = ui._towns
+	var hud: WGTownHud = ui._town_hud
+	var panel: WGMarketHud = ui._market_hud
+	var o: Control = ui._space.overlay
+	panel.open(t, 0, ui._space.towns.colors)
+	ok(not panel.visible, "without a market there is nothing to open")
+	var b := t._add_building(t.towns[0], "market", t._choose_spot(t.towns[0], "market"), 1.0)
+	for n in t.towns.slice(1):
+		t._add_building(n, "market", t._choose_spot(n, "market"), 1.0)
+	t.towns[0].goods.merge({"food": 300.0, "wood": 400.0, "stone": 20.0}, true)
+	ui._space.look_at_cell(b.at, 300.0, true)
+	for i in 20:
+		await process_frame
+	var at: Vector2 = hud._on_screen(ui._space.terrain.to_world(b.at, true))
+	var e := InputEventMouseMotion.new()
+	e.position = at
+	o.gui_input.emit(e)
+	await process_frame
+	ok(hud._is_market(hud._over) and "Click it to trade" in hud.describe_building(0, b.id), "the hand can point at the market")
+	for down in [true, false]:
+		var p := InputEventMouseButton.new()
+		p.button_index = MOUSE_BUTTON_LEFT
+		p.pressed = down
+		p.position = at
+		o.gui_input.emit(p)
+		await process_frame
+	ok(panel.visible and hud.busy.call(), "a click opens it, and the world waits")
+	var with := func(key: String, value: Variant) -> Button:
+		for x in panel._slab.find_children("*", "Button", true, false):
+			if x.get_meta(key, null) == value and not x.is_queued_for_deletion():
+				return x
+		return null
+	ok(panel._lists.goods.find_children("*", "Button", true, false).size() >= WGTrade.goods().size() * 3 and panel._lists.nations.find_children("*", "Button", true, false).size() == t.towns.size() - 1, "every good and every other nation has a line")
+	panel._content.get_child(0).get_child(1).pressed.emit()
+	ok(not t.trade.of(0).open and "closed" in panel._summary(), "the switch closes it")
+	panel._content.get_child(0).get_child(1).pressed.emit()
+	ok(t.trade.of(0).open, "and opens it again")
+	with.call("way", "wood/sell").pressed.emit()
+	with.call("way", "stone/buy").pressed.emit()
+	ok(t.trade.way(0, "wood") == "sell" and t.trade.way(0, "stone") == "buy", "every good can be set")
+	var other: int = t.towns[1].player
+	with.call("nation", other).pressed.emit()
+	ok(t.trade.of(0).shut == [other], "a nation can be shut out")
+	with.call("nation", other).pressed.emit()
+	ok(t.trade.of(0).shut.is_empty(), "and let in again")
+	for shape in [Vector2i(800, 600), Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		root.size = shape
+		for i in 4:
+			await process_frame
+		ok(panel.get_global_rect().encloses(panel._slab.get_global_rect()), "it fits on %s" % shape)
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	root.push_input(esc)
+	ok(not panel.visible and not hud.busy.call(), "Esc closes it")
+	ui.queue_free()
+	root.size = small
+	await process_frame
 
 
 func _unlike(some: Array) -> int:

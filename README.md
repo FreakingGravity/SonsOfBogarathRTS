@@ -92,6 +92,8 @@ Makes nation-sized campaign maps for Sons of Bogarath from a seed. Needs Godot 4
 	point at the slot to read what it sees. Nobody else can see it, but true sight, noses, webs, creaking floors,
 	tracks in the snow, beasts and other spies can give it away. The eye over it is open while somebody has noticed
 	it. Then it can't take anything, and an army can catch it. Drop an army on a spy you have noticed.
+	A **Market** trades with other nations. Drop up to three goblins on it as traders, and click it to open or close it,
+	to choose what to sell, keep and buy, and to shut out single nations.
 14. **Battles** open on a field cut from the place where the armies meet. Set your gangs down and blow the horn.
 	They fight by themselves. Pick one up, on the field or from the list on the left, and drop it where it should go or
 	on whom it should hit. Shouting only carries as far as the ring around your chief. **Talking Drums** and
@@ -287,13 +289,23 @@ hut. `town_lines` is what goblins say, unless the player has picked another way 
 weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
 the `price` of a hut. `make_parts` are the pieces: the `slot` they go in, the world cards they come `from`, and what they
 do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). `makes.woes` says
-which cards and biomes slow down a town and by how much, and `card_seconds` and `world_cards` are for the cards that the two players get. The shapes
+which cards and biomes slow down a town and by how much, and `card_seconds` (how often) and `world_cards` are for the cards that the two players get.
+`card_size` makes them smaller than omens, `card_town_share` is how often the computer aims at a town, `card_wild_metres`
+how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
 of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_makes.gd` for the rules.
 
 `tables/95_cities.json` says how towns grow into cities. `city` has the houses for each goblin and the kind of wall,
 one for each age. `habits` says which bodies and creature cards lead to which layout, and with `sense` what that
 nation notices spies with: `eyes`, `nose`, `web` or `steps`. `grows` is what the player reads about the template while
 building. The templates themselves are in `plots()` in `core/wg_city.gd`.
+
+## Change trade
+
+Everything is in `72_trade.json`. `worth` says what goods are swapped for (what is missing counts as 1), `load` how much
+worth one trader carries, `pace` how much faster than on foot traders travel, `least` the smallest trade worth a walk and `quarrel_seconds` how long a
+battle stops trade. `aim` is what nations that run themselves like to have in stock, and `traders` how many of them walk
+at how many goblins. A building with `"trade": true` is a market, and its `workers` are its traders. The rules are in `WGTrade` (`core/wg_trade.gd`), which
+`WGTowns.trade` holds, and the screen in `ui/market_hud.gd`.
 
 ## Change battles and armies
 

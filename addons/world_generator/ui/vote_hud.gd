@@ -80,6 +80,13 @@ func take(card: String) -> bool:
 	return true
 
 
+## The cards go back to wait beside the map.
+func put_back() -> void:
+	if _stage == "choose":
+		_stage = "leave"
+		_since = 0.0
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	if _stage in ["read", "leave"]:
@@ -112,6 +119,10 @@ func _gui_input(event: InputEvent) -> void:
 			_since = READ
 		elif _stage == "choose" and _time > DEAL and _under(_mouse) >= 0:
 			take(_cards[_under(_mouse)].card.id)
+		elif _stage == "choose" and _time > DEAL:
+			put_back()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		put_back()
 	elif event is InputEventKey and event.pressed and not event.echo and _stage == "choose" and event.keycode in [KEY_1, KEY_2, KEY_3]:
 		var mine := _cards.filter(func(c): return _hands[c.hand].own)
 		var i: int = event.keycode - KEY_1
@@ -150,7 +161,7 @@ func _place(i: int) -> Rect2:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.035, 0.05, 0.80 * minf(_time / 0.3, 1.0)))
-	WGStone.heading(self, Vector2(0, 42), "World cards", 30, WGStone.AMBER, size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	WGStone.heading(self, Vector2(0, 42), "World cards" if _cards.size() > 1 else "Your world card", 30, WGStone.AMBER, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var s := _scale()
 	var over := _under(_mouse) if _stage == "choose" and _time > DEAL and _mouse != Vector2.INF else -1
 	for i in _cards.size():
@@ -163,14 +174,14 @@ func _draw() -> void:
 				draw_rect(box.grow(3.0 + ring * 3.0), Color(WGStone.AMBER, 0.15))
 		var lasts := int(c.get("lasts", 0))
 		WGPaper.card(self, {"name": c.name, "text": c.get("text", ""), "rule": c.get("rule", ""), "color": c.get("color", "#8f978a"), "label": WGDeckHud.KINDS.get(c.get("kind", ""), "Card"),
-			"corner": "Stays" if lasts == 0 else "%d minutes" % (lasts * 4)}, box, func(where: Rect2): WGPaper.sign(self, c.id, Color(str(c.get("color", "#8f978a"))), where))
+			"corner": "Stays" if lasts == 0 else "%d minutes" % int(c.get("minutes", lasts))}, box, func(where: Rect2): WGPaper.sign(self, c.id, Color(str(c.get("color", "#8f978a"))), where))
 		if not held:
 			_draw_lessons(c.id, Rect2(box.position.x, box.end.y + 8.0, box.size.x, 40.0 * s), s)
 	for i in _hands.size():
 		_draw_owner(i, s)
 	if _stage == "choose" and _time > DEAL:
 		var many: bool = _hands.any(func(h): return h.own and h.cards.size() > 1)
-		WGStone.line(self, Vector2(0, size.y - 34.0), "Choose one of your cards, then choose where it lands" if many else "Take your card, then choose where it lands", 20, WGStone.TEXT, size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		WGStone.line(self, Vector2(0, size.y - 34.0), "Choose one of your cards, then choose where it lands. Click beside them to decide later" if many else "Take your card, then choose where it lands. Click beside it to decide later", 20, WGStone.TEXT, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if _mouse != Vector2.INF:
 		WGTownHud.paint_hand(self, _mouse, _stage == "leave" and _taken != "", over >= 0)
 
@@ -178,12 +189,12 @@ func _draw() -> void:
 ## Whose cards these are, over them, with who goes first.
 func _draw_owner(hand: int, s: float) -> void:
 	var some := range(_cards.size()).filter(func(i): return _cards[i].hand == hand)
-	if some.is_empty() or _stage == "leave" or _time < DEAL:
+	if some.is_empty() or _hands.size() < 2 or _stage == "leave" or _time < DEAL:
 		return
 	var from := _place(some[0]).position.x
 	var to := _place(some[-1]).end.x
 	var who: int = _hands[hand].player
-	var name := ("You" if who == _player else "Nation %d" % (who + 1)) + (", first" if hand == 0 and _hands.size() > 1 else "")
+	var name := "You" if who == _player else "Nation %d" % (who + 1)
 	draw_rect(Rect2(from, 92.0, to - from, 4.0), _colors[who % _colors.size()])
 	WGStone.line(self, Vector2(from, 82.0), name, 20, WGStone.TEXT, to - from, HORIZONTAL_ALIGNMENT_CENTER)
 

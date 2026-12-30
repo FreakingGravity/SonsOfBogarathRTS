@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Markets and trade.** A new building, the Market, lets nations swap goods. Drop goblins on it to make them traders, and
+  click it to open or close it, to choose what you sell, keep and buy, and to shut out single nations. Traders walk to other
+  markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also
+  between land and water. A battle stops the trade of two nations for four minutes. The table beside your goods shows what
+  trading brings in a minute. All numbers are in `72_trade.json`. Saved campaigns still load.
 - **What to do next.** A slab at the left shows up to three useful steps, from the first gathering to the last push for
   the win, and never runs out. Click a step to see the building, the page of the book or the place on the map it
   needs. Below it are bars for every way to win the island, with a mark for the best rival, the minutes until the
@@ -32,8 +37,9 @@
 - **The world teaches the pieces.** When a world card lands, every nation may take one of the three pieces that answer
   it. There are twelve: Stilts, Reed Raft and Fish Hook for floods, Fur Walls, Fur Mittens and Ice Tooth for snow, Smoke
   Pots, Cap Knife and Spore Bag for blight, Deep Well, Water Skin and Dust Cloth for drought.
-- **The two players change the world.** Every four minutes, you and nation 2 each get one world card and choose where it
-  lands, and that can be a town. The other nations get none. Two new relics each give one more card to choose from.
+- **The two players change the world.** Every eight minutes, you and nation 2 each get one world card. Yours waits beside
+  the map until you pick it up and choose where it lands. That of nation 2 lands while you play on, mostly on land where
+  nobody lives. The other nations get none. Two new rare items each give one more card to choose from.
 - **The land matters to towns.** Floods leave ruins, which can be put up again for half the price once the ground is dry.
   Snow, blight and drought slow down the work until a piece makes them harmless. Hearths always stay dry and nobody dies.
 - Armies with rafts cross rivers and lakes. Nobody fights on the water.
