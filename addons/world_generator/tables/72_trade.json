@@ -15,6 +15,11 @@
 	"town_buildings": [
 		{"id": "market", "name": "Market", "plot": "work", "text": "Traders set out from here with full sledges and return with goods from other nations.", "rule": "Trades with other nations. 3 traders. Click it to open or close it.", "cost": {"wood": 60, "stone": 30}, "seconds": 26, "border": 140, "radius": 21, "trade": true, "workers": 3, "most": 1}
 	],
+	"goals": [
+		{"id": "market", "order": 163, "name": "Build a {name:market}", "text": "Other nations have goods you are short of. A {name:market} lets you swap yours for theirs.", "when": {"folk": 14, "built:yard": 1}, "done": {"built:market": 1}, "show": "shelf:market"},
+		{"id": "traders", "order": 165, "name": "Send out traders", "text": "Drop a goblin on your {name:market}. It carries your goods to other nations and returns with theirs.", "when": {"built:market": 1}, "done": {"traders": 1}, "show": "market"},
+		{"id": "trades", "order": 167, "name": "Make your first trade", "text": "Click your {name:market} and choose what to sell and what to buy. The line at the top shows the best offer.", "when": {"built:market": 1, "traders": 1}, "done": {"trades": 1}, "show": "market"}
+	],
 	"town_lines": {
 		"trade": ["Off to market.", "I'll get a fair price.", "Sledge packed."]
 	}

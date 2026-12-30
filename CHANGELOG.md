@@ -7,6 +7,11 @@
   markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also
   between land and water. A battle stops the trade of two nations for four minutes. The table beside your goods shows what
   trading brings in a minute. All numbers are in `72_trade.json`. Saved campaigns still load.
+- **What to do next.** A slab at the left shows up to three useful steps, from the first gathering to the last push for
+  the win, and never runs out. Click a step to see the building, the page of the book or the place on the map it
+  needs. Below it are bars for every way to win the island, with a mark for the best rival, the minutes until the
+  world ends and who is clearly ahead. It can be folded up. The line at the top now only tells what can't wait.
+  All steps are in `98_goals.json`, and other tables can add their own.
 - **All in-game text is rewritten** in a plainer, more serious voice: menus, tips, news, the handbook, cards, relics,
   what goblins and the dragon say, and the names on the war map. Some names changed. Ideas are Research, Finds and
   rare items are Relics, Makes is Crafting, the Clubbing Ground is the Training Ground and the Thinking Rock is the
