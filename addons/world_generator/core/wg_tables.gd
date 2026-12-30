@@ -613,10 +613,13 @@ func _check_campaign() -> void:
 func _check_makes() -> void:
 	if makes.is_empty():
 		return
-	for key in ["think", "spare_metres", "card_seconds"]:
+	for key in ["think", "spare_metres", "card_seconds", "card_lasts"]:
 		_check_number(makes, key, "Makes", 1.0)
 	_check_number(makes, "ruin_share", "Makes", 0.0)
 	_check_number(makes, "card_clear", "Makes", 0.0)
+	_check_number(makes, "card_town_share", "Makes", 0.0)
+	_check_number(makes, "card_size", "Makes", 0.05)
+	_check_number(makes, "card_wild_metres", "Makes", 0.0)
 	var known := {}
 	for c in cards:
 		known[c.id] = true

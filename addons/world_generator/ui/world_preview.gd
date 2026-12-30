@@ -88,6 +88,10 @@ var _voyage_hud: WGVoyageHud
 var _guild_hud: WGGuildHud
 var _shows: Array[Array] = []
 var _showing := false
+## A world card is landing while the game goes on.
+var _landing := false
+## The round of the card that the player is placing, or 0.
+var _round := 0
 var _sails := false
 ## Whether the player's nation goes on running itself on the next island.
 var _runs_on := false
@@ -209,7 +213,7 @@ func _work(config: WGConfig, generator: WGGenerator, kept: Array, voyage: WGCamp
 
 ## A new world waits while cards are drawn, placed or shown, because they belong to the old one.
 func _cards_done() -> void:
-	while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _showing:
+	while _hud.visible or _creature_hud.visible or _dragon_hud.visible or _battle_hud.visible or _showing or _landing:
 		_status.text = "World cards are being played."
 		await get_tree().process_frame
 
@@ -304,7 +308,7 @@ func show_world(editor: WGEditor, images: Dictionary) -> void:
 	editor.base.campaign = {}
 	_campaign.open(_armies, w.config)
 	_campaign.omen.connect(func(card: String, number: int): _shows.append([card, "Omen %d" % number]); _next_show.call_deferred())
-	_campaign.cards_due.connect(func(number: int): _shows.append(["", number]); _next_show.call_deferred())
+	_campaign.cards_due.connect(func(number: int): _play_round.call_deferred(number))
 	_campaign.ended.connect(_on_island_over)
 	_shows.clear()
 	_guild_hud.close()
@@ -360,11 +364,8 @@ func _next_show() -> void:
 		var show: Array = _shows.pop_front()
 		_deck.hearths = _towns.makes.hearths() if _towns.makes and _towns.makes.exists() else []
 		_town_hud._let_go()
-		if show[0] == "":
-			if _campaign.over.is_empty():
-				await _play_round(show[1])
-		else:
-			await _deck_tools.play_for_world(show[0], show[1])
+		# Time passes for the cards once in a round, however long that is.
+		await _deck_tools.play_for_world(show[0], show[1], func(p: Dictionary): p.lasts = _towns.makes.rounds(p.lasts) if _towns.makes.exists() else p.lasts)
 	_showing = false
 	if not _campaign.over.is_empty():
 		_voyage_hud.open(_town_hud.player)
@@ -381,33 +382,70 @@ func _ballot_card(id: String) -> Dictionary:
 	for woe: Dictionary in rules.woes.values():
 		if id in woe.cards:
 			c.rule += " " + str(woe.get("text", "")).get_slice(". ", 1)
+	c.minutes = roundi(_towns.makes.rounds(int(c.get("lasts", 0))) * float(rules.card_seconds) / 60.0)
 	return c
 
 
-## Both players get a world card and choose where it lands. The other nations only live with it.
+## A new round of world cards. That of the player waits beside the map until they take it, and the other one lands at
+## once. The game goes on meanwhile. The other nations only live with it.
 func _play_round(number: int) -> void:
 	var makes := _towns.makes
-	var me: int = _town_hud.player
-	var hands := makes.deal(_deck, number)
-	if hands.is_empty():
+	var campaign := _campaign
+	while _landing or _showing or not _shows.is_empty() or not _battles.is_empty() or _battle_hud.visible:
+		await get_tree().process_frame
+		if campaign != _campaign:
+			return
+	if not campaign.over.is_empty():
 		return
-	var auto: bool = _towns.towns[me].auto
+	_landing = true
+	var me: int = _town_hud.player
+	var round := campaign.round_number()
+	_deck.hearths = makes.hearths()
+	campaign.waiting = []
+	var ages := true
+	for hand in makes.deal(_deck, number):
+		var by: int = hand.player
+		if by == me and not _towns.towns[me].auto:
+			campaign.waiting = Array(hand.cards)
+			continue
+		var play: Dictionary = await _deck_tools.play_quietly(makes.choice(by, hand.cards, number), makes.tame,
+			func(p: Dictionary) -> Vector2: return makes.aim(by, _deck, p), ages)
+		ages = false
+		if play:
+			_town_hud.world_card(by, play)
+			makes.offer(play.card, round)
+	if ages:
+		await _deck_tools.play_quietly("")
+	if campaign.waiting:
+		_town_hud.announce("A world card has reached you. Pick it up when you are ready.")
+	_landing = false
+
+
+## The player picks up their world card. Only now the game waits, until it has landed or they put it back.
+func _take_card() -> void:
+	var makes := _towns.makes
+	var me: int = _town_hud.player
+	if _showing or _landing or _campaign.waiting.is_empty() or not _campaign.over.is_empty():
+		return
+	_showing = true
+	_town_hud._let_go()
+	var ids := PackedStringArray(_campaign.waiting)
 	var lessons := {}
-	var shown: Array = []
-	for hand in hands:
-		var own: bool = hand.player == me and not auto
-		hand.pick = "" if own else makes.choice(hand.player, hand.cards, number)
-		var ids: PackedStringArray = hand.cards if own else PackedStringArray([hand.pick])
-		for id in ids:
-			lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
-		shown.append({"player": hand.player, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": own})
+	for id in ids:
+		lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
 	_town_hud.paint_makes()
-	var taken := await _vote_hud.ask(shown, lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art)
-	for i in hands.size():
-		var by: int = hands[i].player
-		var own: bool = shown[i].own
-		await _deck_tools.play_chosen(taken if own else hands[i].pick, "Your card" if by == me else "Nation %d's card" % (by + 1), "Choose where your card lands." if own else "",
-			func(play: Dictionary) -> Vector2: return makes.aim(by, _deck, play), i == 0)
+	var taken := await _vote_hud.ask([{"player": me, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": true}], lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art)
+	if taken != "":
+		_campaign.waiting = []
+		_deck.hearths = makes.hearths()
+		_round = _campaign.round_number()
+		await _deck_tools.play_chosen(taken, "Choose where your card lands.", makes.tame, func(p: Dictionary) -> Vector2: return makes.wild(_deck, p))
+		_round = 0
+	_showing = false
+	if not _shows.is_empty():
+		_next_show()
+	elif taken != "" and _show_town.button_pressed:
+		_town_tools.go_home()
 
 
 func _on_island_over(outcome: Dictionary) -> void:
@@ -895,7 +933,7 @@ func wear(new: WGNation) -> void:
 ## Whether everything that goes on can be written down. A battle, a card or a new world has to end first.
 func can_save() -> bool:
 	return world != null and not (_thread and _thread.is_started()) and _battles.is_empty() and _shows.is_empty() \
-			and not (_battle_hud.visible or _hud.visible or _creature_hud.visible or _dragon_hud.visible or _showing)
+			and not (_battle_hud.visible or _hud.visible or _creature_hud.visible or _dragon_hud.visible or _showing or _landing)
 
 
 func save_to(path: String) -> Error:
@@ -1272,6 +1310,7 @@ func _build_ui() -> void:
 		if _armies.watch(war):
 			_battles.append(war)
 			_next_battle.call_deferred())
+	_town_hud.card_wanted.connect(_take_card)
 	_town_hud.chart_wanted.connect(func(): _voyage_hud.open(_town_hud.player))
 	_visitor_tools.setup(_space, _dragon_hud, _creature_tools)
 	_visitor_tools.look_at.connect(_look_at)
@@ -1283,7 +1322,7 @@ func _build_ui() -> void:
 	_town_hud.busy = _visitor_tools.busy
 	_deck_tools.setup(_edit_tools, _hud, _space)
 	_deck_tools.show_layer = _show_layer
-	_deck_tools.landed.connect(func(card: String): if _towns.makes: _towns.makes.offer(card))
+	_deck_tools.landed.connect(func(card: String): if _towns.makes: _towns.makes.offer(card, _round))
 	_deck_tools.go_to.connect(_go_to)
 	_bogarite_tools.setup(_deck_tools, _edit_tools, _hud)
 	_bogarite_tools.look_at.connect(_look_at)

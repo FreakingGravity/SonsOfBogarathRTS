@@ -202,6 +202,8 @@ func fit(player: int, id: String) -> String:
 		m.own.append(id)
 		for o: Dictionary in m.offers.duplicate():
 			if id in o.parts:
+				if o.get("round", 0) > 0:
+					m.had = o.round
 				m.offers.erase(o)
 				break
 	m[p.for].parts[p.slot] = id
@@ -209,22 +211,27 @@ func fit(player: int, id: String) -> String:
 	return ""
 
 
-## A world card has landed: everybody may take one of the pieces that answer it. The cards of
-## one round land at the same moment and share one offer, so that nobody learns everything.
-func offer(card: String) -> void:
+## A world card has landed: everybody may take one of the pieces that answer it. The cards of one round share one
+## offer, even when they land minutes apart, so that nobody learns everything. round counts from 1 over all islands, and
+## is 0 for a card outside the rounds, such as an omen.
+func offer(card: String, round := 0) -> void:
 	if not exists():
 		return
 	for t: Dictionary in _towns.get_ref().towns:
 		var m := of(t.player)
+		if round > 0 and m.get("had", 0) == round:
+			continue
 		var some: Array = parts.keys().filter(func(id): return card in parts[id].from and not id in m.own)
 		if some.is_empty() or m.offers.any(func(o): return some.any(func(id): return id in o.parts)):
 			continue
 		var now: float = _towns.get_ref().clock
-		if not m.offers.is_empty() and float(m.offers[-1].get("at", -1.0)) == now:
-			m.offers[-1].parts = m.offers[-1].parts + some
+		var same: Array = m.offers.filter(func(o): return round > 0 and o.get("round", 0) == round)
+		if same:
+			same[0].parts = same[0].parts + some
+			same[0].at = now
 			happened.emit(t.player, "offer", card)
 			continue
-		m.offers.append({"card": card, "parts": some, "at": now})
+		m.offers.append({"card": card, "parts": some, "at": now, "round": round})
 		# Nobody waits forever for an answer.
 		if m.offers.size() > OFFERS:
 			m.offers.pop_front()
@@ -464,8 +471,7 @@ func picks(player: int) -> int:
 	return 1 + int(_towns.get_ref().boon(player, "picks", 0.0))
 
 
-## The world cards for the two players, as [{ player, cards }] in the order they play them. number counts the rounds,
-## from 1, and the players take turns with going first.
+## The world cards for the two players, as [{ player, cards }]. number counts the rounds, from 1.
 func deal(deck: WGDeck, number: int) -> Array[Dictionary]:
 	var some: Array = rules.get("world_cards", []).filter(func(id): return deck.cards.has(id))
 	var salt := WGHash.combine(_towns.get_ref()._world.final_seed, 9710, number)
@@ -478,8 +484,6 @@ func deal(deck: WGDeck, number: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for player in players():
 		out.append({"player": player, "cards": PackedStringArray()})
-	if number % 2 == 0:
-		out.reverse()
 	var first := {}
 	var most := 0
 	for hand in out:
@@ -528,21 +532,60 @@ func choice(player: int, cards: PackedStringArray, number: int) -> String:
 	return best
 
 
-## Where a nation that runs itself wants a card: on the land of whoever does best besides itself. INF leaves it to the world.
+## Makes a card that was just drawn fit for a round: smaller than an omen, and gone after about as many minutes as
+## before, however rare the rounds are.
+func tame(play: Dictionary) -> void:
+	play.radius *= float(rules.card_size)
+	play.lasts = rounds(play.lasts)
+
+
+## How many rounds a card stays that says "lasts" in the tables. 0 stays for good.
+func rounds(lasts: int) -> int:
+	return maxi(roundi(lasts * float(rules.card_lasts) / float(rules.card_seconds)), 1) if lasts > 0 else 0
+
+
+## Where a nation that runs itself wants a card. Mostly that is land where nobody lives, and once in a while the town
+## of another nation. INF leaves it to the world.
 func aim(player: int, deck: WGDeck, play: Dictionary) -> Vector2:
 	var towns: WGTowns = _towns.get_ref()
-	var them := -1
-	for t in towns.towns:
-		if t.player != player and t.home == "land" and (them < 0 or towns.people(t.player) > towns.people(them)):
-			them = t.player
-	if them < 0:
-		return Vector2.INF
-	var home: Vector2 = towns.hearth(them).at
-	for i in 60:
-		var cell: Vector2 = home + Vector2.from_angle(i * 2.4) * (300.0 + i * 25.0) / towns._world.cell_meters()
-		if deck.refusal(play, towns._world, cell) == "":
-			return cell
-	return Vector2.INF
+	var others := towns.towns.filter(func(t): return t.player != player and t.home == "land")
+	if others and WGHash.unit(play.seed, 9720) < float(rules.card_town_share):
+		var home: Vector2 = towns.hearth(others[int(WGHash.unit(play.seed, 9721) * others.size())].player).at
+		for i in 60:
+			var cell: Vector2 = home + Vector2.from_angle(i * 2.4) * (300.0 + i * 25.0) / towns._world.cell_meters()
+			if deck.refusal(play, towns._world, cell) == "":
+				return cell
+	return wild(deck, play)
+
+
+## A place for a card where it reaches no town, best between two nations. On a crowded island it is the one that is
+## furthest from everybody.
+func wild(deck: WGDeck, play: Dictionary) -> Vector2:
+	var towns: WGTowns = _towns.get_ref()
+	var w := towns._world
+	var m := w.cell_meters()
+	var homes := towns.towns.filter(func(t): return t.home == "land").map(func(t): return towns.hearth(t.player).at)
+	var best := Vector2.INF
+	var most := -INF
+	for i in 700:
+		var cell := Vector2(WGHash.unit(play.seed, 9722, i), WGHash.unit(play.seed, 9723, i)) * w.size
+		if deck.refusal(play, w, cell) != "":
+			continue
+		var far: Array = homes.map(func(h): return h.distance_to(cell) * m)
+		far.sort()
+		var free: float = far[0] - play.radius - float(rules.card_wild_metres) if far else 0.0
+		var worth := WGHash.unit(play.seed, 9724, i)
+		if free < 0.0:
+			worth = free / 100.0
+		elif far.size() > 1:
+			worth += 0.8 * (1.0 - clampf((far[1] - far[0]) / 3000.0, 0.0, 1.0))
+		# Not on top of what is still going on.
+		if deck.plays.any(func(p): return p != play and p.layer == play.layer and p.at.distance_to(cell / w.size) * w.config.world_meters < (p.radius + play.radius) * 0.7):
+			worth -= 1.0
+		if worth > most:
+			most = worth
+			best = cell
+	return best
 
 
 ## The hearths that a flood leaves dry, for the "spare" of a card: { x, y (0 to 1), metres }.
