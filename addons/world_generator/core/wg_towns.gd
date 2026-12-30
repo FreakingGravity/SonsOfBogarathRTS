@@ -14,10 +14,16 @@ extends RefCounted
 ## Something a player may want to know: "born", "placed", "built", "load" (gathered something), "empty", "hungry" or "rank". id is the villager
 ## or building it is about.
 signal happened(player: int, what: String, id: int)
-## Something between two nations. what is "army" (an army of theirs is on the land of player). at is the place in cells.
+## Something between two nations. what is "army" (an army of theirs is on the land of player), "sighted" (a watch fire
+## sees one), "raze" (they are pulling something down), "toppled" (it is gone), "claimed" (their totem stands there now)
+## or "captured" (they took a city). at is the place in cells.
 signal clash(player: int, them: int, what: String, at: Vector2)
 
 const GOODS: PackedStringArray = ["food", "wood", "stone"]
+## Goods that only come from the few deposits on the map, see grounds. Everything else about them is in "stuff".
+const RARE: PackedStringArray = ["flint", "hides", "bone"]
+## Everything a nation can have in stock, and every key a price can have.
+const ALL: PackedStringArray = ["food", "wood", "stone", "flint", "hides", "bone"]
 ## Seconds in one step.
 const STEP := 0.2
 ## How far from the hearth a town can reach, in metres.
@@ -38,6 +44,10 @@ const WORKSHOP_ROOM := 24.0
 const NODE_ROOM := 16.0
 ## What counts as close to a town that is about to start, in metres.
 const NEARBY := 500.0
+## How close an army has to stand to put something up or pull it down, in metres.
+const HANDS := 130.0
+## Room around a deposit, in metres. Only the building that belongs on it can stand there.
+const GROUND_ROOM := 34.0
 
 var rules := {}
 var kinds := {}
@@ -51,6 +61,10 @@ var names := {}
 ## person(), and goes along when it joins an army. A nation that split off has "rebel", the nation it came from.
 var towns: Array[Dictionary] = []
 var clock := 0.0
+## The deposits of rare goods: { good, at (cell), home }. They never run dry. Whoever owns the land can put the
+## building on one that has its good as "on". One lies near every nation, the next one further out, and the third kind
+## halfway to the neighbors.
+var grounds: Array[Dictionary] = []
 ## How cities grow, the kinds of layout, and which one every nation has by the creature it made. See WGCity.
 var city := {}
 var habits := {}
@@ -103,6 +117,7 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 		use(world)
 		for s in world.starts:
 			_found(s)
+		_find_grounds()
 
 
 ## False when the tables have no towns.
@@ -141,6 +156,8 @@ func use(world: WGWorld) -> void:
 	for t in towns:
 		for v: Dictionary in t.folk:
 			_begin(t, v)
+	if clock == 0.0 and not towns.is_empty():
+		_find_grounds()
 
 
 ## The layer that counts at a place of the map: that of the nation starting closest to it. Starts are far
@@ -168,7 +185,7 @@ func layer_of(player: int) -> int:
 func _found(start: Dictionary) -> void:
 	var t := {"player": start.player, "home": start.home, "auto": start.player > 0, "goods": {}, "grown": 0.0, "hungry": false,
 		"folk": [], "buildings": [], "next": 1}
-	for good in GOODS:
+	for good in ALL:
 		t.goods[good] = float(rules.goods.get(good, 0))
 	towns.append(t)
 	var kind: String = kinds.keys().filter(func(k): return kinds[k].get("start", false))[0]
@@ -260,7 +277,7 @@ func add_rebels(of: int, at: Vector2, from: Dictionary) -> Dictionary:
 	# Goblins keep their numbers, so those of the new nation start behind them.
 	var t := {"player": towns.size(), "home": towns[of].home, "auto": true, "goods": {}, "grown": 0.0, "hungry": false, "folk": [], "buildings": [],
 		"next": towns[of].next, "rebel": of, "most_folk": int(from.most_folk), "plan": from.plan}
-	for good in GOODS:
+	for good in ALL:
 		t.goods[good] = float(from.goods.get(good, 0))
 	towns.append(t)
 	_add_building(t, hearth(of).kind, at, 1.0)
@@ -299,6 +316,73 @@ func rebel_spot(player: int, near: float, far: float) -> Vector2:
 	return best
 
 
+# --- Deposits of rare goods ----------------------------------------------------------------
+
+## Lays out the deposits, the same on every computer: every nation has one of its own close by, one of another kind a
+## march away, and the third kind only halfway to its neighbors.
+func _find_grounds() -> void:
+	grounds.clear()
+	if not rules.has("stuff") or towns.is_empty():
+		return
+	for home: String in ["land", "sea", "deep"]:
+		var some := towns.filter(func(t): return t.home == home and not t.has("rebel"))
+		if some.is_empty():
+			continue
+		# Neighbors should not both have the same.
+		var own := {}
+		for t: Dictionary in some:
+			var best := ""
+			var most := -INF
+			for i in RARE.size():
+				var good := RARE[(i + int(WGHash.unit(_world.final_seed, 9801, t.player) * RARE.size())) % RARE.size()]
+				var least := 1e9
+				for o: int in own:
+					if own[o] == good:
+						least = minf(least, hearth(o).at.distance_to(hearth(t.player).at))
+				if least > most:
+					most = least
+					best = good
+			own[t.player] = best
+		for t: Dictionary in some:
+			_lay_ground(t, own[t.player], hearth(t.player).at, float(rules.ground_near[0]), float(rules.ground_near[1]))
+		for t: Dictionary in some:
+			_lay_ground(t, _next_good(own[t.player]), hearth(t.player).at, float(rules.ground_out[0]), float(rules.ground_out[1]))
+		var done := {}
+		for t: Dictionary in some:
+			var here: Vector2 = hearth(t.player).at
+			var others := some.filter(func(o): return o.player != t.player)
+			others.sort_custom(func(a, b): return here.distance_squared_to(hearth(a.player).at) < here.distance_squared_to(hearth(b.player).at))
+			for o: Dictionary in others.slice(0, 2):
+				var pair := Vector2i(mini(t.player, o.player), maxi(t.player, o.player))
+				if done.has(pair):
+					continue
+				done[pair] = true
+				# What the first of the two has no other way to get. For the second it is worth just as much, or a reason to come.
+				_lay_ground(t, _next_good(_next_good(own[t.player])), (here + hearth(o.player).at) * 0.5, 0.0, 900.0)
+			var third := _next_good(_next_good(own[t.player]))
+			if not grounds.any(func(g): return g.home == home and g.good == third and g.at.distance_to(here) * _world.cell_meters() < 5500.0):
+				_lay_ground(t, third, here, 2000.0, 3200.0)
+
+
+static func _next_good(good: String) -> String:
+	return RARE[(RARE.find(good) + 1) % RARE.size()]
+
+
+## Finds room for a deposit between two distances from a place, where the nation can walk to.
+func _lay_ground(t: Dictionary, good: String, from: Vector2, near: float, far: float) -> void:
+	var m := _world.cell_meters()
+	var kind: String = kinds.keys().filter(func(k): return kinds[k].get("start", false))[0]
+	var turn := WGHash.unit(_world.final_seed, 9802, t.player, grounds.size()) * TAU
+	for i in 160:
+		var cell := (from + Vector2.from_angle(turn + i * 2.4) * lerpf(near, far, sqrt(i / 160.0)) / m).floor() + Vector2(0.5, 0.5)
+		if not _stands(t.home, cell) or layer_at(cell) != layer_of(t.player) or grounds.any(func(g): return g.home == t.home and g.at.distance_to(cell) * m < 300.0):
+			continue
+		if _ground_refusal(t, kind, cell) != "" or route(t.player, hearth(t.player).at, cell).is_empty():
+			continue
+		grounds.append({"good": good, "at": cell, "home": t.home})
+		return
+
+
 # --- Goblins by name -----------------------------------------------------------------------
 
 ## A new goblin: { id, name, own (the player gave it that name), brawn, voice, nerve, charm (1 to 5), loads (carried home),
@@ -331,7 +415,9 @@ func _add_villager(t: Dictionary, i: int, who := {}) -> Dictionary:
 	var id: int = who.id if who else take_id(t)
 	if who.is_empty():
 		who = person(t, id)
-	var at := _beside(t, hearth(t.player), id)
+	# Every city gets its share of the newborn.
+	var hearts := hearths(t.player)
+	var at := _beside(t, hearts[id % hearts.size()], id)
 	# goes is "fly", "swim", "dig" or "" for everything else, and high how far up in the air it is, from 0 to 1.
 	var v := {"who": who, "id": id, "at": at, "was": at, "yaw": i * 1.3, "gone": 0.0, "job": {}, "then": {}, "phase": "", "wait": 0.0, "load": {}, "path": PackedVector2Array()}
 	t.folk.append(v)
@@ -342,6 +428,57 @@ func _add_villager(t: Dictionary, i: int, who := {}) -> Dictionary:
 
 func hearth(player: int) -> Dictionary:
 	return towns[player].buildings[0]
+
+
+## All hearths of a nation that burn: the first one, and those of the cities it founded or took. They share one stock.
+func hearths(player: int) -> Array:
+	return towns[player].buildings.filter(func(b): return b == towns[player].buildings[0] or b.done >= 1.0 and kinds[b.kind].get("found", false))
+
+
+## Whether goods count once they lie at this building.
+func is_heart(b: Dictionary) -> bool:
+	return b.done >= 1.0 and (kinds[b.kind].get("start", false) or kinds[b.kind].get("found", false))
+
+
+## The hearth of a nation that is closest to a place.
+func nearest_hearth(player: int, at: Vector2) -> Dictionary:
+	var best: Dictionary = hearth(player)
+	for b: Dictionary in hearths(player):
+		if b.at.distance_squared_to(at) < best.at.distance_squared_to(at):
+			best = b
+	return best
+
+
+## What a nation is short of for a price, or "". Everything that costs goods asks here, and pays with pay().
+func short_of(player: int, cost: Dictionary) -> String:
+	for good in ALL:
+		var missing: float = float(cost.get(good, 0)) - float(towns[player].goods.get(good, 0.0))
+		if missing > 0.0:
+			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
+	return ""
+
+
+func pay(player: int, cost: Dictionary) -> void:
+	for good: String in cost:
+		towns[player].goods[good] -= float(cost[good])
+
+
+## The deposit at a place, within so many metres, or {}.
+func ground_near(cell: Vector2, home: String, meters: float) -> Dictionary:
+	for g in grounds:
+		if g.home == home and g.at.distance_to(cell) * _world.cell_meters() < meters:
+			return g
+	return {}
+
+
+## The building that takes the goods out of a deposit, whoever it belongs to, or {}.
+func works_on(g: Dictionary) -> Dictionary:
+	for t in towns:
+		if t.home == g.home:
+			for b: Dictionary in t.buildings:
+				if kinds[b.kind].get("on", "") == g.good and b.at.distance_to(g.at) * _world.cell_meters() < GROUND_ROOM:
+					return b
+	return {}
 
 
 func building(player: int, id: int) -> Dictionary:
@@ -369,6 +506,11 @@ func node(cell: Vector2i) -> Dictionary:
 ## Every place to gather at, as cells.
 func nodes() -> Array:
 	return _nodes.keys()
+
+
+## What the tables say about one of the goods: { name, worth, color, and for rare ones ground and text }.
+func stuff(good: String) -> Dictionary:
+	return rules.get("stuff", {}).get(good, {})
 
 
 ## What an age and rare items give to a nation, such as "gather" for how fast it gathers. See WGCampaign.
@@ -456,6 +598,10 @@ func owner_at(cell: Vector2, home := "") -> int:
 			if b.done < 1.0:
 				continue
 			var share: float = cell.distance_to(b.at) * m / float(kinds[b.kind].get("border", 1.0))
+			if share >= 1.0:
+				continue
+			# Some claims are harder to dispute.
+			share *= float(kinds[b.kind].get("firm", 1.0))
 			if share < least:
 				least = share
 				best = t.player
@@ -489,14 +635,15 @@ func _on_edge(player: int, from: Dictionary, spot: Vector2) -> bool:
 	return true
 
 
-## The supply lines of a nation: { id (of the camp), path (cells from the camp to the hearth), haulers }.
+## The supply lines of a nation: { id (of the camp), path (cells from the camp to the nearest hearth), haulers }.
 func supply_lines(player: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for b: Dictionary in towns[player].buildings:
 		if b.done >= 1.0 and kinds[b.kind].get("line", false):
 			# Paths are for feet. Only where none leads home, the line goes through the air.
-			var way := _on_foot(player, b.at, hearth(player).at, towns[player].home)
-			out.append({"id": b.id, "path": way if not way.is_empty() else route(player, b.at, hearth(player).at), "haulers": workers(player, b.id)})
+			var to: Vector2 = nearest_hearth(player, b.at).at
+			var way := _on_foot(player, b.at, to, towns[player].home)
+			out.append({"id": b.id, "path": way if not way.is_empty() else route(player, b.at, to), "haulers": workers(player, b.id)})
 	return out
 
 
@@ -589,9 +736,9 @@ func build(player: int, kind: String, cell: Vector2, plot := {}) -> String:
 	if why != "":
 		return why
 	var t := towns[player]
-	var cost := cost_of(player, kind)
-	for good: String in cost:
-		t.goods[good] -= float(cost[good])
+	pay(player, cost_of(player, kind))
+	if kinds[kind].has("on"):
+		cell = ground_near(cell, t.home, GROUND_ROOM).at
 	var b := _add_building(t, kind, cell, 0.0)
 	if plot:
 		b.turn = plot.turn
@@ -599,7 +746,12 @@ func build(player: int, kind: String, cell: Vector2, plot := {}) -> String:
 		b.turn = turn_at(player, kind, cell)
 	elif plot:
 		b.plot = plot.role in ["home", "work"]
-	_call_builder(t, b)
+	if kinds[kind].get("field", false) and _army_at(player, cell):
+		# The army puts it up itself, see WGArmies.
+		b.army = true
+	else:
+		for i in int(kinds[kind].get("settlers", 1)):
+			_call_builder(t, b)
 	happened.emit(player, "placed", b.id)
 	return ""
 
@@ -615,9 +767,30 @@ func refusal(player: int, kind: String, cell: Vector2) -> String:
 	var why := _ground_refusal(t, kind, cell)
 	if why != "":
 		return why
-	if owner_at(cell, t.home) != player:
-		return "Outside your border."
-	return "No path to that place." if route(player, hearth(player).at, cell).is_empty() else ""
+	var owner := owner_at(cell, t.home)
+	var army: bool = kinds[kind].get("field", false) and not _army_at(player, cell).is_empty()
+	if owner >= 0 and owner != player:
+		return "This land belongs to nation %d." % (owner + 1)
+	if kinds[kind].get("found", false):
+		if t.buildings.any(func(b): return b.done < 1.0 and kinds[b.kind].get("found", false)):
+			return "Finish the city you are founding first."
+		if t.folk.size() < int(kinds[kind].get("settlers", 1)) + 4:
+			return "Not enough goblins to found a city. You need %d." % (int(kinds[kind].get("settlers", 1)) + 4)
+		for o in towns:
+			for b: Dictionary in o.buildings:
+				if o.home == t.home and (b == o.buildings[0] or kinds[b.kind].get("found", false)) and b.at.distance_to(cell) * _world.cell_meters() < float(rules.city_apart):
+					return "Too close to another hearth."
+	elif owner != player and not army:
+		return "Outside your border. March an army there to claim it." if kinds[kind].get("field", false) else "Outside your border."
+	return "No path to that place." if not army and route(player, hearth(player).at, cell).is_empty() else ""
+
+
+## An army of a nation that stands at a place and has its hands free, or {}.
+func _army_at(player: int, cell: Vector2) -> Dictionary:
+	for a: Dictionary in towns[player].get("war", {}).get("armies", []):
+		if a.busy < 0 and not a.runs and a.path.is_empty() and a.at.distance_to(cell) * _world.cell_meters() < HANDS and a.cards.any(func(c): return c.done >= 1.0):
+			return a
+	return {}
 
 
 ## Which way a building faces that somebody sets down here. Trenches lie across the way to the hearth.
@@ -640,6 +813,11 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 		return WGDefense.spots(self, player, kind, mini(most, 5))
 	if role == "store":
 		return _store_places(t, kind, mini(most, 4))
+	if role == "ground":
+		for g in grounds:
+			if g.good == kinds[kind].on and g.home == t.home and owner_at(g.at, t.home) == player and works_on(g).is_empty():
+				out.append({"at": g.at, "turn": 0.0, "role": role})
+		return out
 	if _templates.get(player, {}).get("habit", "") != habit(player):
 		_templates[player] = {"habit": habit(player), "plots": WGCity.plots(habit(player), WGCity.salt_of(self, player))}
 	var home: Vector2 = hearth(player).at
@@ -716,11 +894,7 @@ func lacks(player: int, kind: String) -> String:
 	var k: Dictionary = kinds[kind]
 	if k.has("most") and towns[player].buildings.filter(func(b): return b.kind == kind).size() >= int(k.most):
 		return "You can build only one." if int(k.most) == 1 else "You can have only %d of these." % int(k.most)
-	for good in GOODS:
-		var missing: float = float(cost_of(player, kind).get(good, 0)) - towns[player].goods[good]
-		if missing > 0.0:
-			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
-	return ""
+	return short_of(player, cost_of(player, kind))
 
 
 ## A building that is about to move away is not in the way.
@@ -731,6 +905,11 @@ func _ground_refusal(t: Dictionary, kind: String, cell: Vector2, moves := {}) ->
 		var spot := cell + (Vector2.from_angle(i * TAU / 8.0) * r * 0.8 / m if i < 8 else Vector2.ZERO)
 		if not _stands(t.home, spot):
 			return "The ground is not suitable for building."
+	var on: String = kinds[kind].get("on", "")
+	if on != "" and ground_near(cell, t.home, GROUND_ROOM).get("good", "") != on:
+		return "This can only stand on %s." % str(stuff(on).get("ground", on)).to_lower()
+	if on == "" and not ground_near(cell, t.home, GROUND_ROOM + r).is_empty():
+		return "This would block the %s." % str(stuff(ground_near(cell, t.home, GROUND_ROOM + r).good).get("ground", "")).to_lower()
 	for p in _blocked:
 		if cell.distance_to(Vector2(p.x, p.y)) * m < p.z + r:
 			return "Something is in the way."
@@ -818,7 +997,7 @@ func brings(v: Dictionary, home := true) -> Dictionary:
 func flow(player: int) -> Dictionary:
 	var t := towns[player]
 	var out := {}
-	for good in GOODS:
+	for good in ALL:
 		out[good] = {"income": 0.0, "eaten": 0.0, "born": 0.0, "net": 0.0, "camps": 0.0}
 	for v: Dictionary in t.folk:
 		var some := brings(v)
@@ -830,7 +1009,7 @@ func flow(player: int) -> Dictionary:
 	out.food.eaten = people(player) * float(rules.eat)
 	if _growing(t):
 		out.food.born = float(rules.birth_food) * 60.0 * boon(player, "grow") * gift(player, "grow") * makes.growth(player) / float(rules.birth_seconds)
-	for good in GOODS:
+	for good in ALL:
 		out[good].net = out[good].income - out[good].eaten - out[good].born
 	return out
 
@@ -916,13 +1095,7 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 				return
 			b.done = minf(b.done + STEP * pace * boon(t.player, "build") * gift(t.player, "build") * (makes.gain(t.player, "home", "raise") if b.kind == "hut" else 1.0) / float(kinds[b.kind].get("seconds", 20.0)), 1.0)
 			if b.done >= 1.0:
-				happened.emit(t.player, "built", b.id)
-				if kinds[b.kind].has("crew") and t.folk.all(func(o): return o.job.get("do", "") != "man" or o.job.id != b.id):
-					# Whoever built it stays and mans it.
-					v.job = {"do": "man", "id": b.id}
-					v.then = {}
-				else:
-					_free(t, v)
+				finish(t, b)
 		"gather", "farm":
 			v.wait -= STEP * pace * _haste(t) * _works(t, v)
 			if v.wait <= 0.0:
@@ -934,8 +1107,8 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 			if v.wait <= 0.0 and _total(b.store) >= float(rules.carry):
 				var room := float(rules.haul) * gift(t.player, "carry")
 				# What the town has least of goes first.
-				var order: Array = Array(GOODS)
-				order.sort_custom(func(a, c): return t.goods[a] < t.goods[c])
+				var order: Array = Array(ALL)
+				order.sort_custom(func(a, c): return t.goods.get(a, 0.0) < t.goods.get(c, 0.0))
 				for good in order:
 					var some := minf(b.store.get(good, 0.0), room)
 					if some > 0.0:
@@ -945,6 +1118,29 @@ func _live(t: Dictionary, v: Dictionary) -> void:
 				_begin(t, v)
 
 
+## A building stands. Whoever worked on it goes back to what they did, and settlers stay and look for work around it.
+func finish(t: Dictionary, b: Dictionary) -> void:
+	b.done = 1.0
+	b.erase("army")
+	happened.emit(t.player, "built", b.id)
+	for v: Dictionary in t.folk:
+		if v.job.get("id", -1) != b.id:
+			continue
+		if kinds[b.kind].get("found", false):
+			v.then = {}
+			for good: String in [GOODS[v.id % 2], GOODS[(v.id + 1) % 2]]:
+				var cell := _find_node(t, good, b.at, 700.0)
+				if cell.x >= 0:
+					v.then = {"do": "gather", "node": cell}
+					break
+		if kinds[b.kind].has("crew") and t.folk.all(func(o): return o.job.get("do", "") != "man" or o.job.id != b.id):
+			# Whoever built it stays and mans it.
+			v.job = {"do": "man", "id": b.id}
+			v.then = {}
+			continue
+		_free(t, v)
+
+
 ## Whether a new goblin is on its way.
 func _growing(t: Dictionary) -> bool:
 	return people(t.player) < mini(beds(t.player), _most(t)) and t.goods.food >= float(rules.birth_food)
@@ -952,7 +1148,7 @@ func _growing(t: Dictionary) -> bool:
 
 ## The most goblins a nation can have.
 func _most(t: Dictionary) -> int:
-	return int(t.get("most_folk", rules.most_folk))
+	return int(t.get("most_folk", rules.most_folk)) + (hearths(t.player).size() - 1) * int(rules.get("city_folk", 0))
 
 
 ## How much faster a nation gathers.
@@ -968,7 +1164,7 @@ func _haste(t: Dictionary) -> float:
 func _works(t: Dictionary, v: Dictionary) -> float:
 	if v.job.do == "farm":
 		var b := building(t.player, v.job.id)
-		return makes.pace(t.player, str(kinds[b.kind].farm), b.at, true) if b else 1.0
+		return makes.pace(t.player, str(kinds[b.kind].farm), b.at, not kinds[b.kind].has("on")) if b else 1.0
 	var good := str(_nodes.get(v.job.node, {}).get("good", ""))
 	return (gift(t.player, "stone") if good == "stone" else 1.0) * makes.pace(t.player, good, Vector2(v.job.node) + Vector2(0.5, 0.5))
 
@@ -987,7 +1183,8 @@ func _armful(t: Dictionary) -> int:
 
 func _fill(t: Dictionary, v: Dictionary) -> void:
 	if v.job.do == "farm":
-		v.load = {kinds[building(t.player, v.job.id).kind].farm: float(_armful(t))}
+		var kind: Dictionary = kinds[building(t.player, v.job.id).kind]
+		v.load = {kind.farm: float(kind.get("much", _armful(t)))}
 	else:
 		var n := node(v.job.node)
 		var some := mini(_armful(t), n.get("left", 0))
@@ -1063,10 +1260,10 @@ func _look_further(t: Dictionary, v: Dictionary) -> bool:
 func _arrive(t: Dictionary, v: Dictionary) -> void:
 	if v.phase == "back":
 		var b := _drop_for(t, v)
-		var into: Dictionary = t.goods if b.id == hearth(t.player).id else b.store
+		var into: Dictionary = t.goods if is_heart(b) else b.store
 		for good: String in v.load:
 			into[good] = into.get(good, 0.0) + v.load[good]
-		_note_trip(t, v, b.id == hearth(t.player).id)
+		_note_trip(t, v, is_heart(b))
 		v.load = {}
 		v.who.loads += 1
 		_begin(t, v)
@@ -1082,7 +1279,7 @@ func _arrive(t: Dictionary, v: Dictionary) -> void:
 
 ## Where a villager brings its load. Haulers go all the way home.
 func _drop_for(t: Dictionary, v: Dictionary) -> Dictionary:
-	return hearth(t.player) if v.job.get("do", "") == "haul" else _nearest_drop(t, v.at)
+	return nearest_hearth(t.player, v.at) if v.job.get("do", "") == "haul" else _nearest_drop(t, v.at)
 
 
 ## The drop with the shortest way to it. The hearth if there is no way to any.
@@ -1109,13 +1306,13 @@ func _way_long(player: int, from: Vector2, to: Vector2) -> float:
 ## The place for a good with the shortest way to it that has something left. (-1, -1) if there is none.
 func _find_node(t: Dictionary, good: String, near: Vector2, meters: float) -> Vector2i:
 	var m := _world.cell_meters()
-	var home: Vector2 = hearth(t.player).at
+	var hearts := hearths(t.player).map(func(b): return b.at)
 	var some: Array[Vector3] = []
 	for cell: Vector2i in _nodes:
 		if _nodes[cell].good != good or _nodes[cell].amount <= _taken.get(cell, 0):
 			continue
 		var spot := Vector2(cell) + Vector2(0.5, 0.5)
-		if near.distance_to(spot) * m < meters and home.distance_to(spot) * m < REACH * 0.9:
+		if near.distance_to(spot) * m < meters and hearts.any(func(home): return home.distance_to(spot) * m < REACH * 0.9):
 			some.append(Vector3(near.distance_to(spot), cell.x, cell.y))
 	some.sort()
 	var best := Vector2i(-1, -1)
@@ -1136,8 +1333,10 @@ func _find_node(t: Dictionary, good: String, near: Vector2, meters: float) -> Ve
 func _think(t: Dictionary) -> void:
 	for b: Dictionary in t.buildings:
 		if b.done < 1.0:
-			if workers(t.player, b.id) == 0 and makes.clear_ruin(t.player, b) == "":
+			if workers(t.player, b.id) == 0 and makes.clear_ruin(t.player, b) == "" and not (b.has("army") and _army_at(t.player, b.at)):
 				_call_builder(t, b)
+		elif kinds[b.kind].has("on"):
+			_staff(t, b)
 		elif kinds[b.kind].get("line", false) and workers(t.player, b.id) < mini(ceili(_total(b.store) / 120.0), 3) and _total(b.store) >= float(rules.carry):
 			for v: Dictionary in t.folk:
 				if v.job.get("do", "") == "gather":
@@ -1145,7 +1344,7 @@ func _think(t: Dictionary) -> void:
 					break
 	if fposmod(clock + t.player * 0.4, THINK * 2.0) < STEP:
 		makes.think(t.player)
-	if t.buildings.all(func(b): return b.done >= 1.0 or b.get("ruin", false)):
+	if t.buildings.all(func(b): return b.done >= 1.0 or b.get("ruin", false) or b.has("army")) and not _expand(t):
 		var next := _next_in_plan(t)
 		if next == "" and people(t.player) >= beds(t.player) and people(t.player) < _most(t):
 			next = "hut"
@@ -1154,11 +1353,11 @@ func _think(t: Dictionary) -> void:
 			var spot: Vector2 = plot.at if plot else _choose_spot(t, next)
 			if spot != Vector2.INF:
 				build(t.player, next, spot, plot)
-	var home: Vector2 = hearth(t.player).at
 	for v in idle(t.player):
+		var home: Vector2 = nearest_hearth(t.player, v.at).at
 		var farm := {}
 		for b: Dictionary in t.buildings:
-			if b.done >= 1.0 and kinds[b.kind].has("farm") and workers(t.player, b.id) < int(kinds[b.kind].get("workers", 1)):
+			if b.done >= 1.0 and kinds[b.kind].get("farm", "") == "food" and workers(t.player, b.id) < int(kinds[b.kind].get("workers", 1)):
 				farm = b
 		var good := _most_wanted(t)
 		if good == "food" and farm and assign(t.player, v.id, {"id": farm.id}) == "":
@@ -1171,6 +1370,65 @@ func _think(t: Dictionary) -> void:
 					cell = _find_node(t, other, home, REACH)
 		if cell.x >= 0:
 			assign(t.player, v.id, {"node": cell})
+
+
+## Sends somebody to a deposit while there is little of its good, and takes them away once there is plenty.
+func _staff(t: Dictionary, b: Dictionary) -> void:
+	var stock := float(t.goods.get(kinds[b.kind].farm, 0.0))
+	var hands := workers(t.player, b.id)
+	if stock > float(rules.rare_plenty):
+		leave(t, b.id)
+	elif stock < float(rules.rare_plenty) * 0.6 and hands < 2 and t.folk.size() >= 9:
+		var best := {}
+		for v: Dictionary in t.folk:
+			if v.job.get("do", "") == "gather" and v.load.is_empty() and (best.is_empty() or v.at.distance_squared_to(b.at) < best.at.distance_squared_to(b.at)):
+				best = v
+		if best:
+			assign(t.player, best.id, {"id": b.id})
+
+
+## Something a nation that runs itself builds beyond its plan: on a deposit it owns, a city where it needs one, and what
+## keeps its land safe. Returns whether it saves up for that now.
+func _expand(t: Dictionary) -> bool:
+	for kind: String in kinds:
+		if kinds[kind].has("on") and lacks(t.player, kind) == "":
+			for p in places(t.player, kind):
+				if build(t.player, kind, p.at) == "":
+					return true
+	var hearts := hearths(t.player).size()
+	if t.has("rebel") or t.folk.size() < int(rules.found_folk) * hearts or hearts > int(rules.found_most):
+		return false
+	for kind: String in kinds:
+		if not kinds[kind].get("found", false):
+			continue
+		var spot := city_spot(t.player, kind)
+		if spot == Vector2.INF:
+			return false
+		if lacks(t.player, kind) == "":
+			build(t.player, kind, spot)
+		return true
+	return false
+
+
+## Where a nation that runs itself would found a city: close to a deposit of something it can't get yet, not too far from
+## home. INF if there is no such place.
+func city_spot(player: int, kind: String) -> Vector2:
+	var t := towns[player]
+	var m := _world.cell_meters()
+	var some := grounds.filter(func(g): return g.home == t.home and owner_at(g.at, t.home) in [-1, player] and works_on(g).is_empty())
+	var near := func(g: Dictionary) -> float: return nearest_hearth(player, g.at).at.distance_to(g.at) * m
+	some = some.filter(func(g): return near.call(g) > float(rules.city_apart) * 0.8 and near.call(g) < float(rules.found_far))
+	some.sort_custom(func(a, b): return near.call(a) < near.call(b))
+	for g: Dictionary in some:
+		for i in 60:
+			var cell: Vector2 = g.at + Vector2.from_angle(i * 2.4 + player) * (110.0 + i * 3.0) / m
+			if _ground_refusal(t, kind, cell) == "" and _far_from_hearths(t, cell) and owner_at(cell, t.home) in [-1, player] and not route(player, hearth(player).at, cell).is_empty():
+				return cell
+	return Vector2.INF
+
+
+func _far_from_hearths(t: Dictionary, cell: Vector2) -> bool:
+	return towns.all(func(o): return o.home != t.home or o.buildings.all(func(b): return not (b == o.buildings[0] or kinds[b.kind].get("found", false)) or b.at.distance_to(cell) * _world.cell_meters() >= float(rules.city_apart)))
 
 
 ## The first building of its plan that a nation doesn't have yet, or "".
@@ -1190,7 +1448,7 @@ func _most_wanted(t: Dictionary) -> String:
 		var hands := 0
 		for v: Dictionary in t.folk:
 			var does: String = v.job.get("do", "")
-			hands += int((does == "gather" and _nodes.get(v.job.node, {}).get("good", "") == good) or (does == "farm" and good == "food"))
+			hands += int((does == "gather" and _nodes.get(v.job.node, {}).get("good", "") == good) or (does == "farm" and good == "food" and not kinds[building(t.player, v.job.id).kind].has("on")))
 		var share: float = (hands + t.goods[good] / 80.0) / {"food": 1.2, "wood": 1.2, "stone": 0.7}[good]
 		if share < least:
 			least = share
@@ -1219,6 +1477,9 @@ func _choose_spot(t: Dictionary, kind: String) -> Vector2:
 	for i in 48:
 		var from: Dictionary = t.buildings[int(WGHash.unit(salt, 1, i) * t.buildings.size())]
 		if from.done < 1.0:
+			continue
+		# The far ends of the land are for armies and cities.
+		if hearth(t.player).at.distance_to(from.at) * m > REACH * 0.8:
 			continue
 		var out := float(kinds[from.kind].border)
 		var cell: Vector2 = from.at + Vector2.from_angle(WGHash.unit(salt, 2, i) * TAU) * lerpf(40.0, out, sqrt(WGHash.unit(salt, 3, i))) / m
@@ -1737,7 +1998,7 @@ func untouched() -> bool:
 
 
 func to_dict() -> Dictionary:
-	return {"towns": towns.duplicate(true), "taken": _taken.duplicate(), "clock": clock, "size": _world.size if _world else 0}
+	return {"towns": towns.duplicate(true), "taken": _taken.duplicate(), "clock": clock, "size": _world.size if _world else 0, "grounds": grounds.duplicate(true)}
 
 
 ## Puts towns back. With another number of nations, or more or less detail, they start over.
@@ -1751,7 +2012,13 @@ static func from_dict(d: Dictionary, world: WGWorld, tables: WGTables) -> WGTown
 	out.towns.assign(d.towns.duplicate(true))
 	out._taken = d.taken.duplicate()
 	out.clock = d.clock
+	if d.has("grounds"):
+		out.grounds.assign(d.grounds.duplicate(true))
 	for t in out.towns:
+		for good in ALL:
+			# From before there were rare goods.
+			if not t.goods.has(good):
+				t.goods[good] = 0.0
 		for v: Dictionary in t.folk:
 			if not v.has("who"):
 				# From before goblins had names.

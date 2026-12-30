@@ -135,16 +135,11 @@ func boon(player: int, cell: Vector2) -> Dictionary:
 # --- Prices --------------------------------------------------------------------------------
 
 func _short(player: int, cost: Dictionary) -> String:
-	for good in WGTowns.GOODS:
-		var missing: float = float(cost.get(good, 0)) - _t(player).goods[good]
-		if missing > 0.0:
-			return "Not enough resources: %d more %s needed." % [ceili(missing), good]
-	return ""
+	return _towns.get_ref().short_of(player, cost)
 
 
 func _pay(player: int, cost: Dictionary) -> void:
-	for good: String in cost:
-		_t(player).goods[good] -= float(cost[good])
+	_towns.get_ref().pay(player, cost)
 
 
 # --- Choosing ------------------------------------------------------------------------------
@@ -383,7 +378,7 @@ func think(player: int) -> void:
 		return
 	var m := of(player)
 	var rich := func(cost: Dictionary) -> bool:
-		return cost.keys().all(func(good): return _t(player).goods[good] >= float(cost[good]) * 1.5)
+		return cost.keys().all(func(good): return _t(player).goods.get(good, 0.0) >= float(cost[good]) * (1.0 if good in WGTowns.RARE else 1.5))
 	var bad := woe(player)
 	for o: Dictionary in m.offers:
 		var best := ""
@@ -411,10 +406,14 @@ func think(player: int) -> void:
 		var some := pool(kind)
 		if some.is_empty():
 			continue
-		var one := some[_turn(player, kind.hash()) % some.size()]
-		if rich.call(one.cost):
-			take_base(player, one.id)
-			return
+		# The one it likes best among those it has the rare goods for.
+		for i in some.size():
+			var one := some[(_turn(player, kind.hash()) + i) % some.size()]
+			if one.cost.keys().all(func(good): return not good in WGTowns.RARE or _t(player).goods.get(good, 0.0) >= float(one.cost[good])):
+				if rich.call(one.cost):
+					take_base(player, one.id)
+					return
+				break
 	# Not everybody lives in the same kind of home either.
 	if m.home.parts.is_empty() and m.home.base == str(rules.start.get("home", "")) and not m.own.is_empty():
 		var some := pool("home")

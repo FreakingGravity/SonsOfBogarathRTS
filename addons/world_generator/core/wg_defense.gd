@@ -8,7 +8,7 @@ extends RefCounted
 ## never finish one off. In a battle nearby they stand on the field, see on_field() and WGBattle.works, and after() brings
 ## back what became of them.
 ##
-## The wall is kept in the town as "wall": { level (from 0), left (0 to 1), next (0 to 1 while the next step is built, or
+## The wall goes around the first hearth of a nation, not around cities it founds later. It is kept in the town as "wall": { level (from 0), left (0 to 1), next (0 to 1 while the next step is built, or
 ## -1) }. Towns of later ages have a wall of their own once they are large, and it counts just the same. Nothing is rolled
 ## by chance, and all numbers come from "defense" in 78_defenses.json.
 
@@ -279,7 +279,7 @@ func on_field(war: Dictionary) -> Dictionary:
 			if what != "" and ready_for(b, what) and b.at.distance_to(war.at) * m < 600.0:
 				out.works.append({"id": b.id, "kind": what, "at": b.at, "turn": b.turn, "player": t.player, "radius": float(towns.kinds[b.kind].radius), "crew": crew(t, b)})
 	var home: int = war.sides[1].player
-	if war.type == "town" and standing(home):
+	if war.type == "town" and standing(home) and towns.hearth(home).at.distance_to(war.at) * m < 60.0:
 		var size := WGCity.size_of(towns, home)
 		var plan := WGCity.plan(towns, home, size.most, size.wall, 0)
 		if not plan.line.is_empty():
