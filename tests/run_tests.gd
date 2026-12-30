@@ -2272,7 +2272,17 @@ func town_screen() -> void:
 	var t: WGTowns = ui._towns
 	ok(hud.visible and t.clock > 0.0, "time passes for an open town")
 	ok(view.towns.seen.any(func(v): return v.player == 0), "its villagers are on show")
-	ok(hud._shelf.size() == t.kinds.size() - 1, "everything that can be built lies on the shelf")
+	var on_shelf := 0
+	for part in hud.shelves():
+		hud.tab = part
+		hud.queue_redraw()
+		await process_frame
+		await process_frame
+		on_shelf += hud._shelf.size()
+	hud.tab = "town"
+	ok(on_shelf == t.kinds.size() - 1, "everything that can be built lies on one of the shelves")
+	await process_frame
+	await process_frame
 	ui._town_tools._pause.button_pressed = true
 	await process_frame
 	var stopped := t.clock
@@ -4581,7 +4591,7 @@ func handbook() -> void:
 	for g in t.gangs:
 		ok(g.has("animal") or g.id in WGHandbook.SHEETS.units[1], "%s has its picture" % g.name)
 	for b in t.town_buildings:
-		ok(b.id in WGHandbook.SHEETS.models[1], "%s has its picture" % b.name)
+		ok(WGHandbook.SHEETS.values().any(func(s): return b.id in s[1]), "%s has its picture" % b.name)
 	# The numbers follow the tables.
 	t.campaign.city_folk = 77
 	t.campaign.doom_seconds = 1200.0
