@@ -98,6 +98,9 @@ var _round := 0
 var _sails := false
 ## Whether the player's nation goes on running itself on the next island.
 var _runs_on := false
+## Whether the player chooses their world cards also while their nation runs itself. Off when nobody sits there, as in
+## tests/pc_check.gd.
+var asks := true
 ## 3D data by layer, made the first time a layer is shown.
 var _reliefs := {}
 var _relief_thread: Thread
@@ -399,7 +402,8 @@ func _ballot_card(id: String) -> Dictionary:
 
 
 ## A new round of world cards. That of the player waits beside the map until they take it, and the other one lands at
-## once. The game goes on meanwhile. The other nations only live with it.
+## once. The game goes on meanwhile. The other nations only live with it. While the nation of the player runs itself, the
+## game stops for their card instead, see _ask_card().
 func _play_round(number: int) -> void:
 	var makes := _towns.makes
 	var campaign := _campaign
@@ -417,7 +421,7 @@ func _play_round(number: int) -> void:
 	var ages := true
 	for hand in makes.deal(_deck, number):
 		var by: int = hand.player
-		if by == me and not _towns.towns[me].auto:
+		if by == me and (asks or not _towns.towns[me].auto):
 			campaign.waiting = Array(hand.cards)
 			continue
 		var play: Dictionary = await _deck_tools.play_quietly(makes.choice(by, hand.cards, number), makes.tame,
@@ -428,13 +432,28 @@ func _play_round(number: int) -> void:
 			makes.offer(play.card, round)
 	if ages:
 		await _deck_tools.play_quietly("")
-	if campaign.waiting:
-		_town_hud.announce("A world card has reached you. Pick it up when you are ready.")
 	_landing = false
+	if campaign.waiting:
+		if _towns.towns[me].auto:
+			_ask_card()
+		else:
+			_town_hud.announce("A world card has reached you. Pick it up when you are ready.")
+
+
+## Puts the card of the player on the table by itself, and the game waits for them. Whoever lets their nation run itself
+## may not be looking for a card beside the map. Something in the hand, a ride or an open window comes first.
+func _ask_card() -> void:
+	var campaign := _campaign
+	while _landing or _visitor_tools.busy.call() or _town_hud._pressed or _space.driving or _space.editing:
+		await get_tree().process_frame
+		if campaign != _campaign:
+			return
+	_take_card(true)
 
 
 ## The player picks up their world card. Only now the game waits, until it has landed or they put it back.
-func _take_card() -> void:
+## With unasked, the table opened by itself.
+func _take_card(unasked := false) -> void:
 	var makes := _towns.makes
 	var me: int = _town_hud.player
 	if _showing or _landing or _campaign.waiting.is_empty() or not _campaign.over.is_empty():
@@ -446,7 +465,7 @@ func _take_card() -> void:
 	for id in ids:
 		lessons[id] = makes.parts.values().filter(func(p): return id in p.from)
 	_town_hud.paint_makes()
-	var taken := await _vote_hud.ask([{"player": me, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": true}], lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art)
+	var taken := await _vote_hud.ask([{"player": me, "cards": Array(ids).map(func(id): return _ballot_card(id)), "own": true}], lessons, makes.of(me).own, me, _space.towns.colors, _town_hud.book.make_art, unasked)
 	if taken != "":
 		_campaign.waiting = []
 		_deck.hearths = makes.hearths()
@@ -498,8 +517,11 @@ func _shrine_card(who: int) -> void:
 	var cards: PackedStringArray = hands[0].cards if hands else PackedStringArray()
 	if cards.is_empty():
 		return
-	if who == _town_hud.player and not _towns.towns[who].auto:
+	if who == _town_hud.player and (asks or not _towns.towns[who].auto):
 		campaign.waiting = Array(cards)
+		if _towns.towns[who].auto:
+			_ask_card()
+			return
 		_town_hud.announce("Your shrine has been heard. Pick up the world card and choose where it lands.")
 		return
 	_landing = true

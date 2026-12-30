@@ -5378,8 +5378,56 @@ func makes_screen() -> void:
 	hud.book.page = 3
 	await drag.call("piece", "stilt_feet", "home")
 	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")
-	# The nation runs itself: nobody asks the player.
+	# The nation runs itself, but the game waits for the player to choose.
 	me.auto = true
+	var draws_before := deck.draws
+	ui._campaign.ballots += 1
+	hud._pressed = true
+	ui._campaign.cards_due.emit(number + 2)
+	await process_frame
+	await process_frame
+	while ui._landing:
+		await process_frame
+	for i in 3:
+		await process_frame
+	ok(not table.visible and deck.draws == draws_before + 1, "the table doesn't open while something is in the hand")
+	hud._pressed = false
+	ui._town_tools._pause.button_pressed = false
+	for i in 3:
+		await process_frame
+	ok(table.visible and hud.busy.call() and ui._campaign.waiting.size() == 2, "then it opens by itself")
+	var stood := t.clock
+	table._time = 5.0
+	press.position = Vector2(4, 4)
+	table._gui_input(press)
+	for i in 30:
+		await process_frame
+	ok(table.visible and table._stage == "choose" and t.clock == stood and deck.draws == draws_before + 1, "a click beside the cards changes nothing, and the game waits")
+	ui._town_tools._pause.button_pressed = true
+	table.put_back()
+	while ui._showing:
+		await process_frame
+	ok(ui._campaign.waiting.size() == 2 and not table.visible, "Esc keeps them for later")
+	ui._campaign.waiting = []
+	ui._shrine_card(0)
+	for i in 5:
+		await process_frame
+	ok(table.visible and not ui._campaign.waiting.is_empty(), "the card of the shrine waits in the same way")
+	table.take(table._cards[0].card.id)
+	while ui._deck_tools._placing.is_empty():
+		await process_frame
+	ok(ui._showing, "the player also chooses where it lands")
+	place = Vector2.INF
+	for i in 900:
+		var c: Vector2 = home + Vector2.from_angle(i * 2.4) * sqrt(i) * 8.0
+		if place == Vector2.INF and Rect2(0, 0, ui.world.size, ui.world.size).has_point(c) and deck.refusal(ui._deck_tools._placing, ui.world, c) == "":
+			place = c
+	ui._deck_tools._placed.emit(place)
+	while ui._showing:
+		await process_frame
+	ok(ui._campaign.waiting.is_empty() and deck.draws == draws_before + 2, "and it lands once")
+	# With nobody there, as in the check of the computer, nobody is asked.
+	ui.asks = false
 	var before_two := deck.draws
 	ui._campaign.ballots += 1
 	ui._campaign.cards_due.emit(number + 1)

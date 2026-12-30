@@ -124,7 +124,8 @@ toolbar. The World deck, driving and editing still need it.
 
 **Runs itself**, the switch under the chart, sets `auto` of the player's nation, so it decides for itself like the others. Its
 battles are then settled without the battle screen, after `WGArmies.FAR_BATTLE` seconds. Until then a plate offers to watch
-them: `WGArmies.watch()` hands the battle to the screen, which plays the same one with the chief in charge. The same switch is in the dev tools, for any nation.
+them: `WGArmies.watch()` hands the battle to the screen, which plays the same one with the chief in charge. World cards are the exception:
+the table opens and the game waits for the player, unless `asks` of the World tab is off. The same switch is in the dev tools, for any nation.
 
 **Pixelated look** in Settings turns the large pixels off and draws everything smoothly in full resolution.
 
