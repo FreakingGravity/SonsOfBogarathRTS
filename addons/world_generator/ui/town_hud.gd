@@ -1570,9 +1570,11 @@ func _draw_shelf() -> void:
 	var plank := Rect2(floorf((size.x - wide) * 0.5), size.y - 34.0, wide, 26.0)
 	WGStone.plate(self, plank)
 	if parts.size() > 1:
-		var x := plank.position.x
-		for part in parts:
-			var title := str(towns.rules.get("shelves", {}).get(part, part.capitalize()))
+		var titles: Array = Array(parts).map(func(part): return str(towns.rules.get("shelves", {}).get(part, part.capitalize())))
+		var x := floorf((size.x - titles.reduce(func(sum, title): return sum + _wide(title, 18) + 32.0, -6.0)) * 0.5)
+		for i in parts.size():
+			var part: String = parts[i]
+			var title: String = titles[i]
 			var box := Rect2(x, plank.position.y - side - 40.0, _wide(title, 18) + 26.0, 28)
 			WGStone.plate(self, box, part == tab or _over.get("tab", "") == part)
 			_line(box.position + Vector2(0, 20), title, 18, AMBER if part == tab else TEXT, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
@@ -1589,27 +1591,32 @@ func _draw_shelf() -> void:
 		WGStone.plate(self, box, over, short != "" and not over)
 		if not out:
 			_draw_model(kind, box, Color.WHITE if short == "" else Color(0.55, 0.55, 0.53))
-		_draw_price(Vector2(box.get_center().x, plank.position.y + 6.0), towns.cost_of(player, kind))
+		_draw_price(Vector2(box.get_center().x, plank.position.y + 6.0), towns.cost_of(player, kind), side + gap)
 		if _nudge.get("kind", "") == kind:
 			draw_rect(box.grow(3.0 + 2.0 * sin(_nudge.left * 9.0)), AMBER, false, 3.0)
 		if over:
 			_draw_card(kind, box, short)
 
 
-func _draw_price(middle: Vector2, cost: Dictionary) -> void:
+## room is how wide it may be: with many goods it is drawn smaller.
+func _draw_price(middle: Vector2, cost: Dictionary, room := INF, letters := 17) -> void:
 	var wide := 0.0
+	var icon := letters + 5.0
 	for good in WGTowns.ALL:
 		if cost.get(good, 0) > 0:
-			wide += 22.0 + _wide(str(int(cost[good])), 17) + 5.0
+			wide += icon + _wide(str(int(cost[good])), letters) + 5.0
+	if wide + 6.0 > room and letters > 11:
+		_draw_price(middle, cost, room, letters - 1)
+		return
 	var box := Rect2((middle - Vector2(wide * 0.5 + 3, 0)).floor(), Vector2(wide + 6, 22))
 	WGStone.strip(self, box)
 	var x := box.position.x + 4
 	for good in WGTowns.ALL:
 		if cost.get(good, 0) > 0:
 			var enough: bool = towns.towns[player].goods.get(good, 0.0) >= float(cost[good])
-			_draw_model(good, Rect2(x, box.position.y, 21, 21), Color(1.0, 0.96, 0.9))
-			_line(Vector2(x + 22, box.position.y + 16), str(int(cost[good])), 17, TEXT if enough else BAD)
-			x += 22.0 + _wide(str(int(cost[good])), 17) + 5.0
+			_draw_model(good, Rect2(x, box.position.y + (22.0 - icon) * 0.5, icon - 1.0, icon - 1.0), Color(1.0, 0.96, 0.9))
+			_line(Vector2(x + icon, box.position.y + 10.0 + letters * 0.36), str(int(cost[good])), letters, TEXT if enough else BAD)
+			x += icon + _wide(str(int(cost[good])), letters) + 5.0
 
 
 func _draw_card(kind: String, under: Rect2, short: String) -> void:

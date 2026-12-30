@@ -390,7 +390,8 @@ func _loose(hud: WGTownHud, b: Dictionary, box: Rect2, k: float, over: Dictionar
 	spots.append({"box": Rect2(box.position, box.size + Vector2(0, 16.0 * k)), "what": {key: b.id}.merged({"make": b.for} if b.has("slots") else {})})
 	var short := _makes()._short(player, b.cost) != ""
 	_make(hud, b.id, Rect2(box.position - Vector2(0, 3.0 * k if up else 0.0), box.size), b, Color(0.66, 0.63, 0.60) if short else Color.WHITE)
-	var goods: Array = Array(WGTowns.ALL).filter(func(g): return b.cost.get(g, 0) > 0)
+	_paint_rare(hud, b.cost, box, k)
+	var goods: Array = Array(WGTowns.GOODS).filter(func(g): return b.cost.get(g, 0) > 0)
 	var small := 15.0 if box.size.x / maxf(goods.size(), 1.0) > 33.0 * k else 13.0
 	var x := box.position.x
 	for good: String in goods:
@@ -462,12 +463,28 @@ func _paint_unit(hud: WGTownHud, kind: Dictionary, box: Rect2, k: float, over: D
 	spots.append({"box": Rect2(box.position, box.size + Vector2(0, 20.0 * k)), "what": {"novice": true} if kind.id == "spy" else {"unit": kind.id}})
 	# The price, one small number for each good.
 	var x := box.position.x
-	var goods: Array = Array(WGTowns.ALL).filter(func(g): return kind.cost.get(g, 0) > 0)
+	_paint_rare(hud, kind.cost, box, k)
+	var goods: Array = Array(WGTowns.GOODS).filter(func(g): return kind.cost.get(g, 0) > 0)
 	for good: String in goods:
 		var enough: bool = armies.towns.towns[player].goods.get(good, 0.0) >= float(kind.cost[good])
 		hud._draw_model(good, Rect2(x - 2.0 * k, box.end.y + 1.0, 17.0 * k, 17.0 * k), Color(1.0, 0.96, 0.9))
 		hud._line(Vector2(x + 13.0 * k, box.end.y + 15.0 * k), str(int(kind.cost[good])), int(15 * k), WGStone.TEXT if enough else WGStone.BAD)
 		x += box.size.x / goods.size()
+
+
+## What a card costs in rare goods, in its lower corner. The row under it only has room for the usual ones.
+func _paint_rare(hud: WGTownHud, cost: Dictionary, box: Rect2, k: float) -> void:
+	var x := box.end.x - 2.0
+	for good in WGTowns.RARE:
+		if cost.get(good, 0) <= 0:
+			continue
+		var text := str(int(cost[good]))
+		var wide := hud._wide(text, int(15 * k)) + 19.0 * k
+		x -= wide
+		var spot := Rect2(x, box.end.y - 20.0 * k, wide, 18.0 * k)
+		hud.draw_rect(spot, Color(0.08, 0.09, 0.07, 0.86))
+		hud._draw_model(good, Rect2(x, spot.position.y + 1.0, 16.0 * k, 16.0 * k), Color(1.0, 0.96, 0.9))
+		hud._line(Vector2(x + 16.0 * k, spot.position.y + 14.0 * k), text, int(15 * k), WGStone.TEXT if armies.towns.towns[player].goods.get(good, 0.0) >= float(cost[good]) else WGStone.BAD)
 
 
 func _paint_idea(hud: WGTownHud, i: Dictionary, box: Rect2, k: float, over: Dictionary) -> void:

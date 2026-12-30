@@ -1289,12 +1289,9 @@ func _arrive(t: Dictionary, v: Dictionary) -> void:
 		v.phase = ""
 
 
-## Where a villager brings its load. Haulers and traders go all the way home.
+## Where a villager brings its load. Haulers and traders go all the way to a hearth.
 func _drop_for(t: Dictionary, v: Dictionary) -> Dictionary:
-	var what: String = v.job.get("do", "")
-	if what == "trade":
-		return hearth(t.player)
-	return nearest_hearth(t.player, v.at) if what == "haul" else _nearest_drop(t, v.at)
+	return nearest_hearth(t.player, v.at) if v.job.get("do", "") in ["haul", "trade"] else _nearest_drop(t, v.at)
 
 
 ## The drop with the shortest way to it. The hearth if there is no way to any.
