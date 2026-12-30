@@ -278,16 +278,16 @@ func recruit_refusal(player: int, id: int, kind: String) -> String:
 	return ""
 
 
-## Whether a nation is ever offered a unit card. Of the warships it is only the one of its own kind.
-func offers(player: int, kind: String) -> bool:
-	return kinds[kind].get("taught", true) and (not kinds[kind].has("ship") or ships.kind_of(player) == kind)
+## Whether a nation is ever offered a unit card. Everybody may pick any of the warships.
+func offers(_player: int, kind: String) -> bool:
+	return kinds[kind].get("taught", true)
 
 
 ## Which building, idea or age a nation still needs before it can train a unit, or "".
 func house_refusal(player: int, kind: String) -> String:
 	var k: Dictionary = kinds[kind]
 	if not offers(player, kind):
-		return "Your people build a different warship."
+		return "Unavailable."
 	var wait := towns.missing(player, k)
 	if wait != "":
 		return wait
@@ -462,11 +462,12 @@ func order_refusal(player: int, id: int, target: Dictionary) -> String:
 		return "This can't be pulled down."
 	var job := _job(target)
 	var on := _ground_of(t, a, job)
-	if on != ships.ground(t, a) and ships.of(a).is_empty():
-		return "Only a warship can take an army there."
+	var from := ships.ground(t, a)
 	var goal := _goal(t, a, job)
 	if goal == Vector2.INF or not towns._stands(on, goal):
 		return "The army can't stand there."
+	if from != on and ships.of(a).is_empty():
+		return ships.walk_refusal(player, a.at, from, goal, on)
 	return "No path to that place." if _way(t, a, goal, on).is_empty() else ""
 
 
@@ -566,8 +567,9 @@ func _way(t: Dictionary, a: Dictionary, goal: Vector2, on: String) -> Array:
 		var foot := towns.march_trip(t.player, a.at, goal) if on == t.home else {"path": towns._on_foot(t.player, a.at, goal, on), "how": ""}
 		# Nobody boards a ship to cross the yard.
 		if ship.is_empty() or (not foot.path.is_empty() and a.at.distance_to(goal) * _world.cell_meters() < 220.0):
-			return [{"on": on, "path": foot.path, "how": foot.how}] if not foot.path.is_empty() else []
-	return ships.trip(t.player, ship, a.at, from, goal, on) if ship else []
+			if not foot.path.is_empty():
+				return [{"on": on, "path": foot.path, "how": foot.how}]
+	return ships.trip(t.player, ship, a.at, from, goal, on) if ship else ships.walk(t.player, a.at, from, goal, on)
 
 
 ## Where a job leads, in cells. INF if it is gone.
@@ -646,7 +648,8 @@ func _set_out(t: Dictionary, a: Dictionary) -> void:
 	var on := _ground_of(t, a, a.job)
 	var way := _way(t, a, goal, on) if goal != Vector2.INF else []
 	a.erase("legs")
-	if not way.is_empty() and way[0].has("how"):
+	a.erase("afoot")
+	if way.size() == 1 and way[0].has("how"):
 		towns.set_out(a, way[0])
 	elif not way.is_empty():
 		_sail(t, a, way)
@@ -664,10 +667,14 @@ func _set_out(t: Dictionary, a: Dictionary) -> void:
 			_set_out(t, a)
 
 
-## Boards the ship for a trip of some legs, or goes on to the next of them.
+## Starts on a trip of some legs, by ship or on foot, or goes on to the next of them.
 func _sail(t: Dictionary, a: Dictionary, legs: Array) -> void:
 	var leg: Dictionary = legs[0]
-	a.goes = {"air": "fly", "dig": "dig", "sail": "sail", "dive": "dive"}[ships.of(a).ship]
+	if leg.has("how"):
+		a.goes = leg.how
+		a.afoot = true
+	else:
+		a.goes = {"air": "fly", "dig": "dig", "sail": "sail", "dive": "dive"}[ships.of(a).ship]
 	a.path = leg.path.slice(1)
 	a.sails_on = leg.on
 	a.legs = legs.slice(1)
@@ -763,8 +770,8 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	if a.path.is_empty():
 		return
 	var m := _world.cell_meters()
-	var ship := ships.of(a) if a.has("legs") else {}
-	var reach := drag * float(towns.rules.walk) * float(rules.pace) * (ships.pace(a, ship) if ship else (towns.speed(t, a) if not a.has("on") else 1.0)) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * (1.0 if ship else march_pace(a)) * WGTowns.STEP / m
+	var ship := ships.of(a) if a.has("legs") and not a.has("afoot") else {}
+	var reach := drag * float(towns.rules.walk) * float(rules.pace) * (ships.pace(a, ship) if ship else ships.stride(t, a)) * towns.boon(t.player, "march") * towns.makes.gain(t.player, "tool", "march") * (1.35 if a.runs else 1.0) * (1.0 if ship else march_pace(a)) * WGTowns.STEP / m
 	if not a.runs:
 		for p in _posts:
 			if p.slow > 0.0 and p.player != t.player and p.home == ships.ground(t, a) and not a.get("goes", "") in ["fly", "dig"] and p.at.distance_to(a.at) * m < p.slow_reach:
@@ -787,6 +794,7 @@ func _march(t: Dictionary, a: Dictionary) -> void:
 	a.gone += a.was.distance_to(a.at) * m
 	if a.path.is_empty():
 		a.erase("legs")
+		a.erase("afoot")
 	if a.path.is_empty() and a.job.do == "home":
 		a.runs = false
 		if not a.cards.is_empty():
@@ -907,7 +915,7 @@ func _meet() -> void:
 		if a.busy >= 0 or not a.job.has("player") or a.job.do == "hunt":
 			continue
 		var them := towns.towns[a.job.player]
-		if a.job.do == "storm" and a.at.distance_to(_stormed(a.job).at) * m < MEET:
+		if a.job.do == "storm" and ships.ground(one[0], a) == them.home and a.at.distance_to(_stormed(a.job).at) * m < MEET:
 			var heart := _stormed(a.job)
 			_declare("town", one, [them, _defender(them, heart.at)], heart.at, {} if heart == them.buildings[0] else {"city": heart.id})
 		elif a.job.do == "raze" and a.path.is_empty():
@@ -922,6 +930,8 @@ func _meet() -> void:
 
 ## Over water or rock, where nobody can fight: in the air, swimming, climbing, in a tunnel or on a raft.
 func away(t: Dictionary, a: Dictionary) -> bool:
+	if a.has("afoot"):
+		return a.goes in ["fly", "dig"] or not towns._stands(ships.ground(t, a), a.at)
 	if a.has("legs"):
 		return a.goes in ["fly", "dig"] or not a.legs.is_empty() or not towns._stands(ships.ground(t, a), a.at)
 	return afloat(t, a) or not a.path.is_empty() and not towns.nature(t.player).get("ways", []).is_empty() and not towns._stands(t.home, a.at)
@@ -972,6 +982,7 @@ func _declare(type: String, attacker: Array, defender: Array, at: Vector2, prize
 			one.busy = war.id
 			one.path = PackedVector2Array()
 			one.erase("legs")
+			one.erase("afoot")
 			one.was = one.at
 	wars.append(war)
 	towns.trade.quarrel(t.player, defender[0].player)
@@ -1493,11 +1504,11 @@ func _claim_of(player: int, at: Vector2) -> Dictionary:
 
 func _go_to_war(t: Dictionary, a: Dictionary) -> void:
 	var home: Vector2 = towns.hearth(t.player).at
-	var others := towns.towns.filter(func(o): return o.player != t.player and (o.home == t.home or not ships.of(a).is_empty()))
+	var others := towns.towns.filter(func(o): return o.player != t.player and (not ships.of(a).is_empty() or ships.reaches(t.player, t.home, o.home)))
 	# Walls that this army can't get past in good time make a town look further away.
 	var far := {}
 	for o in others:
-		far[o.player] = home.distance_to(o.buildings[0].at) * defense.dread(t.player, a, o.player)
+		far[o.player] = home.distance_to(o.buildings[0].at) * defense.dread(t.player, a, o.player) * (1.0 if o.home == t.home or not ships.of(a).is_empty() else 1.5)
 	others.sort_custom(func(x, y): return far[x.player] < far[y.player])
 	var roll := WGHash.unit(t.player, 9301, int(towns.clock))
 	t.war.rest = float(rules.rest_seconds) * float(temper(t.player).get("rest", 1.0))

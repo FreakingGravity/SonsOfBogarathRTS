@@ -27,6 +27,8 @@ const ALL: PackedStringArray = ["food", "wood", "stone", "flint", "hides", "bone
 ## Seconds in one step.
 const STEP := 0.2
 ## How far from the hearth a town can reach, in metres.
+## From so many cells on, ways are looked for in blocks.
+const LONG := 90.0
 const REACH := 1500.0
 ## What every goblin is good or bad at, from 1 to 5. It counts for commanders, see WGGuild.
 const SKILLS: PackedStringArray = ["brawn", "voice", "nerve", "charm"]
@@ -178,7 +180,12 @@ func use(world: WGWorld, ready := {}) -> void:
 
 ## The grids that are in use now. Give them to prepare().
 func maps() -> Array:
-	return _grids.keys().filter(func(key): return key is String)
+	var out := _grids.keys().filter(func(key): return key is String)
+	# Armies walk through the caves on every island, and into the sea once they have learned how.
+	for key: String in ["rough land", "rough deep", "rough land+sea"]:
+		if not key in out:
+			out.append(key)
+	return out
 
 
 ## Where the towns stand. Give them to prepare() too.
@@ -2009,6 +2016,8 @@ func _search(player: int, from: Vector2i, to: Vector2i, home: String) -> PackedV
 		cells = _grid_of(here).get_id_path(from, to)
 	else:
 		cells = _far_cells(player, from, to)
+	if cells.is_empty() and Vector2(from).distance_to(to) > LONG:
+		cells = _long_cells(home, from, to)
 	if cells.is_empty():
 		cells = wide.get_id_path(from, to)
 	var out := PackedVector2Array()
@@ -2022,6 +2031,52 @@ func _search(player: int, from: Vector2i, to: Vector2i, home: String) -> PackedV
 			out.append(Vector2(cells[i]) + half)
 	out.append(Vector2(cells[-1]) + half)
 	return out
+
+
+## A long way, looked for in blocks of some cells. Only its ends are looked for cell by cell. Empty on small maps, and
+## where only a narrow way leads through.
+func _long_cells(home: String, from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+	var f := maxi(_world.size / 256, 1)
+	var out: Array[Vector2i] = []
+	if f < 2:
+		return out
+	var g := _rough(home)
+	var ends: Array[Vector2i] = []
+	for at: Vector2i in [from, to]:
+		var end := _block_near(home, at, f)
+		if end.x < 0:
+			return out
+		ends.append(end)
+	var blocks := g.get_id_path(ends[0], ends[1])
+	if blocks.is_empty():
+		return out
+	var middle: Array[Vector2i] = []
+	for c in blocks:
+		middle.append(c * f + Vector2i.ONE * (f / 2))
+	var first := _grids[home].get_id_path(from, middle[0]) as Array[Vector2i]
+	var last := _grids[home].get_id_path(middle[-1], to) as Array[Vector2i]
+	if first.is_empty() or last.is_empty():
+		return out
+	return first + middle.slice(1) + last.slice(1)
+
+
+## The open block closest to a cell that can be reached from it, or -1, -1.
+func _block_near(home: String, at: Vector2i, f: int) -> Vector2i:
+	var g := _rough(home)
+	var piece: int = _pieces[home][_world.index(at)]
+	for i in 400:
+		var c := at / f + Vector2i(Vector2.from_angle(i * 2.4) * sqrt(i) * 0.7)
+		if g.is_in_boundsv(c) and not g.is_point_solid(c) and _pieces[home][_world.index(c * f)] == piece:
+			return c
+	return Vector2i(-1, -1)
+
+
+## Whether a way leads from one place to another over some kind of ground, without looking for it.
+func linked(home: String, from: Vector2, to: Vector2) -> bool:
+	var wide := _wide_grid(home)
+	var a := _free_cell(wide, Vector2i(from.floor()))
+	var b := _free_cell(wide, Vector2i(to.floor()))
+	return a.x >= 0 and b.x >= 0 and _pieces[home][_world.index(a)] == _pieces[home][_world.index(b)]
 
 
 ## The land around the hearth of a nation, as a grid to find ways on.
@@ -2089,15 +2144,7 @@ func _road(a: int, b: int) -> Array[Vector2i]:
 	var g := _rough(home)
 	var ends: Array[Vector2i] = []
 	for p in [a, b]:
-		var at := Vector2i(hearth(p).at.floor())
-		var piece: int = _pieces[home][_world.index(_free_cell(_grids[home], at))]
-		var best := Vector2i(-1, -1)
-		for i in 400:
-			var c := at / f + Vector2i(Vector2.from_angle(i * 2.4) * sqrt(i) * 0.7)
-			if g.is_in_boundsv(c) and not g.is_point_solid(c) and _pieces[home][_world.index(c * f)] == piece:
-				best = c
-				break
-		ends.append(best)
+		ends.append(_block_near(home, _free_cell(_grids[home], Vector2i(hearth(p).at.floor())), f))
 	var out: Array[Vector2i] = []
 	if ends[0].x >= 0 and ends[1].x >= 0:
 		for c in g.get_id_path(ends[0], ends[1]):

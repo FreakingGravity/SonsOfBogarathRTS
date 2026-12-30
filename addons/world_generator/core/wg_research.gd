@@ -22,7 +22,7 @@ signal stirred(number: int)
 ## A nation went on to the next age.
 signal aged(player: int, era: int)
 
-const NUMBERS: PackedStringArray = ["slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil", "age"]
+const NUMBERS: PackedStringArray = ["slots", "armies", "talk", "eyes", "halls", "broods", "ways", "towers", "soil", "crossing", "age"]
 
 var rules := {}
 var ideas: Array[Dictionary] = []

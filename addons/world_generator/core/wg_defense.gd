@@ -165,10 +165,10 @@ func _foes(t: Dictionary, at: Vector2, meters: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var reach := meters / towns._world.cell_meters()
 	for o in towns.towns:
-		if o.player == t.player or o.home != t.home:
+		if o.player == t.player:
 			continue
 		for a: Dictionary in o.war.armies:
-			if a.busy < 0 and not a.runs and a.at.distance_to(at) < reach and (a.job.get("player", -1) == t.player or towns.owner_at(a.at, t.home) == t.player) and not armies.fit(a).is_empty():
+			if armies.ships.ground(o, a) == t.home and a.busy < 0 and not a.runs and a.at.distance_to(at) < reach and (a.job.get("player", -1) == t.player or towns.owner_at(a.at, t.home) == t.player) and not armies.fit(a).is_empty():
 				out.append({"t": o, "a": a})
 	return out
 
@@ -257,7 +257,7 @@ func drag(t: Dictionary, who: Dictionary) -> float:
 		return 1.0
 	var reach := float(rules.trench.reach) / towns._world.cell_meters()
 	for o in towns.towns:
-		if o.player != t.player and o.home == t.home:
+		if o.player != t.player and o.home == who.get("on", t.home):
 			for b: Dictionary in o.buildings:
 				if b.at.distance_to(who.at) < reach and ready_for(b, "trench"):
 					return float(rules.trench.slow)
