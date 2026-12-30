@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "leaderboard", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind", "crops", "fog"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "leaderboard", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind", "crops", "fog", "learning"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -890,7 +890,7 @@ func scenes() -> void:
 	# So do the cards that omens bring. The camera stays where it is.
 	ok(not tools.cutscenes, "the check box is the same setting")
 	var lands: Array = []
-	tools.landed.connect(func(card: String): lands.append(card))
+	tools.landed.connect(func(play: Dictionary): lands.append(play.card))
 	for i in 2:
 		var here := [view._focus_to, view._distance_to, view._yaw_to]
 		var were: int = tools.deck.plays.size()
@@ -5495,6 +5495,87 @@ func makes() -> void:
 	ok(broken.errors.size() == 3, "mistakes in the tables are found %s" % [broken.errors])
 
 
+## Nations learn only from cards that change their land, and only what is of use to their people.
+func learning() -> void:
+	var tables := WGTables.load_default()
+	var w := build({"world_seed": 5, "homes": ["sea", "land", "land", "deep"]}, tables)
+	var t := WGTowns.new(w, tables)
+	var k := t.makes
+	k.look(w, [])
+	var names := func(some: Array) -> Array: return some.map(func(p): return p.id)
+	var kinds := func(player: int) -> Array: return k.of(player).offers.map(func(o): return o.parts)
+	ok(t.towns[0].home == "sea" and t.towns[1].home == "land" and t.towns[3].home == "deep", "one nation in the sea, one on land, one in the caves")
+
+	# What makes sense.
+	ok(not k.suits(0, "stilt_feet") and k.suits(1, "stilt_feet") and not k.suits(3, "stilt_feet"), "stilts are for those who live on land")
+	ok(names.call(k.lessons(0, "pale_helm")) == ["ice_tooth", "ice_shot"] and k.lessons(1, "pale_helm").size() == 5, "the sea learns weapons from ice, and no mittens")
+	ok(k.rules.world_cards.all(func(id): return id == "pale_helm" or k.lessons(0, id).is_empty()) and k.rules.world_cards.all(func(id): return k.lessons(3, id).is_empty()), "other weather teaches the sea nothing, and the caves feel none of it")
+	t.natures = [{}, {"ways": ["sea"]}, {}, {}]
+	ok(not k.suits(1, "reed_raft") and k.suits(2, "reed_raft") and k.suits(1, "stilt_feet"), "who can swim needs no raft, but a house still drowns")
+	k.of(1).offers.append({"card": "low_moon", "parts": ["reed_raft"], "at": 0.0, "round": 0})
+	ok(k.fit_refusal(1, "reed_raft") == "No use to your people.", "and can't take one")
+	k.of(1).offers.clear()
+	t.natures = []
+
+	# What reaches them.
+	var deck := WGDeck.new(tables, 5)
+	deck.hearths = k.hearths()
+	var e := WGEditor.new(w)
+	var full := {-1: Rect2i(0, 0, w.size, w.size)}
+	var land_on := func(card: String, cell: Vector2, metres := 0.0) -> Dictionary:
+		var play := deck.place(deck.cards[card], w, -1, cell)
+		k.tame(play)
+		if metres != 0.0:
+			play.effects = [{"do": "water", "metres": metres}]
+		var after: WGWorld = e.rebuild_all(e.edits, full, [play] as Array[Dictionary]).world
+		t.use(after)
+		k.look(after, [play])
+		for o in t.towns:
+			o.erase("makes")
+		k.offer(card, 0, play, w)
+		return play
+	var sea: Vector2 = t.hearth(0).at
+	var shore: Vector2 = t.hearth(1).at
+	var snow: Dictionary = land_on.call("white_feathers", shore)
+	ok(k.touched(1, snow, w) and "fur_wall" in kinds.call(1)[0], "snow on a town teaches it furs")
+	var far := [0, 2, 3].filter(func(p): return p == 3 or t.hearth(p).at.distance_to(shore) * w.cell_meters() > 4000.0)
+	ok(far.size() >= 2 and far.all(func(p): return kinds.call(p).is_empty() and k.of(p).seen.is_empty()), "and nothing to those far away or below")
+	land_on.call("white_feathers", sea)
+	ok(kinds.call(0).is_empty(), "snow means nothing under the sea")
+	land_on.call("weeping_cap", sea, 60.0)
+	ok(kinds.call(0).is_empty() and k.of(0).seen.is_empty(), "nor does a flood")
+	var flood: Dictionary = land_on.call("weeping_cap", shore, 60.0)
+	ok(k.touched(1, flood, w) and "stilt_feet" in kinds.call(1)[0] and "float_skins" in names.call(k.shelf(1, "ride")), "a flood on a town teaches stilts and float skins")
+	land_on.call("pale_helm", sea)
+	var icy: bool = t._world.ice.size() > 0 and t._world.ice[w.index(Vector2i(sea))] == 1
+	ok(kinds.call(0) == ([["ice_tooth"]] if icy else []), "ice over the town teaches the sea an ice tooth (%s, %.0f m deep)" % [icy, -w.height[w.index(Vector2i(sea))]])
+	land_on.call("long_thirst", sea)
+	ok(kinds.call(0).is_empty(), "a drought is not felt in the sea")
+	t.use(w)
+	k.look(w, [])
+
+	# Older saves.
+	var old: Dictionary = bytes_to_var(var_to_bytes(t.to_dict()))
+	for p in [0, 1]:
+		old.towns[p].makes = {"own": ["stilt_feet", "fish_hook"], "offers": [{"card": "low_moon", "parts": ["reed_raft"], "at": 0.0}], "home": {"base": "bone_hut", "parts": {"foot": "stilt_feet"}},
+			"tool": {"base": "", "parts": {}}, "weapon": {"base": "heavy_club", "parts": {"head": "fish_hook"}}}
+		old.towns[p].goods.wood = 10.0
+		old.towns[p].goods.bone = 0.0
+	var again := WGTowns.from_dict(old, w, tables)
+	var wet: Dictionary = again.towns[0]
+	ok(not again.makes.does(0, "floats") and wet.makes.home.parts.is_empty() and wet.makes.own == ["fish_hook"] and wet.makes.offers.is_empty(), "a town in the sea comes down from its stilts")
+	ok(wet.goods.wood == 70.0 and wet.goods.bone == 10.0 and wet.makes.weapon.parts.head == "fish_hook", "gets back what they cost, and keeps the rest")
+	ok(again.makes.does(1, "floats") and again.towns[1].goods.wood == 10.0 and again.towns[1].makes.offers.size() == 1, "one on land keeps its stilts")
+	var twice := WGTowns.from_dict(bytes_to_var(var_to_bytes(again.to_dict())), w, tables)
+	ok(twice.towns[0].goods.wood == 70.0, "and that happens only once")
+
+	var broken := WGTables.load_default()
+	broken.make_parts.append({"id": "bad", "for": "home", "slot": "foot", "from": ["low_moon"], "cost": {}, "homes": ["moon"], "unless": ["wishing"]})
+	broken.errors.clear()
+	broken._check_makes()
+	ok(broken.errors.size() == 2, "mistakes in the tables are found %s" % [broken.errors])
+
+
 ## The Makes page of the book, the table with the world cards, and a card that hits a town.
 func makes_screen() -> void:
 	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
@@ -5564,7 +5645,8 @@ func makes_screen() -> void:
 	ok(not stopped, "nobody has to wait for the card of nation 2")
 	ok(deck.plays.size() == plays_before + 1 and not ui.can_save() == ui._landing, "it has landed")
 	ok(ui._campaign.waiting.size() == 2 and "weeping_cap" in ui._campaign.waiting, "the player's cards wait")
-	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 3), "every nation is offered the pieces of the first card")
+	var first: Dictionary = deck.plays[-1]
+	ok(t.towns.all(func(n): return t.makes.of(n.player).offers.size() == int(t.makes.touched(n.player, first, ui._editor.base) and t.makes.lessons(n.player, first.card).any(func(p): return p.for in WGMakes.KINDS))), "only nations whose land the first card changed learn from it")
 	ok(WGCampaign.from_dict(bytes_to_var(var_to_bytes(ui._campaign.to_dict())), WGTables.load_default()).waiting == ui._campaign.waiting, "a save keeps the cards that wait")
 	for i in 3:
 		await process_frame
@@ -5606,7 +5688,8 @@ func makes_screen() -> void:
 	ok(deck.plays.size() == plays_before + 2 and deck.plays[-1].card == "weeping_cap" and deck.plays[-1].has("spare") and deck.spare_starts, "it lands there, and the next omen spares towns again")
 	ok(ui._campaign.waiting.is_empty(), "and waits no more")
 	ok(t._stands("land", home), "the hearth is dry")
-	ok(t.towns.all(func(n): return n.makes.offers.size() == 1 and n.makes.offers[0].parts.size() == 6), "every nation is offered the pieces of both, to take one")
+	ok(t.makes.touched(0, deck.plays[-1], ui._editor.base) and me.makes.offers.size() == 1 and "stilt_feet" in me.makes.offers[0].parts, "a flood on the own town teaches stilts")
+	ok(t.towns.all(func(n): return ("weeping_cap" in n.makes.seen) == t.makes.touched(n.player, deck.plays[-1], ui._editor.base)), "and nothing to those it never reached")
 	hud.book.page = 3
 	await drag.call("piece", "stilt_feet", "home")
 	ok(me.makes.home.parts.get("foot", "") == "stilt_feet" and me.makes.offers.is_empty(), "a piece is dragged onto the home")

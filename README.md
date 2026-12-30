@@ -307,7 +307,9 @@ the deposits lie, `city_apart` how far cities stay from each other and `city_fol
 `tables/75_makes.json` has the homes, tools and weapons. `make_bases` are the bases: what they are `for` (home, tool or
 weapon), the `age` that adds them to the pool, their `slots`, their `cost` and what they give. Homes also have `beds` and
 the `price` of a hut. `make_parts` are the pieces: the `slot` they go in, the world cards they come `from`, and what they
-do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). `makes.woes` says
+do: `gives` anywhere, more `on` some ground, `proof` against a woe, or `does` (`floats` and `rafts`). A nation only learns from a card that changed its land: a building, or
+`touch_share` of the rest. `homes` says where a piece is of use (land, sea or deep, all if it is missing), and `unless` which ways to get
+around make it useless. `makes.woes` says
 which cards and biomes slow down a town and by how much, and `card_seconds` (how often) and `world_cards` are for the cards that the two players get.
 `card_size` makes them smaller than omens, `card_town_share` is how often the computer aims at a town, `card_wild_metres`
 how far it stays from towns otherwise, and `card_lasts` the seconds that one `lasts` of a card stands for. The shapes
@@ -317,7 +319,7 @@ of new bases and pieces are built in `view3d/wg_make_meshes.gd`. See `core/wg_ma
 rules of the gang that uses them, in the same words as `gangs`. `needs` names the research that opens a base, and `age`
 the age. `makes.mount` makes one more base out of every animal, with the pace and health for the slowest and fastest,
 frailest and toughest. Pieces with an empty `from` are always for sale, the others after one of those world cards has
-landed. A `siege` gang shoots as far as `far`, not closer than `near`, hurts everyone within `splash`, and needs `load`
+changed the land of the nation. A `siege` gang shoots as far as `far`, not closer than `near`, hurts everyone within `splash`, and needs `load`
 seconds for each shot. A rig with `shells` can shell towns, see `army.shell`. The models are in
 `view3d/wg_engine_meshes.gd`.
 
