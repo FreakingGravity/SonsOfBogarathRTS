@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "machines", "machines_screen"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -5870,6 +5870,13 @@ func machines_screen() -> void:
 		ui._space.towns.dirty = true
 		await process_frame
 	var drawn: WGTowns3D = ui._space.towns
+	var tries := 0
+	while not drawn._sculpting.is_empty() and tries < 2000:
+		await process_frame
+		tries += 1
+	for i in 3:
+		drawn.dirty = true
+		await process_frame
 	ok(drawn._many.keys().any(func(key): return str(key).begins_with("machine@buggy")) and drawn._many.keys().any(func(key): return str(key).begins_with("machine@star_mortar")), "an army shows its machines")
 	ok(drawn._many.has("mount@" + str(mount.animal)), "and its animals")
 	a.shells.append({"player": 0, "from": army.at, "to": t.hearth(0).at, "them": 0, "id": 0, "born": t.clock - 1.0, "due": t.clock + 5.0})
