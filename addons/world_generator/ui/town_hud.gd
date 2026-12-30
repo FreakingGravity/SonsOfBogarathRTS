@@ -1601,10 +1601,11 @@ func _draw_shelf() -> void:
 ## room is how wide it may be: with many goods it is drawn smaller.
 func _draw_price(middle: Vector2, cost: Dictionary, room := INF, letters := 17) -> void:
 	var wide := 0.0
-	var icon := letters + 5.0
+	var icon := 22.0 - (17 - letters) * 1.75
+	var gap := maxf(letters - 12.0, 1.0)
 	for good in WGTowns.ALL:
 		if cost.get(good, 0) > 0:
-			wide += icon + _wide(str(int(cost[good])), letters) + 5.0
+			wide += icon + _wide(str(int(cost[good])), letters) + gap
 	if wide + 6.0 > room and letters > 11:
 		_draw_price(middle, cost, room, letters - 1)
 		return
@@ -1616,7 +1617,7 @@ func _draw_price(middle: Vector2, cost: Dictionary, room := INF, letters := 17) 
 			var enough: bool = towns.towns[player].goods.get(good, 0.0) >= float(cost[good])
 			_draw_model(good, Rect2(x, box.position.y + (22.0 - icon) * 0.5, icon - 1.0, icon - 1.0), Color(1.0, 0.96, 0.9))
 			_line(Vector2(x + icon, box.position.y + 10.0 + letters * 0.36), str(int(cost[good])), letters, TEXT if enough else BAD)
-			x += icon + _wide(str(int(cost[good])), letters) + 5.0
+			x += icon + _wide(str(int(cost[good])), letters) + gap
 
 
 func _draw_card(kind: String, under: Rect2, short: String) -> void:
