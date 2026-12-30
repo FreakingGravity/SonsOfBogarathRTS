@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Roads belong to the ground.** Streets are worn paths in the color of the land around them, and flow into each other where they
+  meet. They stay that way until a nation learns something that gives `paving`, which comes with the medieval research. Then its
+  streets and Stone Roads are paved. Streets used to turn into flat strips in the Iron Age. Sea towns no longer have blue canals on the
+  seabed, but paths like everybody else. Canal towns on land keep their canals. The stones beside bogarite roads are less purple.
+  Sledges are as fast as before.
 - **Every race grows its own crop, and every region its own strain.** Two-legged goblins keep their mushrooms. Four-legged ones
   grow grain, winged ones sunflowers, gloomwings berries, serpents gourds, many-legged ones bean pods, diggers roots, swimmers kelp
   and Claw Brutes clams. In dry, cold, wet, burnt, cave and sea regions the plants, the beds, the fence and the name change: grain is

@@ -352,6 +352,8 @@ themselves raid the same nation.
 place in the tree: `branch` is `tech`, `evolution` or `bogarite`, `needs` is one idea or a list, `last` puts it at the end of
 the tree, just before the next age, and `icon` names a building or good to show while there is no picture in `cards/`. A
 building with `study` and `branch` studies that branch. Buildings and gangs with an `idea` or an `age` wait for it.
+An idea that gives `paving` turns the worn streets and Stone Roads of a nation into paved ones, which only changes how they
+look.
 `age_in_match` decides whether The Next Age takes effect during a match, and `stir_every` after how many ideas of all
 nations together the world stirs.
 

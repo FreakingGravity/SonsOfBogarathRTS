@@ -44,6 +44,7 @@ var world: WGWorld:
 			for city: Dictionary in _cities.values():
 				city.key = 0
 				city.drawn = 0
+			ground.renew()
 		else:
 			_cities.clear()
 var towns: WGTowns: set = _set_towns
@@ -776,15 +777,13 @@ func _draw_city(t: Dictionary, plan: Dictionary, shown: float) -> Dictionary:
 	if shown >= plan.houses.size() - WGCity.STEP * 0.5:
 		far = INF
 	_cities[t.player].far = minf(far, plan.reach + 30.0)
-	var paving: Color = [Color("#b98f5c"), Color("#c49a62"), Color("#b7a283"), Color("#aba28e"), Color("#a9a493"), Color("#8f8b86")][clampi(age, 0, 5)]
+	# Streets are part of the ground, see WGTownGround. Only canals are things of their own.
 	for s in plan.streets:
-		var key := "city_canal" if s.kind == "canal" else "city_street"
-		# The first ages only have trodden earth, see WGTownGround.
-		if s.kind != "canal" and age < 2:
+		if s.kind != "canal":
 			continue
 		for i in s.line.size() - 1:
 			if s.line[i].distance_to(middle) * m <= far:
-				add.call(key, _stretch(s.line[i], s.line[i + 1], s.wide, 1.0, 0.7, Color.WHITE if s.kind == "canal" else paving))
+				add.call("city_canal", _stretch(s.line[i], s.line[i + 1], s.wide, 1.0, 0.7, Color.WHITE))
 	if plan.habit == "roost":
 		for i in range(1, mini(floori(shown), plan.houses.size())):
 			var a: Dictionary = plan.houses[i]
@@ -901,11 +900,11 @@ func _put_heaps(rows: Dictionary, at: Vector3, s: float, b: Dictionary, t: Dicti
 
 
 ## Flat stones along both sides of a trodden path.
-## Better roads have more and larger ones, and those of bogarite have taken on some of its color.
+## Better roads have more and larger ones, and those of bogarite have taken on a hint of its color.
 func _put_path(rows: PackedFloat32Array, path: PackedVector2Array, eye: Vector3, home: String, line := {}) -> void:
 	var road := int(line.get("road", 0))
 	var apart := 13.0 - 3.5 * mini(road, 2)
-	var tint := Color(0.85, 0.55, 1.75) if line.get("liquid", false) else Color.WHITE
+	var tint := Color(0.98, 0.88, 1.12) if line.get("liquid", false) else Color.WHITE
 	if line.get("cut", false):
 		tint = Color(1.7, 0.45, 0.4)
 	var m := world.cell_meters()

@@ -2597,6 +2597,23 @@ func grown_towns() -> void:
 	ok(t.towns[0].buildings.filter(func(b): return b.at.distance_to(spot) * m < WGTownGround.REACH).all(func(b): return ground.at((b.at - Vector2.ONE * w.size * 0.5) * m) > 0.3), "and at every building")
 	ok(job.lines.size() >= t.towns[0].buildings.size() - 1 and job.lines.all(func(l): return l.line.size() > 1), "a path leads to everything (%d)" % job.lines.size())
 	ok(ground._key(t, t.towns[0], {}) == ground._key(t, t.towns[0], {}), "nothing is painted twice")
+	# Roads are worn paths until somebody learns to pave.
+	var first := t.towns[0]
+	var line: PackedVector2Array = [spot, spot + Vector2(200, 0) / m]
+	var town := {"plan": {"streets": [{"line": line, "wide": 7.0, "kind": "street"}], "houses": [{"at": spot, "size": 1.0}]}, "far": INF, "shown": 1.0}
+	var on_street := Vector2i(Vector2(100, 0) / (2.0 * WGTownGround.REACH) * WGTownGround.PIXELS + Vector2.ONE * WGTownGround.PIXELS * 0.5)
+	var worn := WGTownGround.paint(ground._survey(t, first, town, 0)).get_pixelv(on_street)
+	var was := ground._key(t, first, town)
+	var gains: Dictionary = first.get("war", {}).get("gains", {})
+	first.merge({"war": {}})
+	first.war.gains = gains.merged({"paving": 1})
+	var paved := WGTownGround.paint(ground._survey(t, first, town, 0)).get_pixelv(on_street)
+	ok(worn.r > 0.5 and worn.g == 0.0 and paved.g > 0.5, "streets are worn paths until a nation can pave (%s, %s)" % [worn, paved])
+	ok(ground._key(t, first, town) != was, "and then they are painted again")
+	first.war.gains = gains
+	ground._keys[0] = 1
+	ground.renew()
+	ok(ground._keys.is_empty(), "a change of the land paints them again too")
 
 
 ## Supply lines without a battle: only armies fight, and nobody is robbed by a single goblin with a club.
@@ -3860,6 +3877,11 @@ func cities() -> void:
 	wet.habit_ids.resize(wet.towns.size())
 	wet.habit_ids.fill("canal")
 	ok(wet.towns.all(func(n): return wet.style(n.player) == ("seabed" if n.home == "sea" else "canal")) and wet.towns.any(func(n): return n.home == "sea"), "only nations in the sea build on the seabed")
+	for n in wet.towns:
+		var kinds := {}
+		for s in WGCity.plan(wet, n.player, 60, "none", 0).streets:
+			kinds[s.kind] = true
+		ok(not kinds.has("canal" if n.home == "sea" else "street"), "nobody digs canals into the seabed (%s: %s)" % [n.home, kinds.keys()])
 	# Templates: a base that follows one.
 	var plans := {}
 	for habit in WGCity.HABITS:
