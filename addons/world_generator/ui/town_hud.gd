@@ -5,6 +5,8 @@ extends Control
 ## taken from the shelf and set down on the map. Lies over a WGView3D and only draws: the mouse is read from
 ## the view's own overlay, so the map can still be dragged and turned.
 
+## Where a base or a piece for a war machine is dropped, in words.
+const PLACES := {"ride": "the row of your riders", "siege": "the row of your siege engine"}
 const PAPER := WGDeckHud.PAPER
 const PAPER_SHADE := WGDeckHud.PAPER_SHADE
 const INK := WGDeckHud.INK
@@ -178,7 +180,7 @@ func _paint_units() -> void:
 		return
 	var people := view.towns.people(player)
 	if people.ready:
-		book.art.paint(armies.kinds, people)
+		book.art.paint(armies.kinds, people, book.machines())
 
 
 func _process(delta: float) -> void:
@@ -247,7 +249,12 @@ func _on_make(who: int, what: String, id: Variant) -> void:
 		return
 	_checked = Vector2.INF
 	paint_makes()
+	_paint_units()
 	match what:
+		"shelled":
+			var b := towns.building(player, id)
+			_alarms.append({"at": b.at, "left": 12.0, "bad": true})
+			tell("A falling star destroyed a %s. It can be rebuilt." % describe_building(player, id).trim_prefix("Ruins of a ").get_slice(".", 0))
 		"base":
 			if towns.makes.bases[id].for == "home":
 				show_models()
@@ -267,6 +274,10 @@ func _on_war(who: int, what: String, id: int) -> void:
 				tell("%s is ready." % _army_name(id))
 		"learned": tell("Research complete. Open Research in the book.")
 		"home": tell("%s has returned home." % _army_name(id))
+		"barrage": tell("%s is in position. The barrage begins." % _army_name(id))
+		"shells":
+			announce("Falling stars! Nation %d is shelling your town. Send an army to stop its artillery." % (id + 1))
+			_alarm(towns.towns[player].buildings[0].at, true)
 
 
 ## Tells how a battle went that was fought without the player, because their nation runs itself.
@@ -597,10 +608,18 @@ func _grab(at: Vector2) -> void:
 	elif on.has("book"):
 		if on.book.has("page"):
 			book.page = on.book.page
+		elif on.book.has("yard"):
+			book.yard = on.book.yard
 		elif on.book.has("unit") or on.book.has("idea"):
-			var why := armies.lacks(player, armies.kinds[on.book.unit].cost) if on.book.has("unit") else armies.study_refusal(player, on.book.idea)
+			var why := armies.lacks(player, armies.unit(player, on.book.unit).cost) if on.book.has("unit") else armies.study_refusal(player, on.book.idea)
 			if on.book.has("unit") and armies._house(player, "train").is_empty():
 				why = "Requires a Training Ground."
+			if on.book.has("unit"):
+				var kind := armies.unit(player, on.book.unit)
+				if kind.has("rides") and not kind.has("body"):
+					why = armies.need_of(player, on.book.unit)
+					book.page = 3
+					book.yard = true
 			if why != "":
 				tell(why)
 			else:
@@ -783,6 +802,9 @@ func _army_target(cell: Vector2) -> Dictionary:
 		var b := towns.building(on.player, on.id)
 		if b.done >= 1.0 and towns.kinds[b.kind].get("line", false):
 			return {"player": on.player, "camp": on.id}
+		# Artillery fires from afar, unless it is sent to the hearth itself.
+		if _held.has("army") and on.id != towns.hearth(on.player).id and not armies.mortars(armies.army(player, _held.army)).is_empty():
+			return {"player": on.player, "shell": true}
 		return {"player": on.player, "town": true}
 	for c in towns._world.crystals:
 		var spot := Vector2(c.pos) + Vector2(0.5, 0.5)
@@ -824,11 +846,11 @@ func _held_text() -> String:
 		return "Train them for %s" % _army_name(_target.army).to_lower() if _target else "Drop it on a slot"
 	if _held.has("base"):
 		var b: Dictionary = towns.makes.bases[_held.base]
-		return ("Use the %s for all homes" % b.name if b.for == "home" else "Equip the %s" % b.name) if _target else "Drop it on the %s" % b.for
+		return ("Use the %s for all homes" % b.name if b.for == "home" else "New riders use this: %s" % b.name if b.for == "ride" else "New siege crews use this: %s" % b.name if b.for == "siege" else "Equip the %s" % b.name) if _target else "Drop it on %s" % PLACES.get(b.for, "the " + b.for)
 	if _held.has("piece"):
 		var p: Dictionary = towns.makes.parts[_held.piece]
 		var there: String = towns.makes.of(player)[p.for].parts.get(p.slot, "")
-		return ("Equip" if there == "" else "Replace the %s" % towns.makes.parts[there].name) if _target else "Drop it on the %s" % p.for
+		return ("Equip" if there == "" else "Replace the %s" % towns.makes.parts[there].name) if _target else "Drop it on %s" % PLACES.get(p.for, "the " + p.for)
 	if _held.has("novice"):
 		return "Train a spy" if _target else "Drop it on the slot of the spy"
 	if _held.has("spy"):
@@ -860,6 +882,8 @@ func _held_text() -> String:
 		return "Catch this spy of nation %d" % (_target.spy + 1)
 	if _target.has("army"):
 		return "Attack this army of nation %d" % (_target.player + 1)
+	if _target.has("shell"):
+		return "Shell the town of nation %d. The hearth storms it" % (_target.player + 1)
 	if _target.has("town"):
 		return "Storm the town of nation %d" % (_target.player + 1)
 	return "March here"
@@ -1706,9 +1730,9 @@ func _draw_hand() -> void:
 	var grips := _pressed or (_settling and not _place.is_empty())
 	var points: bool = not grips and (not _over.get("book", {"book": true}).has("book") or _over.has("army") or _over.has("stock") or _is_hall(_over) or _over.get("spy", -1) == player or _over.has("kind") or _over.has("alarm") or _over.has("chart") or _over.has("switch") or _over.has("war") or _over.get("player", -1) == player and _over.has("villager"))
 	if _held.has("unit") or _held.has("card"):
-		var kind: String = _held.unit if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card).get("kind", "")
-		if kind != "":
-			book.small(self, armies.kinds[kind], Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
+		var one := {} if _held.has("unit") else armies._card(armies.army(player, _held.army), _held.card)
+		if _held.has("unit") or one:
+			book.small(self, armies.unit(player, _held.unit) if _held.has("unit") else armies.kind_of(one), Rect2(_mouse + Vector2(-34, -52), Vector2(68, 76)))
 	elif _held.has("base") or _held.has("piece"):
 		var id: String = _held.get("base", _held.get("piece", ""))
 		book._make(self, id, Rect2(_mouse + Vector2(-46, -34), Vector2(92, 58)), towns.makes.bases.get(id, towns.makes.parts.get(id, {})))

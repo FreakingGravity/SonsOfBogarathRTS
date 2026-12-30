@@ -200,7 +200,7 @@ func _with_body(k: Dictionary, body: String) -> Dictionary:
 	if body == "" or not towns.makes or not towns.makes.bases.has(body):
 		return k
 	var b: Dictionary = towns.makes.bases[body]
-	return k.merged(b.rig, true).merged({"text": b.text, "rule": b.rule, "body": body}, true)
+	return k.merged(b.rig, true).merged({"text": b.text, "rule": b.rule, "body": body, "parts": []}, true)
 
 
 ## The gangs of an army that can fight.

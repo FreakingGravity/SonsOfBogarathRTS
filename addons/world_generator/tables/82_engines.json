@@ -5,7 +5,7 @@
 			"slots": ["harness", "front"],
 			"cost": {"food": 40, "wood": 10},
 			"rig": {"folk": 4, "act": "trample", "slots": 1, "cost": {"food": 55, "wood": 15}, "seconds": 24, "hit": 0.6, "hurt": 1.0, "every": 2.2, "steady": 1.3, "trample": 0.3, "run": 125, "gap": 17},
-			"pace": [19, 13], "health": [4, 1.7], "size": 4.6, "march": [0.9, 0.4]
+			"pace": [19, 13], "health": [4, 1.7], "size": 5.4, "march": [0.9, 0.4]
 		}
 	},
 	"make_bases": [

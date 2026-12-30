@@ -1028,7 +1028,7 @@ func _land(s: Dictionary) -> void:
 	var k: Dictionary = s.k
 	var r := float(k.splash)
 	var by := groups[s.by]
-	blasts.append({"at": s.to, "shot": s.shot, "r": r, "time": clock})
+	blasts.append({"at": s.to, "shot": s.shot, "r": r, "time": clock, "side": s.side})
 	var hit := {}
 	if k.has("pierce"):
 		var way: Vector2 = (s.to - s.from).normalized()
@@ -1321,7 +1321,7 @@ func _hurt(g: Dictionary, i: int, much: float, by: Dictionary) -> void:
 	if f.health > 0.0:
 		return
 	g.folk.remove_at(i)
-	fallen.append({"at": f.at, "yaw": f.yaw, "kind": g.kind, "side": g.side, "time": clock})
+	fallen.append({"at": f.at, "yaw": f.yaw, "kind": g.kind, "gang": g.id, "side": g.side, "time": clock})
 	if by:
 		by.kills += 1
 		by.nerve = minf(by.nerve + 0.03, 1.0)
