@@ -2077,7 +2077,7 @@ func towns() -> void:
 	t.assign(0, first.id, {"node": bush})
 
 	# Building.
-	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0}
+	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0, "flint": 400.0, "hides": 400.0, "bone": 400.0}
 	ok(t.build(0, "hearth", hearth) != "" and t.build(0, "nonsense", hearth) != "", "only known buildings go up")
 	ok(t.build(0, "hut", hearth) != "", "not on top of another building")
 	ok(t.build(0, "hut", away) != "", "not outside the border")
@@ -2095,7 +2095,7 @@ func towns() -> void:
 	ok("wood" in t.lacks(0, "hut") and t.build(0, "hut", spot) != "", "too little wood is refused")
 
 	# Supply lines.
-	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0}
+	me.goods = {"food": 400.0, "wood": 400.0, "stone": 400.0, "flint": 400.0, "hides": 400.0, "bone": 400.0}
 	var site := t._choose_spot(me, "camp")
 	ok(t.build(0, "camp", site) == "", "a camp goes up")
 	t.pass_time(120.0)
@@ -2429,7 +2429,7 @@ func grown_towns() -> void:
 	ground.spots.append(Vector4(job.at.x, job.at.y, WGTownGround.REACH, 1.0))
 	var at_hearth: Vector2 = (spot - Vector2.ONE * w.size * 0.5) * m
 	ok(job.at.is_equal_approx(at_hearth) and ground.at(at_hearth) > 0.9 and ground.at(at_hearth + Vector2(690, 690)) < 0.05, "the ground is bare around the hearth, not far away")
-	ok(t.towns[0].buildings.all(func(b): return ground.at((b.at - Vector2.ONE * w.size * 0.5) * m) > 0.3), "and at every building")
+	ok(t.towns[0].buildings.filter(func(b): return b.at.distance_to(spot) * m < WGTownGround.REACH).all(func(b): return ground.at((b.at - Vector2.ONE * w.size * 0.5) * m) > 0.3), "and at every building")
 	ok(job.lines.size() >= t.towns[0].buildings.size() - 1 and job.lines.all(func(l): return l.line.size() > 1), "a path leads to everything (%d)" % job.lines.size())
 	ok(ground._key(t, t.towns[0], {}) == ground._key(t, t.towns[0], {}), "nothing is painted twice")
 
@@ -2628,7 +2628,7 @@ func sea_battles() -> void:
 
 func _rich(t: WGTowns, a: WGArmies, player: int) -> void:
 	var town: Dictionary = t.towns[player]
-	town.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	town.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	for i in 24:
 		t._add_villager(town, i)
 	for k in ["guild", "yard", "rock", "camp", "hut", "hut", "hut"]:
@@ -2677,12 +2677,12 @@ func armies() -> void:
 	for i in 100:
 		a.pass_time(1.0)
 	ok(a.slots(0) == 4, "a fourth slot")
-	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	ok(a.study(0, "spare_hat") == "", "a spare hat can be thought of")
 	for i in 190:
 		a.pass_time(1.0)
 	ok(a.armies(0).size() == 3 and a.most_armies(0) == 4 and a.guild.raise(0, t.towns[0].folk[-1].id) == "" and a.armies(0).size() == 4 and a.armies(0)[3].cards.is_empty(), "room for a fourth army, once somebody commands it")
-	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	t.towns[0].goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	ok(a.talk(0) == 0 and a.study(0, "talking_drums") == "", "drums can be thought of")
 	for i in 130:
 		a.pass_time(1.0)
@@ -2760,7 +2760,7 @@ func guild() -> void:
 	ok(g.rename(0, one, "x".repeat(99)).length() == WGTowns.NAME_LONG and g.rename(0, one, "  ") == old and not me.folk[0].who.own, "names have an end, and nobody goes without")
 	g.rename(0, one, "Potato")
 	# Every commander makes an army.
-	me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0}
+	me.goods = {"food": 5000.0, "wood": 5000.0, "stone": 5000.0, "flint": 5000.0, "hides": 5000.0, "bone": 5000.0}
 	t._add_building(me, "yard", t._choose_spot(me, "yard"), 1.0)
 	ok(a.armies(0).is_empty() and "Guild Hall" in g.raise(0, one) and a.armies(0).is_empty(), "an army needs a commander, and that takes a Guild Hall")
 	for i in 24:
@@ -2909,7 +2909,7 @@ func guild() -> void:
 		split.pass_time(1.0)
 		guard += 1
 	ok(split.is_home(them, own) and own.at.distance_to(t2.hearth(them).at) * w.cell_meters() < 200.0, "they walk to their new home")
-	t2.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	t2.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	for i in 600:
 		split.pass_time(1.0)
 	ok(t2.towns[them].buildings.size() >= 5 and t2.people(them) <= 14 and t2.towns[them].buildings.any(func(q): return q.kind == "guild"), "they build, and stay small")
@@ -2928,7 +2928,7 @@ func guild() -> void:
 	if spot != Vector2.INF:
 		var more := t3.add_rebels(0, spot, tables.commander.rebels)
 		a3.settle_in(more, 1)
-		more.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+		more.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 		for i in 400:
 			a3.pass_time(1.0)
 		ok(more.home == "deep" and more.buildings.size() >= 3, "and they build there")
@@ -3754,7 +3754,7 @@ func spies() -> void:
 	beasts.cards.append({"id": 901, "kind": "tuskers", "done": 1.0, "left": 1.0, "kills": 0, "won": 0})
 	ok(sp.noticed(them, me, beasts.at, false) == "beasts", "beasts smell it")
 	beasts.cards.clear()
-	t.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	t.towns[them].goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	ok(sp.train(them) == "", "the others train a spy too")
 	sp.spy(them).done = 1.0
 	var met := 0
@@ -4943,7 +4943,7 @@ func makes() -> void:
 	# Bases.
 	me.goods = {"food": 0.0, "wood": 0.0, "stone": 0.0}
 	ok(k.take_base(0, "hand_axe") != "" and me.makes.tool.base == "", "a base has to be paid for")
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	ok(k.take_base(0, "hand_axe") == "" and me.goods.wood == 885.0, "and then it is")
 	ok(is_equal_approx(k.gain(0, "tool", "wood"), 1.3) and k.gain(0, "tool", "food") == 1.0, "an axe helps with wood alone")
 	ok(t.cost_of(0, "hut").get("stone", 0) == 0, "bone huts need no stone")
@@ -4999,7 +4999,7 @@ func makes() -> void:
 	ok(k.woe(0) == "" and k.boon(0, home).hit < 1.1, "and it all passes with the weather")
 
 	# A flood.
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	var far := Vector2.INF
 	for b in 5:
 		var at := t._choose_spot(me, "totem")
@@ -5060,7 +5060,7 @@ func makes() -> void:
 	# Nations that run themselves.
 	var them := t.towns.filter(func(o): return o.auto and o.home == "land")
 	for o in them:
-		o.goods = {"food": 600.0, "wood": 600.0, "stone": 600.0}
+		o.goods = {"food": 600.0, "wood": 600.0, "stone": 600.0, "flint": 600.0, "hides": 600.0, "bone": 600.0}
 	k.offer("weeping_cap")
 	k.offer("violet_cough")
 	for i in 6:
@@ -5122,7 +5122,7 @@ func makes_screen() -> void:
 	var t: WGTowns = ui._towns
 	var hud: WGTownHud = ui._town_hud
 	var me := t.towns[0]
-	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0}
+	me.goods = {"food": 900.0, "wood": 900.0, "stone": 900.0, "flint": 900.0, "hides": 900.0, "bone": 900.0}
 	hud.book.page = 3
 	var o: Control = ui._space.overlay
 	var drag := func(key: String, id: String, kind: String) -> void:

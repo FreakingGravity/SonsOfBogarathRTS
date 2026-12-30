@@ -63,7 +63,8 @@ static func _building(kind: String) -> ArrayMesh:
 		"guild": return _guild()
 		"yard": return _yard()
 		"rock": return _rock()
-	return _hut()
+	var out := WGLandMeshes.building(kind)
+	return out if out else _hut()
 
 
 ## A wide ring of stones around a fire, seats made of logs, and an arch of tusks.
@@ -422,6 +423,8 @@ static func heap(good: String) -> ArrayMesh:
 				var a := i * 2.4
 				var far := 0.62 * sqrt(i / 9.0)
 				m.blob(Vector3(cos(a) * far, 0.62 - far * 0.75, sin(a) * far), Vector3(0.30, 0.24, 0.27), [STONE, STONE_MID, STONE_DARK][i % 3], 0.3, 6, 4)
+		"flint", "hides", "bone":
+			WGLandMeshes.heap(m, good)
 		_:
 			# Baskets of mushrooms and berries.
 			for k in 3:
@@ -588,6 +591,8 @@ static func bundle(good: String, people := WGPeople.new(), hauled := false) -> A
 			m.blob(at + Vector3(0, 0.04, 0.05), Vector3(0.23, 0.21, 0.19), STONE, 0.3, 7, 5)
 			m.blob(at + Vector3(0.12, 0.18, 0.03), Vector3(0.12, 0.11, 0.11), STONE_DARK, 0.3, 6, 4)
 			m.limb(at + Vector3(-0.25, 0.02, 0.03), at + Vector3(0.25, 0.06, 0.03), 0.045, HIDE_DARK, 5)
+		"flint", "hides", "bone":
+			WGLandMeshes.pack(m, good, at)
 		_:
 			m.cone(at + Vector3(0, -0.17, 0.05), 0.13, 0.20, 0.30, STRAW.darkened(0.1), 9, 0.04)
 			m.cone(at + Vector3(0, 0.11, 0.05), 0.215, 0.215, 0.04, WOOD_DARK, 9)
