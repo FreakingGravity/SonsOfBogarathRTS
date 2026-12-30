@@ -88,7 +88,7 @@ func paint(hud: WGTownHud, over: Dictionary, held: Dictionary) -> void:
 	var rows := ceili(units.size() / 4.0)
 	var many: bool = page == 3 and not yard and _makes().of(player).offers.any(func(o): return o.parts.size() > 3)
 	var more: bool = armies.guild.exists() and mine.size() < armies.most_armies(player)
-	var high := mine.size() * ROW + (MORE if more else 0.0) + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 364.0 if many else 332.0) + 8.0
+	var high := mine.size() * ROW + (MORE if more else 0.0) + (62.0 if has_spies() else 0.0) + 34.0 + maxf(maxf(rows * 88.0, armies.ideas.size() * 33.0), 364.0 if many else 332.0 if page == 3 else 306.0) + 8.0
 	var k := clampf(room / high, 0.55, 1.0)
 	_box = Rect2(hud.size.x - WIDE * k - 14.0, 14.0, WIDE * k, high * k)
 	hud._sheet(_box)
