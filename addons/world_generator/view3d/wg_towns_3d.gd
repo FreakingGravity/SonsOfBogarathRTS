@@ -17,6 +17,8 @@ const MOST := 1.9
 ## Within this distance villagers have the finer model. Beyond GONE they aren't drawn.
 const CLOSE := 520.0
 const GONE := 4200.0
+## Buildings further from a nation's own than this, in metres, change nothing about its border and its city.
+const NEIGHBOR := 1100.0
 const SHIPS: PackedStringArray = ["air", "dig", "sail", "dive"]
 const FIRE := Color("#ff9a3c")
 ## What flies out of the defenses of a town. Drawn with the villagers, because it moves.
@@ -34,9 +36,16 @@ signal ground_changed(area: Rect2)
 var terrain: WGTerrain3D
 var world: WGWorld:
 	set(w):
+		var same := world != null and w != null and w.final_seed == world.final_seed and w.size == world.size
 		world = w
 		_edges.clear()
-		_cities.clear()
+		if same:
+			# The island changed. The cities stay on show until it is their turn to be planned again.
+			for city: Dictionary in _cities.values():
+				city.key = 0
+				city.drawn = 0
+		else:
+			_cities.clear()
 var towns: WGTowns: set = _set_towns
 ## One for each nation.
 var colors: Array[Color] = [Color.WHITE]
@@ -92,10 +101,10 @@ var _task := -1
 var _peoples := {}
 var _kinds: Array[WGPeople] = []
 var _at_work: WGPeople
-## Borders and supply lines by nation, and how many buildings stood when they were drawn up.
+## Borders and supply lines by nation, and which buildings stood when they were drawn up.
 var _edges := {}
 var _lines := {}
-var _stood := -1
+var _stood := {}
 ## The animals that armies ride, by id: { spec, mesh }, and the tasks that sculpt them. What a nation has built onto its
 ## machines, by "player body". Where stars fell: { to, due }.
 var _mounts := {}
@@ -104,6 +113,9 @@ var _rigs := {}
 var _bursts := {}
 ## What is drawn of every city: { key, plan, shown (houses, which grows by itself), rows, drawn }.
 var _cities := {}
+## Whether a city was planned in this frame, and whether another one waits for its turn.
+var _planned := false
+var _waits := false
 var _aims := {}
 
 
@@ -366,9 +378,11 @@ func refresh(sketch: bool) -> void:
 	var eye := terrain.camera.position
 	if dirty or may_sort and eye.distance_to(_sorted_at) > 15.0 + absf(terrain.eye().y) * 0.05:
 		_sorted_at = eye
+		_planned = false
+		_waits = false
 		_put_places(eye)
 		ground.follow(towns, _here(), world, terrain, _cities)
-	dirty = false
+	dirty = _waits
 	_put_villagers(eye)
 
 
@@ -623,6 +637,21 @@ func _city_mesh(key: String) -> ArrayMesh:
 
 ## The rows of everything in the city of a nation, by mesh. They only change when a house is added or
 ## something else is built.
+## A number that changes with the buildings that matter to a nation: its own, and those of others within reach of its land.
+func _around(t: Dictionary, finished: bool) -> int:
+	var out := 0
+	var land := Rect2(t.buildings[0].at, Vector2.ZERO)
+	for b: Dictionary in t.buildings:
+		land = land.expand(b.at)
+	land = land.grow(NEIGHBOR / world.cell_meters())
+	for other in towns.towns:
+		for b: Dictionary in other.buildings:
+			# Buildings can change hands, so counting them is not enough.
+			if (b.done >= 1.0 or not finished) and land.has_point(b.at):
+				out = hash([out, other.player, b.id, b.at, b.done >= 1.0])
+	return out
+
+
 func _city_rows(t: Dictionary) -> Dictionary:
 	# Room is laid out for some more houses than there are, so the wall doesn't move all the time.
 	var size := WGCity.size_of(towns, t.player)
@@ -634,15 +663,15 @@ func _city_rows(t: Dictionary) -> Dictionary:
 	var wall: String = size.wall
 	var most: int = size.most
 	var fields: int = size.fields
-	var stand := 0
-	for other in towns.towns:
-		for b: Dictionary in other.buildings:
-			stand = hash([stand, b.at, b.done >= 1.0])
-	var key := hash([stand, most, wall, level, fields / 3, towns.habit(t.player), age])
+	var key := hash([_around(t, false), most, wall, level, fields / 3, towns.habit(t.player), age])
 	if not _cities.has(t.player):
 		_cities[t.player] = {"key": 0, "plan": {}, "shown": float(count), "rows": {}, "drawn": 0, "at": clock, "far": 0.0}
 	var city: Dictionary = _cities[t.player]
-	if city.key != key:
+	if city.key != key and running and _planned and not city.plan.is_empty():
+		# One city in each frame, or the game stops when several change at once.
+		_waits = true
+	elif city.key != key:
+		_planned = true
 		var before: Dictionary = city.plan
 		city.key = key
 		city.plan = WGCity.plan(towns, t.player, most, wall, fields)
@@ -653,7 +682,7 @@ func _city_rows(t: Dictionary) -> Dictionary:
 		city.shown = move_toward(city.shown, count, (clock - city.at) * 0.8)
 	city.at = clock
 	city.shown = minf(city.shown, count)
-	var drawn := hash([key, snappedf(city.shown, 0.1), terrain.height_scale])
+	var drawn := hash([city.key, snappedf(city.shown, 0.1), terrain.height_scale])
 	if city.drawn != drawn:
 		city.drawn = drawn
 		city.rows = _draw_city(t, city.plan, city.shown)
@@ -778,16 +807,11 @@ func _drawn_ground(cell: Vector2) -> Vector3:
 
 ## Borders and supply lines only change when a building is finished, falls or changes hands.
 func _draw_up_borders() -> void:
-	var stood := 0
 	for t in towns.towns:
-		for b: Dictionary in t.buildings:
-			if b.done >= 1.0:
-				# Buildings can change hands, so counting them is not enough.
-				stood = hash([stood, t.player, b.id])
-	if stood == _stood and _edges.size() == towns.towns.size():
-		return
-	_stood = stood
-	for t in towns.towns:
+		var stood := _around(t, true)
+		if _stood.get(t.player, 0) == stood and _edges.has(t.player) and _lines.has(t.player):
+			continue
+		_stood[t.player] = stood
 		_edges[t.player] = towns.border(t.player)
 		_lines[t.player] = towns.supply_lines(t.player)
 

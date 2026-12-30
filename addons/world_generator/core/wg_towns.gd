@@ -156,11 +156,11 @@ func use(world: WGWorld, ready := {}) -> void:
 		_grids = ready.grids
 		_pieces = ready.pieces
 		_opens = ready.opens
+		_lays = ready.lays
 	else:
 		world.forget_ground()
 		_lands = _lands_of(world)
-	_templates.clear()
-	_lays.clear()
+		_lays = {}
 	for r in world.resources:
 		if r.layer == layer_at(r.pos) and rules.gives.has(r.id):
 			_nodes[r.pos] = {"id": r.id, "good": rules.gives[r.id], "amount": r.amount}
@@ -181,17 +181,28 @@ func maps() -> Array:
 	return _grids.keys().filter(func(key): return key is String)
 
 
+## Where the towns stand. Give them to prepare() too.
+func stand() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for t in towns:
+		out.append({"player": t.player, "home": t.home, "buildings": [{"at": hearth(t.player).at}]})
+	return out
+
+
 ## Works out the slow part of use() for a world nobody else has yet. It touches no towns, so it can run on a thread.
-static func prepare(world: WGWorld, wanted: Array) -> Dictionary:
+static func prepare(world: WGWorld, wanted: Array, stand: Array[Dictionary] = []) -> Dictionary:
 	var some := WGTowns.new()
 	some._world = world
 	some._lands = _lands_of(world)
+	some.towns = stand
+	for t in stand:
+		some._lays[t.player] = WGCity.lay(some, t.player)
 	for key: String in wanted:
 		if key.begins_with("rough "):
 			some._rough(key.trim_prefix("rough "))
 		else:
 			some._wide_grid(key)
-	return {"world": world, "lands": some._lands, "grids": some._grids, "pieces": some._pieces, "opens": some._opens}
+	return {"world": world, "lands": some._lands, "grids": some._grids, "pieces": some._pieces, "opens": some._opens, "lays": some._lays}
 
 
 static func _lands_of(world: WGWorld) -> Dictionary:
@@ -290,7 +301,8 @@ func settle(player: int, cell: Vector2) -> String:
 	var t := towns[player]
 	t.settled = true
 	hearth(player).at = cell
-	_grids.clear()
+	# The maps of the land stay as they are. Only the one around this hearth is drawn again.
+	_grids.erase(player)
 	_roads.clear()
 	_routes.clear()
 	_lays.erase(player)
@@ -943,14 +955,13 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 			if g.good == kinds[kind].on and g.home == t.home and owner_at(g.at, t.home) == player and works_on(g).is_empty():
 				out.append({"at": g.at, "turn": 0.0, "role": role})
 		return out
-	if _templates.get(player, {}).get("habit", "") != habit(player):
-		_templates[player] = {"habit": habit(player), "plots": WGCity.plots(habit(player), WGCity.salt_of(self, player))}
+	var plots := _plots(player)
 	var home: Vector2 = hearth(player).at
 	var m := _world.cell_meters()
 	# Gentle ground first. Where the land leaves too few places, slopes will do, and then the plan as it was
 	# drawn, so nobody is worse off for living in the hills.
 	for turn in 3:
-		for p: Dictionary in _templates[player].plots:
+		for p: Dictionary in plots:
 			if out.size() >= most:
 				break
 			if p.role != role:
@@ -966,6 +977,30 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 	if out.size() > 1:
 		out.sort_custom(func(a, b): return a.at.distance_squared_to(home) < b.at.distance_squared_to(home))
 	return out
+
+
+## The places of the template of a nation. They hang on nothing but its habit and the island.
+func _plots(player: int) -> Array[Dictionary]:
+	var salt := WGCity.salt_of(self, player)
+	var known: Dictionary = _templates.get(player, {})
+	if known.get("habit", "") != habit(player) or known.salt != salt:
+		_templates[player] = {"habit": habit(player), "salt": salt, "plots": WGCity.plots(habit(player), salt)}
+	return _templates[player].plots
+
+
+## Works out beforehand what every nation needs in its first minutes, so that the game doesn't stop for it later.
+func warm_up() -> void:
+	if towns.is_empty():
+		return
+	# Armies march on land and across the sea, whatever their home is.
+	for home: String in ["land", "sea"]:
+		_wide_grid(home)
+	for t in towns:
+		_wide_grid(t.home)
+		_grid_of(t.player)
+		lay(t.player)
+		_plots(t.player)
+		WGCity.slots(habit(t.player), WGCity.salt_of(self, t.player))
 
 
 func lay(player: int) -> Dictionary:
@@ -1647,8 +1682,7 @@ func _choose_plot(t: Dictionary, kind: String) -> Dictionary:
 func _choose_spot(t: Dictionary, kind: String) -> Vector2:
 	if kinds[kind].get("plot", "") == "crystal":
 		return Vector2.INF
-	var best := Vector2.INF
-	var most := -INF
+	var some: Array[Dictionary] = []
 	var m := _world.cell_meters()
 	var home: Vector2 = hearth(t.player).at
 	var salt := WGHash.combine(t.player, 9201, t.next)
@@ -1675,10 +1709,13 @@ func _choose_spot(t: Dictionary, kind: String) -> Vector2:
 					score += 90.0
 		else:
 			score += WGCity.likes(habit(t.player), _lands[t.home], home, cell)
-		if score > most and _way_long(t.player, home, cell) < cell.distance_to(home) * 1.6 + 60.0 / m:
-			most = score
-			best = cell
-	return best
+		some.append({"at": cell, "score": score, "number": i})
+	# Looking for the way takes longest, so only until the best place that has one.
+	some.sort_custom(func(a, b): return a.score > b.score or (a.score == b.score and a.number < b.number))
+	for s in some:
+		if _way_long(t.player, home, s.at) < s.at.distance_to(home) * 1.6 + 60.0 / m:
+			return s.at
+	return Vector2.INF
 
 
 # --- Ways ----------------------------------------------------------------------------------

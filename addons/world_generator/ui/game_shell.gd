@@ -205,6 +205,8 @@ func _on_shown(made: bool) -> void:
 	# One more look, so the first picture is ready behind the curtain, and so is what cutscenes are made of.
 	if tool:
 		await tool._deck_tools.warm_up()
+	if tool and campaign:
+		tool._towns.warm_up()
 	for i in 4:
 		await get_tree().process_frame
 	if at != At.LOADING:

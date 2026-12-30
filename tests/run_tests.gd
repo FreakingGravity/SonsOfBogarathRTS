@@ -894,7 +894,8 @@ func scenes() -> void:
 	for home: String in towns.maps().duplicate():
 		if not home.begins_with("rough "):
 			towns._wide_grid(home + "+climb")
-	var ready := WGTowns.prepare(tab.world, towns.maps())
+	var ready := WGTowns.prepare(tab.world, towns.maps(), towns.stand())
+	ok(ready.lays.size() == towns.towns.size() and towns.towns.all(func(t): return ready.lays[t.player] == towns.lay(t.player)), "the lay of the land around the hearths is the same")
 	ok(ready.pieces == towns._pieces and ready.opens == towns._opens and ready.grids.size() == towns.maps().size(), "the maps of the towns are the same")
 	ok(ready.grids.keys().all(func(key): return range(0, 512 * 512, 37).all(func(i): return ready.grids[key].is_in_bounds(i % 512, i / 512) == towns._grids[key].is_in_bounds(i % 512, i / 512) \
 			and (not ready.grids[key].is_in_bounds(i % 512, i / 512) or ready.grids[key].is_point_solid(Vector2i(i % 512, i / 512)) == towns._grids[key].is_point_solid(Vector2i(i % 512, i / 512))))), "and so are the ways on them")
@@ -3550,6 +3551,7 @@ func cities() -> void:
 		var saved := t.to_dict()
 		var plan := WGCity.plan(t, 0, 120, "star", 12)
 		ok(plan == WGCity.plan(t, 0, 120, "star", 12) and t.to_dict() == saved, "%s: the same town gives the same city, and stays as it was" % habit)
+		ok(WGCity.slots(habit, WGCity.salt_of(t, 0)) == WGCity._new_slots(habit, WGCity.salt_of(t, 0)), "%s: planning leaves the places for houses as they were" % habit)
 		ok(plan.houses.size() >= 60, "%s: a city finds room for its houses (%d)" % [habit, plan.houses.size()])
 		ok(plan.streets.size() > 0 and plan.wall.size() > 20 and plan.gates.size() > 0 and plan.fields.size() > 3, "%s: with streets, a wall, %d gates and %d fields" % [habit, plan.gates.size(), plan.fields.size()])
 		var ways := t.supply_lines(0)
@@ -3662,6 +3664,23 @@ func city_screen() -> void:
 	ok(show._cities.has(0) and show._cities[0].rows.keys().any(func(k): return k.begins_with("city_home_crowd")), "houses appear when the town has grown")
 	var plants: int = ui._space.scenery.keep_clear.size()
 	ok(plants > 10, "and nothing grows through them (%d places)" % plants)
+	# When everything changes at once, cities take turns, and none is gone in the meantime.
+	for other in t.towns:
+		other.most = 40
+	show.dirty = true
+	for i in 5:
+		await process_frame
+	var known: Array = show._cities.values()
+	show.world = ui.world
+	var was_running: bool = show.running
+	show.running = true
+	for i in known.size():
+		show._planned = false
+		show._waits = false
+		show._put_places(ui._space.camera.position)
+		ok(known.filter(func(c): return c.key == 0).size() == known.size() - 1 - i and show._waits == (i < known.size() - 1) and known.all(func(c): return not c.rows.is_empty()), "city %d of %d is planned in a frame of its own" % [i + 1, known.size()])
+	show.running = was_running
+	ok(known.size() > 1 and show._cities.values() == known, "there is more than one city")
 	# A creature with wings.
 	ui._creatures.choose_body(0, "winged")
 	ui._creature_tools.changed.emit()

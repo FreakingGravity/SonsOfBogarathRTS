@@ -67,8 +67,30 @@ static func size_of(towns: WGTowns, player: int) -> Dictionary:
 
 # --- Layouts -------------------------------------------------------------------------------
 
-## Places for houses, the best first: { at (metres), turn, size, kind (0 to 2, or 3 for a grand one) }.
+## The places thought up so far, by habit and salt. They never change, and thinking them up takes a while.
+static var _slots := {}
+static var _turn := Mutex.new()
+
+
+## Places for houses, the best first: { at (metres), turn, size, kind (0 to 2, or 3 for a grand one) }. Only to be read:
+## everybody gets the same list.
 static func slots(habit: String, salt: int) -> Array[Dictionary]:
+	var key := "%s %d" % [habit, salt]
+	_turn.lock()
+	if not _slots.has(key):
+		if _slots.size() > 60:
+			_slots.clear()
+		var some := _new_slots(habit, salt)
+		for s in some:
+			s.make_read_only()
+		some.make_read_only()
+		_slots[key] = some
+	var out: Array[Dictionary] = _slots[key]
+	_turn.unlock()
+	return out
+
+
+static func _new_slots(habit: String, salt: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	# Always the same list, so a city never moves its houses while it grows.
 	var want := 780
@@ -698,25 +720,24 @@ static func plan(towns: WGTowns, player: int, count: int, wall: String, fields: 
 		var to := bend(land, s.at)
 		if to.x == INF:
 			continue
-		s.at = Vector2(to.x, to.y)
-		s.turn += to.z
-		var key := Vector2i((s.at / APART).floor())
+		var at := Vector2(to.x, to.y)
+		var key := Vector2i((at / APART).floor())
 		var near := false
 		for y in range(-1, 2):
 			for x in range(-1, 2):
 				for p: Vector2 in taken.get(key + Vector2i(x, y), []):
-					near = near or p.distance_to(s.at) < APART
+					near = near or p.distance_to(at) < APART
 		if near:
 			continue
-		var cell: Vector2 = home + s.at / m
+		var cell: Vector2 = home + at / m
 		if grade(world, t.home, cell) > STEEP or not _free(towns, t, ways, cell, HOUSE * s.size, true):
 			continue
 		if not taken.has(key):
 			taken[key] = []
-		taken[key].append(s.at)
-		at_all.append(s.at)
-		out.houses.append({"at": cell, "turn": s.turn, "size": s.size, "kind": s.kind})
-		out.reach = maxf(out.reach, s.at.length())
+		taken[key].append(at)
+		at_all.append(at)
+		out.houses.append({"at": cell, "turn": s.turn + to.z, "size": s.size, "kind": s.kind})
+		out.reach = maxf(out.reach, at.length())
 	var reach: float = out.reach + 20.0
 	# Streets, in stretches that stand on good ground.
 	var yards := 0
