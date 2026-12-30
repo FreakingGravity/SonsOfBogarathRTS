@@ -74,7 +74,7 @@ var sharp: Array = []
 var natures: Array = []: set = _set_natures
 ## What a wall looks like, by its step. See WGDefense.
 var wall_kinds: PackedStringArray = []
-## The rules for lines of trenches and mines. WGDefense sets them.
+## The rules for lines of trenches and mines.
 var line_rules := {}
 ## The number of the age, from 0. Only the looks of the towns follow from it.
 var age := 0
@@ -121,6 +121,7 @@ func _init(world: WGWorld = null, tables: WGTables = null) -> void:
 			habits[h.id] = h
 		for b in tables.town_buildings:
 			kinds[b.id] = b
+		line_rules = tables.defense.get("line", {})
 		for w in tables.defense.get("walls", []):
 			wall_kinds.append(w.kind)
 		makes = WGMakes.new(self, tables)

@@ -37,7 +37,6 @@ func _init(of: WGArmies, tables: WGTables) -> void:
 	_armies = weakref(of)
 	towns = of.towns
 	rules = tables.defense if tables else {}
-	towns.line_rules = rules.get("line", {})
 
 
 ## False when the tables have no defenses.
