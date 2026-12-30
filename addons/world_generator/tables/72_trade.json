@@ -1,0 +1,21 @@
+{
+	"trade": {
+		"load": 120,
+		"pace": 2.5,
+		"least": 12,
+		"wait": 3,
+		"step": 20,
+		"apart": 4000,
+		"quarrel_seconds": 240,
+		"rate_seconds": 240,
+		"worth": {"food": 1, "wood": 1, "stone": 1.5},
+		"aim": {"food": 150, "wood": 150, "stone": 100},
+		"traders": [[12, 1], [24, 2]]
+	},
+	"town_buildings": [
+		{"id": "market", "name": "Market", "plot": "work", "text": "Traders set out from here with full sledges and return with goods from other nations.", "rule": "Trades with other nations. 3 traders. Click it to open or close it.", "cost": {"wood": 60, "stone": 30}, "seconds": 26, "border": 140, "radius": 21, "trade": true, "workers": 3, "most": 1}
+	],
+	"town_lines": {
+		"trade": ["Off to market.", "I'll get a fair price.", "Sledge packed."]
+	}
+}
