@@ -11,6 +11,13 @@
   multiplayer yet.
 - **The great reset and the Medieval Age.** A victory skips ahead to a new age between iron and powder, with houses of its
   own. Only the great reset leads there. Saved campaigns stay in the age they were in.
+- **Computer nations are side characters.** They aim for half to two thirds of your goblins, buildings, research and gangs,
+  each nation with a share of its own, and still grow slowly if you do nothing. They march on you 14 minutes into a match at the
+  earliest, one army at a time, with at least 6 minutes between two of them. If you attack them, they strike back at once.
+  Among each other they fight as before. The numbers are `visit_after` and `calm_seconds` in `80_battles.json` and `behind` in
+  `70_towns.json`; without them, every nation grows as fast as it can, as before.
+- **No nation stays without an army.** Two of the six ways to build an army could get stuck for a whole match, waiting for
+  hides that the nation could already pay with.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as
