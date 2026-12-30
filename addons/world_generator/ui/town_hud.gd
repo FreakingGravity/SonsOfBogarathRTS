@@ -65,6 +65,9 @@ var _draws := false
 var _line_cells := PackedVector2Array()
 var _plan := {}
 var _known := {}
+## What towers cover, as long as it is on show, see WGDefense.cover().
+var _covered: Array = []
+var _cover_shown := hash([])
 var _held_id := -1
 ## Where the button went down, on something that a click opens: { at, id (a goblin or -1) }, or {}.
 var _click := {}
@@ -111,6 +114,8 @@ var book := WGWarBook.new()
 var _held := {}
 ## What to do next and how far every way to win is.
 var board := WGGoalBoard.new()
+## Who is ahead on this island.
+var ranks := WGRankBoard.new()
 ## A building on the shelf that a goal points at: { kind, left }.
 var _nudge := {}
 var _checked := Vector2.INF
@@ -129,6 +134,8 @@ func _init() -> void:
 	add_to_group(WGView3D.GROUP)
 	texture_filter = WGView3D.canvas_filter()
 	clip_contents = true
+	# With fog of war, only nations that were seen have a name on the leaderboard.
+	ranks.met = func(who: int) -> bool: return view == null or view.get("fog") == null or view.get("fog").met(who)
 	visible = false
 
 
@@ -145,6 +152,7 @@ func open(with: WGTowns, and_armies: WGArmies = null, in_campaign: WGCampaign = 
 	campaign = in_campaign if in_campaign and in_campaign.exists() else null
 	book.armies = armies
 	book.campaign = campaign
+	ranks.open(campaign, player)
 	board.goals = null
 	board.shown.clear()
 	board.ticks.clear()
@@ -198,11 +206,16 @@ func show_hand(on: bool) -> void:
 		return
 	_on = on
 	visible = on
+	if not on:
+		_covered = []
+		_cover_shown = hash([])
+		view.terrain.show_cover([])
 	view.war_map.player = player if on else -1
 	view.wake()
 	_let_go()
 	book.player = player
 	board.player = player
+	ranks.player = player
 	view.towns.eyes = player
 	if on and armies and book.art == null:
 		book.art = WGUnitArt.new()
@@ -247,6 +260,7 @@ func _process(delta: float) -> void:
 		if a.left <= 0.0:
 			_alarms.erase(a)
 	board.pass_time(delta)
+	ranks.pass_time(delta)
 	if _nudge:
 		_nudge.left -= delta
 		if _nudge.left <= 0.0:
@@ -273,6 +287,7 @@ func _process(delta: float) -> void:
 		var push := Vector2(float(_mouse.x > size.x - 26.0) - float(_mouse.x < 26.0), float(_mouse.y > size.y - 14.0) - float(_mouse.y < 26.0))
 		if push != Vector2.ZERO and not (_draws and _line_cells.is_empty()) and not _shelf.any(func(s): return s.box.has_point(_mouse)) and book.find(_mouse).is_empty():
 			view.push(push, delta)
+	_show_cover()
 	queue_redraw()
 
 
@@ -654,7 +669,7 @@ func _on_input(event: InputEvent) -> void:
 			if settling() and not (_over.has("book") or _over.has("switch") or _over.has("ladder") or _over.has("chart") or _over.has("stock") or _over.has("kind") or _over.has("board") or _over.has("tab")):
 				_over = {}
 			# The land stays put under the book, the switch and the battles to watch.
-			view.aiming = _over.has("book") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.has("board") or _over.has("ladder")
+			view.aiming = _over.has("book") or _over.has("switch") or _over.has("card") or _over.has("war") or _over.has("board") or _over.has("ranks") or _over.has("ladder")
 			view.overlay.mouse_default_cursor_shape = CURSOR_ARROW
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_mouse = event.position
@@ -662,7 +677,7 @@ func _on_input(event: InputEvent) -> void:
 			_click = {}
 			if _draws:
 				var on := _find(_mouse)
-				if not ["kind", "tab", "book", "switch", "card", "war", "board", "stock", "chart", "alarm"].any(func(key): return on.has(key)):
+				if not ["kind", "tab", "book", "switch", "card", "war", "board", "ranks", "stock", "chart", "alarm"].any(func(key): return on.has(key)):
 					var from := view.cell_under(_mouse)
 					if from != Vector2.INF:
 						_line_cells = PackedVector2Array([from])
@@ -735,6 +750,9 @@ func _find(at: Vector2) -> Dictionary:
 	var step := board.find(at)
 	if step:
 		return {"board": step}
+	var rank := ranks.find(at)
+	if rank:
+		return {"ranks": rank}
 	for w in _watch:
 		if w.box.has_point(at):
 			return {"war": w.war}
@@ -871,6 +889,11 @@ func _grab(at: Vector2) -> void:
 		_click = {"at": at, "market": true}
 	elif on.has("board"):
 		_open_goal(on.board)
+	elif on.has("ranks"):
+		if on.ranks.has("fold"):
+			WGRankBoard.folded = not WGRankBoard.folded
+		elif on.ranks.has("nation"):
+			chart_wanted.emit()
 	elif on.has("stock") or _is_hall(on) or on.get("book", {}).has("chief") or on.get("book", {}).has("raise"):
 		if armies and armies.guild.exists():
 			_click = {"at": at, "id": -1}
@@ -1361,6 +1384,53 @@ func _carry() -> void:
 			_why = "That belongs to nation %d." % (_target.player + 1)
 
 
+## Which sorts of cover are on show: that of the tower in the hand or under it, or all of them while the defenses lie on the shelf.
+func _covers_wanted() -> PackedStringArray:
+	if armies == null or settling() or view.terrain.relief == null or view.terrain.relief.layer != towns.layer_of(player):
+		return []
+	var kind := _held_kind
+	if kind == "" and _over.has("kind"):
+		kind = _over.kind
+	elif kind == "" and _over.has("id") and _over.get("player", -1) == player:
+		kind = towns.building(player, _over.id).get("kind", "")
+	var one := armies.defense.covers(kind)
+	if one:
+		return [one.what]
+	return WGDefense.COVERS if tab == "defense" and _held.is_empty() and _held_id < 0 else PackedStringArray()
+
+
+## Lays what the towers cover on the ground, together with what the one in the hand would.
+func _show_cover() -> void:
+	var wanted := _covers_wanted()
+	_covered = []
+	if not wanted.is_empty():
+		_covered = armies.defense.cover(player).filter(func(c): return c.what in wanted)
+		var one := armies.defense.covers(_held_kind)
+		if one and view.towns.ghost.has("cell"):
+			_covered.push_front(one.merged({"at": view.towns.ghost.cell, "id": -1, "ready": view.towns.ghost.fits}))
+	var now := hash(_covered)
+	if now != _cover_shown:
+		_cover_shown = now
+		view.terrain.show_cover(_covered)
+		view.wake()
+
+
+## What the colors on the ground mean.
+func _draw_cover_key(y: float) -> void:
+	var words := ["Ballista range", "Net range", "Watched land"]
+	var sorts := range(words.size()).filter(func(i): return _covered.any(func(c): return c.what == WGDefense.COVERS[i]))
+	if _covered.any(func(c): return not c.ready and c.id >= 0):
+		words.append("Dotted: unfinished or no crew")
+		sorts.append(words.size() - 1)
+	var x := floorf((size.x - sorts.reduce(func(sum, i): return sum + _wide(words[i], 15) + 36.0, -4.0)) * 0.5)
+	for i: int in sorts:
+		var wide := _wide(words[i], 15) + 32.0
+		WGStone.strip(self, Rect2(x, y, wide, 22))
+		draw_rect(Rect2(x + 7, y + 6, 11, 11), WGTerrain3D.COVER_COLORS[i] if i < 3 else TEXT, i < 3, -1.0 if i < 3 else 2.0)
+		_line(Vector2(x + 23, y + 16), words[i], 15)
+		x += wide + 4.0
+
+
 ## Whether this is something that is drawn as a line.
 func _is_drawn(kind: String) -> bool:
 	return kind != "" and armies != null and armies.defense.exists() and towns.kinds[kind].has("row")
@@ -1664,6 +1734,7 @@ func _draw() -> void:
 	_draw_switch()
 	_draw_ladder()
 	board.paint(self, _switch.end.y + 12.0, _over.get("board", {}), _settling)
+	_draw_ranks()
 	_draw_waiting()
 	_draw_shelf()
 	book.paint(self, (_over if not _pressed else {"book": book.find(_mouse)}).get("book", {}), {"goblin": _held_id} if _held_id >= 0 else _held)
@@ -1950,6 +2021,17 @@ func describe_ground(i: int) -> String:
 	if owner >= 0:
 		return text + "Held by nation %d" % (owner + 1)
 	return text + "Nobody owns it. March an army here and raise a totem"
+
+
+## The leaderboard, beside the book and below the news. There is nothing to compare before the hearth is set down.
+func _draw_ranks() -> void:
+	if _settling:
+		ranks.spots.clear()
+		ranks.box = Rect2()
+		return
+	ranks.paint(self, Vector2(size.x - (WGWarBook.WIDE + 34.0 if armies else 14.0), 62.0), size.y - 190.0, _over.get("ranks", {}))
+
+
 ## The world card of the player lies under the switch until they take it, and rocks a little.
 func _draw_waiting() -> void:
 	_card = Rect2()
@@ -2010,6 +2092,8 @@ func _draw_shelf() -> void:
 			_line(box.position + Vector2(0, 20), title, 18, AMBER if part == tab else TEXT, box.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 			_tabs.append({"box": box, "tab": part})
 			x += box.size.x + 6.0
+	if not _covered.is_empty():
+		_draw_cover_key(plank.position.y - side - 68.0)
 	for i in some.size():
 		var kind: String = some[i]
 		var over: bool = _over.get("kind", "") == kind and not _pressed
@@ -2209,10 +2293,12 @@ func _draw_watch() -> void:
 		var text := _war_text(war)
 		var wide := _wide(text, 19) + 132.0
 		var across := size.x - WGWarBook.WIDE - 24.0
-		var beside := across - 296.0 > wide
+		# In the middle, but never under the leaderboard.
+		var end := ranks.box.position.x - 12.0 if ranks.box.has_area() else across
+		var beside := end - 296.0 > wide
 		if y < 0.0:
 			y = 56.0 if beside else (board.box.end.y if board.box.has_area() else _switch.end.y) + 10.0
-		var box := Rect2(Vector2(maxf((across - wide) * 0.5, 296.0) if beside else 14.0, y).floor(), Vector2(wide, 38))
+		var box := Rect2(Vector2(clampf((across - wide) * 0.5, 296.0, end - wide) if beside else 14.0, y).floor(), Vector2(wide, 38))
 		var over: bool = _over.get("war", {}).get("id", -1) == war.id
 		WGStone.plate(self, box, over)
 		_line(box.position + Vector2(14, 25), text, 19)
@@ -2282,6 +2368,8 @@ func _draw_tag() -> void:
 		text = "Your world card. Pick it up to choose where it lands"
 	elif _over.has("war"):
 		text = "Watch this battle. Your chief is in command"
+	elif _over.has("ranks"):
+		text = ranks.tell(_over.ranks)
 	elif _over.has("ground"):
 		text = describe_ground(_over.ground)
 	elif _over.has("switch"):
@@ -2318,6 +2406,9 @@ func _draw_tag() -> void:
 	var at := _mouse + Vector2(30, 22)
 	at.x = minf(at.x, size.x - wide - 8.0)
 	at.y = minf(at.y, size.y - 34.0)
+	if _over.has("ranks") and _held.is_empty():
+		# Beside the leaderboard, not on top of it.
+		at = Vector2(maxf(ranks.box.position.x - wide - 14.0, 8.0), _mouse.y - 12.0)
 	var box := Rect2(at.floor(), Vector2(wide, 24))
 	_sheet(box)
 	_line(box.position + Vector2(8, 17), text, 17, BAD if bad else TEXT)
