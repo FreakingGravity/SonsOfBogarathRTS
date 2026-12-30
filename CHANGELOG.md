@@ -7,6 +7,11 @@
 - **Cutscenes run smoothly.** Every card stopped the game three times for about half a second, before, right after and a
   moment after its cutscene, while towns and herds looked at the changed land. That now happens in the background, also
   after edits with the brush. The flight to a card does less work in each frame.
+- **Markets and trade.** A new building, the Market, lets nations swap goods. Drop goblins on it to make them traders, and
+  click it to open or close it, to choose what you sell, keep and buy, and to shut out single nations. Traders walk to other
+  markets with loaded sledges and bring goods back. The other nations build markets and trade by the same rules, also
+  between land and water. A battle stops the trade of two nations for four minutes. The table beside your goods shows what
+  trading brings in a minute. All numbers are in `72_trade.json`. Saved campaigns still load.
 - **What to do next.** A slab at the left shows up to three useful steps, from the first gathering to the last push for
   the win, and never runs out. Click a step to see the building, the page of the book or the place on the map it
   needs. Below it are bars for every way to win the island, with a mark for the best rival, the minutes until the

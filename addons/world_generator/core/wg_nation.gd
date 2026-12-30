@@ -33,7 +33,7 @@ const ALIKE := 0.24
 ## When somebody says something: which table, which list, and in words.
 const MOMENTS: Array[Array] = [
 	["town", "lift", "Picked up"], ["town", "gather", "Sent to gather"], ["town", "build", "Sent to build"], ["town", "haul", "Sent to haul"],
-	["town", "farm", "Sent to the mushrooms"], ["town", "rest", "Told to rest"], ["town", "no", "Given an impossible order"],
+	["town", "farm", "Sent to the mushrooms"], ["town", "trade", "Sent to trade"], ["town", "rest", "Told to rest"], ["town", "no", "Given an impossible order"],
 	["town", "born", "New in town"], ["town", "built", "A building is finished"], ["town", "empty", "Nothing left to gather"], ["town", "hungry", "Hungry"],
 	["battle", "go", "Battle: sent to a place"], ["battle", "hit", "Battle: sent to attack"], ["battle", "guard", "Battle: ordered to guard"],
 	["battle", "back", "Battle: ordered to fall back"], ["battle", "free", "Battle: released from orders"], ["battle", "misheard", "Battle: misheard an order"],

@@ -57,6 +57,8 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	facts["rivals"] = func(p): return _rivals(p).size()
 	facts["crystals"] = func(p): return _crystals(p).size()
 	facts["power"] = func(p): return armies.bogarite.nations[p].power if armies and armies.bogarite and p < armies.bogarite.nations.size() else 0.0
+	facts["traders"] = func(p): return towns.towns[p].folk.filter(func(v): return v.job.get("do", "") == "trade").size()
+	facts["trades"] = func(p): return towns.trade.count(p) if towns.trade else 0
 	if campaign:
 		facts["embers"] = func(p): return campaign.stands[p].taken
 		facts["embers_home"] = func(p): return campaign.stands[p].home
@@ -70,6 +72,7 @@ func _init(tables: WGTables, of_towns: WGTowns, of_armies: WGArmies = null, of_c
 	places["crystal"] = _nearest_crystal
 	places["rival"] = _nearest_rival
 	places["danger"] = func(p): return towns.hearth(danger(p).player).at if danger(p).player >= 0 else NOWHERE
+	places["market"] = func(p): return towns.trade.market(p).get("at", NOWHERE) if towns.trade and towns.trade.exists() else NOWHERE
 	places["home"] = func(p): return towns.hearth(p).at
 
 

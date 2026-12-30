@@ -100,6 +100,7 @@
 				["Something half built", "Builds it. More goblins build faster."],
 				["A Storage Camp", "Hauls what lies there to the hearth."],
 				["A Mushroom Patch", "Tends it for food that never runs out."],
+				["A Market", "Trades with other nations. See the chapter Markets and trade."],
 				["Bare ground", "Stands there and waits."]
 			]},
 			"Goods only count once they lie at the **hearth**. A goblin carries {town.carry} at a time, and a hauler up to {town.haul}, so camps are worth building when the way is long.",
@@ -122,6 +123,22 @@
 			"Enemies can't destroy buildings, and you can't remove them, so choose their places with care.",
 			{"list": "buildings"},
 			"> A Storage Camp far from home has a long supply line, and enemy armies can ambush the sledges on it."
+		]},
+		{"id": "trade", "group": "Playing", "title": "Markets and trade", "text": [
+			"A **{buildings.market.name}** lets you trade with every nation that has one too. There is no money: goods are swapped for goods of the same worth.",
+			"## Trading",
+			"1. Set down a **{buildings.market.name}** inside your border.",
+			"2. Drop goblins on it. They become your **traders**, up to {buildings.market.workers}.",
+			"3. Click the Market. For each good, choose **Sell**, **Buy** or **Off**. You need at least one to sell and one to buy.",
+			"4. Under a good you sell, set how much to **keep**. Your traders never touch that part of your stock.",
+			"A trader takes up to {trade.load} worth of goods from your stock, walks to the other market, swaps them and returns. If the other nation has run out in the meantime, the trader brings your goods back. Traders of other nations come to you in the same way.",
+			"## Opening and closing",
+			"The switch at the top of the Market opens and closes it. While it is closed, nobody trades with you, and traders on the road return home. Next to each nation is a switch of its own, so you can trade with some and shut out others.",
+			"## Peace and war",
+			"A battle between two nations stops their trade for {trade.quarrel_seconds|min} minutes. Think before you attack a nation that supplies you.",
+			"Nations under water or in the caves are met at the nearest place your traders can reach.",
+			"The other nations build markets, and sell what they have most of. Point at your goods at the top left to see what trading brings and costs in a minute. If your nation runs itself, it chooses what to sell and buy, but it never opens or closes your Market.",
+			"> The Market shows the best offer right now. If there is none, change what you sell or buy."
 		]},
 		{"id": "makes", "group": "Playing", "title": "Crafting", "text": [
 			"Every nation has one **base** for its homes, one for its tools and one for its weapons, and improves them with **pieces**. You find them on the **Crafting** page of the book.",
