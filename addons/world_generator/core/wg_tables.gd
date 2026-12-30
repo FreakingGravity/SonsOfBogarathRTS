@@ -381,6 +381,13 @@ func _check_towns(resource_ids: Dictionary) -> void:
 	if town.has("nature"):
 		for key in ["power", "least", "most", "fly", "fly_from", "climb", "dig", "dig_stone", "swim_from", "heal", "herd"]:
 			_check_number(town.nature, key, "Town nature", 0.0)
+	if not town.get("fog", {}) is Dictionary:
+		errors.append("Town: fog must be an object of how far everybody sees, in metres")
+	else:
+		for key: String in town.get("fog", {}):
+			if not WGFog.USUAL.has(key):
+				errors.append("Town: fog doesn't know \"%s\", only %s" % [key, ", ".join(WGFog.USUAL.keys())])
+			_check_number(town.fog, key, "Town fog", 0.0)
 	if not town.get("gives") is Dictionary:
 		errors.append("Town: gives must be an object of resource and good")
 	else:
@@ -730,6 +737,11 @@ func _check_campaign() -> void:
 	else:
 		for key in ["hero_kills", "career_kills", "last_one", "odds", "dig", "birth", "glory_most", "luck_most"]:
 			_check_number(campaign.feats, key, "Campaign feats", 0.0)
+	if not campaign.get("scores", {}) is Dictionary or not campaign.get("scores", {}).keys().all(func(k): return k in WGCampaign.SCORES):
+		errors.append("Campaign: scores must hold points for %s" % ", ".join(WGCampaign.SCORES))
+	else:
+		for key: String in campaign.get("scores", {}):
+			_check_number(campaign.scores, key, "Campaign scores", 0.0)
 	if ages.is_empty():
 		errors.append("Campaign: there must be an age to start in")
 	elif ages[0].get("reset", false):

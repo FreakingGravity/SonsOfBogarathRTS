@@ -33,6 +33,12 @@ uniform vec3 cave_haze : source_color = vec3(0.055, 0.06, 0.065);
 uniform vec4 live_area = vec4(2.0);
 // The brush: its middle along the map and its radius, in metres.
 uniform vec3 ring = vec3(0.0);
+// What towers cover: middle and reach in metres, then 0 for ballistas, 1 for nets and 2 for lookouts, and 4 more for those that
+// can't do anything yet.
+const int COVERS = 48;
+uniform vec4 covers[COVERS];
+uniform int cover_count = 0;
+uniform vec3 cover_colors[3] : source_color;
 uniform vec3 ink : source_color = vec3(0.14, 0.11, 0.09);
 
 // Ground that towns have worn bare, one picture for each, and its middle and reach in metres.
@@ -47,6 +53,35 @@ const float PATCH = 64.0;
 const float SPLIT = 2.5;
 
 varying vec3 at;
+
+// Areas of the same sort flow into one, so the line around them shows where the gaps are.
+vec3 covered(vec3 result, vec2 spot, float pixel, bool srgb) {
+	float width = max(pixel * 1.1, 2.2);
+	for (int sort = 0; sort < 3; sort++) {
+		float ready = 1e6;
+		float idle = 1e6;
+		for (int i = 0; i < cover_count; i++) {
+			float what = covers[i].w;
+			if (int(mod(what, 4.0)) == sort) {
+				float off = distance(spot, covers[i].xy) - covers[i].z;
+				if (what < 4.0) {
+					ready = min(ready, off);
+				} else {
+					idle = min(idle, off);
+				}
+			}
+		}
+		vec3 tint = colour_in(cover_colors[sort], srgb);
+		// Lookouts see far. Without colour inside, they don't drown the rest.
+		result = mix(result, tint, ready < 0.0 && sort < 2 ? 0.13 : 0.0);
+		float dash = sort == 2 ? step(0.4, fract((spot.x + spot.y) / max(pixel * 18.0, 36.0))) : 1.0;
+		float dots = step(0.55, fract((spot.x - spot.y) / max(pixel * 9.0, 18.0)));
+		float line = max((1.0 - smoothstep(width * 0.8, width * 1.3, abs(ready))) * dash, (1.0 - smoothstep(width * 0.6, width, abs(idle))) * dots * 0.75);
+		float rim = (1.0 - smoothstep(width * 1.7, width * 2.4, abs(ready))) * dash;
+		result = mix(mix(result, vec3(0.02), rim * 0.5), tint, line);
+	}
+	return result;
+}
 
 void vertex() {
 	float s = INSTANCE_CUSTOM.x;
@@ -201,6 +236,9 @@ void fragment() {
 		float width = max(pixel, ring.z * 0.008);
 		result = mix(result, vec3(0.02), 0.6 * (1.0 - smoothstep(width * 1.2, width * 1.9, band)));
 		result = mix(result, vec3(0.95, 0.85, 0.55), 1.0 - smoothstep(width * 0.5, width * 0.9, band));
+	}
+	if (cover_count > 0) {
+		result = covered(result, at.xz, pixel, OUTPUT_IS_SRGB);
 	}
 	vec4 mark = aim_mark(at.xz, uv, pixel, drawn_at(FRAGCOORD.xy), TIME, OUTPUT_IS_SRGB);
 	result = mix(result, mark.rgb, mark.a);

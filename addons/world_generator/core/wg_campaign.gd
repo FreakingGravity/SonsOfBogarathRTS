@@ -37,6 +37,8 @@ signal news(player: int, them: int, what: String)
 signal ended(outcome: Dictionary)
 
 const HOW: PackedStringArray = ["nodes", "domination", "doom"]
+## What can be worth points on the leaderboard, see score().
+const SCORES: PackedStringArray = ["nodes", "goblins", "embers", "beat"]
 ## Endings of islands that were won in ways that are gone. Only the memory of them is left.
 const PAST := "past"
 ## What a boon can change for a gang (rules of a unit) and for a nation.
@@ -308,6 +310,38 @@ func progress(player: int) -> Dictionary:
 func standing(player: int) -> float:
 	var p := progress(player)
 	return maxf(p.nodes, p.domination) + 0.1 * (p.nodes + p.domination)
+
+
+## The points of a nation on this island and where they come from: { player, points, nodes, goblins, embers (stolen ones it
+## holds), beat (nations it has beaten), wins (islands before this one), beaten }. What each is worth stands in "scores" of
+## the rules. Points only rank the nations, they don't win anything.
+func score(player: int) -> Dictionary:
+	var out := {"player": player, "points": 0, "nodes": nodes.of(player).size(), "goblins": towns.people(player), "embers": int(stands[player].taken),
+		"beat": stands.filter(func(s): return s.get("beaten", false) and int(s.get("by", -1)) == player).size(),
+		"wins": int(wins[player]) if player < wins.size() else 0, "beaten": is_beaten(player)}
+	var sum := 0.0
+	for what: String in rules.get("scores", {}):
+		sum += out[what] * float(rules.scores[what])
+	out.points = roundi(sum)
+	return out
+
+
+## Every nation by its points, the best first and beaten ones last. Each is what score() says, with its "place" from 1.
+## Nations with the same points share a place.
+func ranking() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if rules.get("scores", {}).is_empty():
+		return out
+	for i in stands.size():
+		out.append(score(i))
+	out.sort_custom(func(a, b):
+		if a.beaten != b.beaten:
+			return b.beaten
+		return a.points > b.points if a.points != b.points else a.player < b.player)
+	for i in out.size():
+		var same: bool = i > 0 and out[i - 1].points == out[i].points and out[i - 1].beaten == out[i].beaten
+		out[i].place = out[i - 1].place if same else i + 1
+	return out
 
 
 ## Seconds until the world ends, or INF if it doesn't.

@@ -27,6 +27,7 @@
 			"7. **The book**. Its pages are Units, Research, Relics and Crafting. Point at a card to read all of it.",
 			"8. **A question mark** over a goblin means it has nothing to do.",
 			"**What to do next**, the slab under the chart, names up to three useful steps, the most pressing first. Click a step to see the building, the page of the book or the place on the map that it needs. Below are the **ways to win the island**, with how far you are on each. A colored mark on a bar is the best of the other nations, as far as you can know. The last line shows when the great reset is under way. The small plate in its corner folds the slab up, and the next step then moves to the top of the screen.",
+			"The **Leaderboard** beside the book ranks every nation on this island. A bogarite node is worth {campaign.scores.nodes} points, a goblin {campaign.scores.goblins}, a stolen ember {campaign.scores.embers} and a nation you have beaten {campaign.scores.beat}. An arrow means that a nation went up or down in the last two minutes. Point at a line to see where its points come from. Points only show who is ahead, they don't win the island. The small plate folds it up.",
 			"**Runs itself**, the plate under the chart, lets your goblins gather, build, train and go to war without you. It glows while it is on. You can still give orders, and another click returns full control to you. Until then, battles are fought without you, and the news reports the results. During a battle, a plate at the top of the screen lets you **watch** it, with your chief in command. The game still stops for your **world cards**, so you choose them and where they land. It stays on when you sail to the next island.",
 			"A red mark with a **!** marks a place under threat. Click it to go there."
 		]},
@@ -54,6 +55,7 @@
 			"## Settings",
 			"**Pixelated look** turns the large pixels on and off. Without them everything is drawn smoothly, which is more work for the graphics card. Fewer **art pixels** look rougher and run faster. **Size of the interface** makes everything larger, this book included.",
 			"**Cutscenes** shows every world card at work, up close. Turn it off and the cards still change the island, but the camera stays where it is.",
+			"**Fog of war** hides the land you haven't explored. Turn it off to see the whole island and everybody on it. You can change it at any time, and what you have explored is kept.",
 			"**Multiplayer** is not available yet. For now you play against nations controlled by the AI."
 		]},
 		{"id": "creatures", "group": "Playing", "title": "Your creature", "text": [
@@ -374,6 +376,8 @@
 			"- A **{buildings.trench.name}** slows down enemies that cross it. Your own gangs are harder to hit while they stand in it.",
 			"- A **{buildings.mine.name}** goes off under the first enemy army that walks over it, and is gone afterwards. Draw the line again to fill the gaps. Others can't see your mines, and you can't see theirs.",
 			"- Enemy armies can pull down your towers, cages and trenches.",
+			"## What they cover",
+			"Open the Defense shelf to see what your towers cover: **orange** for ballistas, **blue** for nets, and a dashed **yellow** line around the land your {buildings.watch_fire.name}s watch. Areas of the same color flow together, so gaps are easy to spot. A dotted line belongs to a tower that is unfinished or has no crew. You also see it while you place a new one, or when you point at one.",
 			"## Drawing a line",
 			"Trenches and mines are drawn. Click one on the shelf, hold the mouse button and **draw a line** across the way your enemies take, along your border, or in front of a cave. Hold Shift for a straight line. Esc or another click on the shelf puts the shovel away.",
 			"- The line shows its price while you draw. Red parts are left out, because something is in the way or your stock runs out.",
@@ -454,8 +458,13 @@
 		]},
 		{"id": "map", "group": "The campaign", "title": "The war map", "text": [
 			{"picture": "war_map"},
-			"Zoom far out, or press Home, and the world turns into an old map. It is always up to date: flags mark towns, inked blocks mark armies, dots mark their routes, and purple spheres mark wild crystals. Giants and the dragon walk over it with their names. Nations in the Deep Dark are not on it, because it only shows the surface.",
-			"You can pick up your armies and send them from here. Every island has names of its own."
+			"Zoom far out, or press Home, and the world turns into an old map. Flags mark towns, inked blocks mark armies, dots mark their routes, and purple spheres mark wild crystals. Giants and the dragon walk over it with their names. Nations in the Deep Dark are not on it, because it only shows the surface.",
+			"You can pick up your armies and send them from here. Every island has names of its own.",
+			"## Fog of war",
+			"You only know the land around your first camp. The rest lies under **mist**, and is blank on the map. Your buildings, goblins, armies, your spy and the bogarite nodes you control see the land around them and lift the mist for good.",
+			"Land that you know but nobody watches lies in **shade**. You still see its hills, crystals and towns, but not the goblins, armies and new buildings of other nations there. They show as soon as somebody of yours is near.",
+			"Armies see about as far as your hearth does, and flying armies further. A {buildings.watch_fire.name} sees furthest of all buildings. A creature with sharp eyes helps everybody see further. Caves have mist of their own.",
+			"Send an army or your spy into the mist to find the other nations. Until you have found one, the leaderboard and the sea chart call it **Unknown**. The other nations don't need to explore."
 		]},
 		{"id": "bogarite", "group": "With the dev tools (F1)", "title": "Bogarite and world cards", "text": [
 			"Crystals of bogarite hold power that grows back. In the campaign you win power in battles over crystals. Other uses for it are only available in the dev tools: press F1 and open **World deck**.",

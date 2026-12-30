@@ -7,6 +7,16 @@
   and Claw Brutes clams. In dry, cold, wet, burnt, cave and sea regions the plants, the beds, the fence and the name change: grain is
   Barley on grassland and Red Millet in the savanna. The large fields around a city show the same crop. Only looks and names follow
   from it, the food stays the same. See `73_crops.json`.
+- **Fog of war.** The island starts under mist, on the land and on the war map. Your buildings, goblins, armies, spy and bogarite
+  nodes lift it around them. Explored land stays visible in shade, but foreign goblins, armies and new buildings only show
+  while somebody of yours is near. The leaderboard and the sea chart call a nation "Unknown" until you find it. Settings can turn
+  the fog off. The distances are `fog` in `70_towns.json`.
+- **A leaderboard.** A slab beside the card book ranks every nation on the island by points for bogarite nodes, goblins, stolen
+  embers and beaten nations. Arrows show who went up or down lately. Point at a nation to see where its points come from, click
+  it for the sea chart, and fold the slab up when it is in the way. The points are `scores` in `90_campaign.json`.
+- **See what your towers cover.** The Defense shelf shows the reach of your Ballista Towers in orange and Net Cages in blue, and
+  the land your Watch Fires watch inside a dashed yellow line. Areas of one color flow together, so gaps stand out. You also
+  see it while placing a new one, and when pointing at one. A dotted line means that it is unfinished or has no crew.
 - **New ways to win an island.** Control more than half of all bogarite nodes for 90 seconds, or beat every other nation by
   taking all embers of its hearth and its other cities. The wins by three embers, by a great city and by time on crystals
   are gone. An army takes a node by standing on it for 15 seconds, and the node stays yours when the army leaves. Banners

@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind, crops. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, leaderboard, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind, crops, fog. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind", "crops"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "leaderboard", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind", "crops", "fog"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -2496,7 +2496,25 @@ func town_screen() -> void:
 	press.call(tool.get_center(), true)
 	press.call(tool.get_center(), false)
 	ok(hud._held_kind == "" and not hud._draws and view.towns.ghost.is_empty() and not view.aiming, "a click on the shelf puts it away")
+	# What towers cover.
+	move.call(Vector2(hud.size.x * 0.5, hud.size.y * 0.5))
+	var stands: Dictionary = t._add_building(t.towns[0], "turret", home + Vector2(0, 90.0 / ui.world.cell_meters()), 1.0)
+	hud._over = {}
+	hud._show_cover()
+	ok(hud._covered.size() == 1 and not hud._covered[0].ready and view.terrain._material.get_shader_parameter("cover_count") == 1, "on the defense shelf the land shows what a tower covers, and that nobody mans it")
+	hud._held_kind = "net_cage"
+	view.towns.ghost = {"player": 0, "kind": "net_cage", "cell": home, "fits": true}
+	hud._show_cover()
+	ok(hud._covered.size() == 1 and hud._covered[0].what == "net_cage" and hud._covered[0].at == home, "a new cage shows its own reach before it stands")
+	hud._let_go()
 	hud.tab = "town"
+	hud._show_cover()
+	ok(hud._covered.is_empty() and view.terrain._material.get_shader_parameter("cover_count") == 0, "other shelves don't show it")
+	hud._over = {"id": stands.id, "player": 0}
+	hud._show_cover()
+	ok(hud._covered.size() == 1, "but pointing at a tower does")
+	hud._over = {}
+	t.towns[0].buildings.erase(stands)
 	# An alarm.
 	t.clash.emit(0, 1, "army", home)
 	await process_frame
@@ -5943,6 +5961,109 @@ func _length(way: PackedVector2Array) -> float:
 	return out
 
 
+func leaderboard() -> void:
+	var wrong := WGTables.load_default()
+	wrong.campaign = wrong.campaign.duplicate(true)
+	wrong.campaign.scores = {"smell": 3}
+	wrong.validate()
+	ok(wrong.errors.size() == 1, "points for unknown things are reported")
+	var ui: Control = load("res://addons/world_generator/ui/world_preview.tscn").instantiate()
+	ui._config.size = 512
+	var small := root.size
+	root.size = Vector2i(1280, 860)
+	ui._config.world_seed = 5
+	root.add_child(ui)
+	ui._build.pressed.emit()
+	while ui.world == null or ui._thread.is_started() or ui._space.terrain.relief == null:
+		await process_frame
+	ui._in_3d.button_pressed = true
+	ui._show_town.button_pressed = true
+	for i in 20:
+		await process_frame
+	ui._town_tools._pause.button_pressed = true
+	ui.dev = false
+	var t: WGTowns = ui._towns
+	var c: WGCampaign = ui._campaign
+	var hud: WGTownHud = ui._town_hud
+	var ranks := hud.ranks
+	var many := t.towns.size()
+
+	# Counting.
+	c.nodes.owners.clear()
+	var before := JSON.stringify(c.to_dict())
+	var list := c.ranking()
+	ok(JSON.stringify(c.to_dict()) == before, "looking at the leaderboard changes nothing")
+	ok(list.size() == many and list.all(func(r): return r.points == t.people(r.player) and r.place >= 1), "every nation is on it, with a point for each goblin")
+	var same := true
+	for i in many - 1:
+		same = same and (list[i].place == list[i + 1].place) == (list[i].points == list[i + 1].points)
+	ok(same and list[0].place == 1, "nations with the same points share a place")
+	var all := c.nodes.all()
+	for i in 5:
+		c.nodes.owners[all[i].id] = 2
+	for i in range(5, 8):
+		c.nodes.owners[all[i].id] = 0
+	list = c.ranking()
+	ok(list[0].player == 2 and list[0].nodes == 5 and list[0].points == 50 + t.people(2) and list[1].player == 0 and list[1].place == 2, "whoever has more nodes is ahead")
+	ranks._marks.clear()
+	ranks.refresh()
+	c._take_ember(0, 1)
+	ok(c.score(0).embers == 1 and c.score(0).points == 40 + t.people(0), "a stolen ember counts")
+	while not c.is_cold(1):
+		c._take_ember(0, 1)
+	c._look_for_defeat(t.towns[1])
+	list = c.ranking()
+	ok(list[0].player == 0 and list[0].beat == 1 and list[-1].player == 1 and list[-1].beaten, "beating a nation puts it last and the winner ahead")
+	ranks.refresh()
+	ok(ranks.climbed(ranks.row_of(0)) == 1 and ranks.climbed(ranks.row_of(2)) == -1, "the arrows know who went up and down")
+	c.clock += WGRankBoard.LOOK_BACK
+	ranks.refresh()
+	c.clock += WGRankBoard.LOOK_BACK
+	ranks.refresh()
+	ok(ranks.climbed(ranks.row_of(0)) == 0, "and forget it after a while")
+
+	# The slab.
+	for i in 3:
+		await process_frame
+	var o: Control = ui._space.overlay
+	var click := func(at: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.position = at
+		o.gui_input.emit(e)
+		for down in [true, false]:
+			var b := InputEventMouseButton.new()
+			b.button_index = MOUSE_BUTTON_LEFT
+			b.pressed = down
+			b.position = at
+			o.gui_input.emit(b)
+	ok(ranks.spots.size() == many + 1, "every nation has a line")
+	for wide in [1280, 1600]:
+		root.size = Vector2i(wide, 860)
+		for i in 3:
+			await process_frame
+		ok(ranks.box.has_area() and not ranks.box.intersects(hud.board.box) and not ranks.box.intersects(hud.book._box) and not hud._shelf.any(func(s): return ranks.box.intersects(s.box)) and not hud._tabs.any(func(s): return ranks.box.intersects(s.box)), "it has a place of its own at %d" % wide)
+	ok(ranks.tell({"nation": 0}).contains("1 nation beaten") and ranks.tell({"nation": 2}).begins_with("Nation 3: 5 bogarite nodes"), "a line says where the points come from")
+	ranks.met = func(who: int) -> bool: return who != 2
+	ok(ranks.name_of(2) == "Unknown" and not ranks.tell({"nation": 2}).contains("node"), "a nation nobody has met keeps its secrets")
+	ranks.met = func(_who: int) -> bool: return true
+	ok(ranks._shown(2).any(func(r): return r.player == 0) and ranks._shown(1)[0].player == 0, "the player is on a short list as well")
+	click.call(ranks.spots[0].box.get_center())
+	for i in 2:
+		await process_frame
+	ok(WGRankBoard.folded and ranks.box.size.y < 50.0, "it folds up")
+	click.call(ranks.spots[0].box.get_center())
+	for i in 2:
+		await process_frame
+	ok(not WGRankBoard.folded, "and opens again")
+	click.call(ranks.spots[1].box.get_center())
+	ok(ui._voyage_hud.visible, "a click on a nation opens the sea chart")
+	ui._voyage_hud.close()
+	ok(WGRankBoard.nth(1) == "1st" and WGRankBoard.nth(2) == "2nd" and WGRankBoard.nth(12) == "12th" and WGRankBoard.nth(23) == "23rd", "places are spelled right")
+	ui.queue_free()
+	root.size = small
+	await process_frame
+
+
 func goals() -> void:
 	# The tables.
 	var tables := WGTables.load_default()
@@ -6729,6 +6850,8 @@ func defenses() -> void:
 	for i in 3000:
 		d.step()
 	ok(one.cards.any(func(c): return c.left < 1.0) and one.cards.all(func(c): return c.left > 0.1), "then it wears an army down, but never to nothing")
+	var land_covered := d.cover(mine.player)
+	ok(land_covered.any(func(c): return c.id == tower.id and c.what == "turret" and c.ready and c.reach == d.rules.turret.reach) and d.covers("watch_fire").reach == t.kinds.watch_fire.sight and d.covers("hut").is_empty(), "it covers as much land as it shoots over")
 	# A mine, a trench and a net.
 	for c in one.cards:
 		c.left = 1.0
@@ -7566,3 +7689,139 @@ func _crops_on_screen() -> void:
 		ok(t.crops.strain(t.crop(0, garden.at)).patch in ui._town_hud.describe_building(0, garden.id), "and its name says so")
 	ui.queue_free()
 	await process_frame
+
+
+## What the player knows of the island: see WGFog.
+func fog() -> void:
+	var c := _campaign()
+	var t := c.towns
+	var m := t._world.cell_meters()
+	var f := WGFog.new(t, c.armies, c.nodes)
+	var land: Array = t.towns.filter(func(n): return n.home == "land").map(func(n): return n.player)
+	f.player = land[0]
+	var them: int = land[1]
+	var home: Vector2 = t.hearth(f.player).at
+	var there: Vector2 = t.hearth(them).at
+	var found := []
+	f.found.connect(func(who): found.append(who))
+	ok(f.look(), "the first look sees something")
+	ok(f.sees(home, -1) and not f.hides(home, -1), "a town sees its own land")
+	ok(not f.sees(there, -1) and f.hides(there, -1) and not f.met(them) and not f.knows(them, t.hearth(them)), "and not that of another nation")
+	ok(f.hides(home, 0), "the caves below are still dark")
+	var past := home + (there - home).normalized() * (f.sight_of(t.hearth(f.player)) + 350.0) / m
+	ok(not f.hides(past, -1) and not f.sees(past, -1), "the land around a new town is known, but not watched")
+	ok(not f.look(), "nothing changes while nobody moves")
+	# An army goes there.
+	var army := _first(c.armies, f.player)
+	_gang(c, f.player)
+	army.at = there + (home - there).normalized() * 300.0 / m
+	army.was = army.at
+	ok(f.look() and f.sees(there, -1) and f.met(them) and f.knows(them, t.hearth(them)) and found == [them], "an army finds the town it comes to")
+	army.at = home
+	army.was = home
+	f.look()
+	ok(not f.sees(there, -1) and not f.hides(there, -1) and f.met(them), "land it leaves is remembered")
+	var hut := t._add_building(t.towns[them], "hut", there + Vector2(3, 0), 1.0)
+	f.look()
+	ok(not f.knows(them, hut), "what is built there later is not known")
+	ok(found.size() == 1, "a town is only found once")
+	# Another layer.
+	army.on = "deep"
+	f.look()
+	ok(f.sees(home, 0), "an army in the caves sees around itself down there")
+	army.erase("on")
+	# Watch fires see further than other buildings, as far as their own number says.
+	var post := there.lerp(home, 0.5)
+	var fire := t._add_building(t.towns[f.player], "watch_fire", post, 1.0)
+	f.look()
+	var far := post + Vector2.from_angle(1.0) * 700.0 / m
+	ok(f.sight_of(fire) == float(t.kinds.watch_fire.sight) and f.sees(far, -1), "a watch fire sees far")
+	fire.done = 0.5
+	f.look()
+	ok(not f.sees(far, -1), "but not before it is finished")
+	fire.done = 1.0
+	# Nodes.
+	var node: Dictionary = c.nodes.all().filter(func(x): return x.layer == -1 and not f.sees(Vector2(x.pos), -1))[0]
+	c.nodes.owners[node.id] = f.player
+	f.look()
+	ok(f.sees(Vector2(node.pos), -1), "a node of the player keeps watch")
+	# Saving.
+	var again := WGFog.new(t, c.armies, c.nodes)
+	again.player = f.player
+	again.recall(bytes_to_var(var_to_bytes(f.to_dict())))
+	ok(again.to_dict() == f.to_dict() and not again.hides(there, -1) and again.met(them), "what is known can be saved")
+	again = WGFog.new(t, c.armies, c.nodes)
+	again.player = f.player
+	again.recall(f.to_dict().merged({"side": 7}, true))
+	ok(again.hides(home, -1) and not again.met(them), "a save of a map of another size is left alone")
+	f.enabled = false
+	ok(f.sees(there, 1) and not f.hides(there, 1) and f.met(them) and f.knows(them, hut), "without fog everything shows")
+	var began := Time.get_ticks_usec()
+	for i in 20:
+		f._key = 0
+		f._still_key = 0
+		f.look()
+	print("a full look takes %.1f ms" % ((Time.get_ticks_usec() - began) / 20000.0))
+	# In the game.
+	var game := WGGameShell.new()
+	game.save_file = "user://fog_test.bgw"
+	game.settings_file = "user://fog_test.cfg"
+	game.nation_file = "user://fog_nation.json"
+	game.album_folder = "user://fog_book"
+	root.add_child(game)
+	await process_frame
+	game.start_game({"world_seed": 5, "size": 512, "player_count": 4, "sea_player_count": 0})
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	var tab: Control = game.tool
+	tab.asks = false
+	var view: WGView3D = tab._space
+	var towns: WGTowns = tab._towns
+	ok(tab.fogged and tab._fog.enabled and view.fog == tab._fog and view.fog_sheet.visible, "a campaign starts in the fog")
+	var other := 1
+	var place: Vector2 = towns.hearth(other).at
+	var stands := func() -> int:
+		view.towns.dirty = true
+		view.look_at_cell(place, 500.0, true)
+		for i in 4:
+			view.wake()
+			await process_frame
+		return view.towns._many.house_new_hearth.visible_instance_count if view.towns._many.has("house_new_hearth") else 0
+	var folk := func() -> int: return view.towns.seen.filter(func(v): return v.player == other).size()
+	await stands.call()
+	ok(folk.call() == 0, "goblins of an unknown town are not drawn")
+	var hud: WGTownHud = tab._town_hud
+	ok(not hud._place_at(view.size * 0.5).has("id"), "and the hand finds no building there")
+	ok(view.war_map._homes().size() == 1, "the war map only has the town of the player")
+	ok(not tab._voyage_hud.met.call(other), "and the sea chart doesn't know the others")
+	var mine: Dictionary = _first(tab._armies, 0)
+	tab._armies.recruit(0, mine.id, "clubs")
+	if mine.cards.is_empty():
+		mine.cards.append({"id": 900, "kind": "clubs", "done": 1.0, "left": 1.0})
+	mine.cards[0].done = 1.0
+	mine.at = place + Vector2(200.0 / towns._world.cell_meters(), 0)
+	mine.was = mine.at
+	tab._fog.look()
+	await stands.call()
+	ok(folk.call() > 0 and view.war_map._homes().size() == 2, "once an army is there, they are")
+	# What is known comes back with a save.
+	towns.towns[0].settled = true
+	tab._campaign.clock = 5.0
+	var before: Dictionary = tab._fog.to_dict()
+	ok(await game.save_game(), "the campaign saves")
+	game.to_menu()
+	game.continue_game()
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok(game.tool._fog.met(other) and game.tool._fog.to_dict().places == before.places, "a saved campaign remembers what was found")
+	game.settings.fog = false
+	game._apply_settings()
+	ok(not game.tool._fog.enabled and not game.tool._fog.hides(Vector2(1, 1), -1), "the setting takes the fog away")
+	game.settings.fog = true
+	game.open_dev()
+	while game.at == WGGameShell.At.LOADING:
+		await process_frame
+	ok(not game.tool.fogged, "worlds from the dev tools have none")
+	game.free()
+	for file in ["fog_test.bgw", "fog_test.cfg", "fog_nation.json"]:
+		DirAccess.remove_absolute("user://" + file)

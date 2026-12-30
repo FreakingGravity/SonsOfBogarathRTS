@@ -25,6 +25,8 @@ var player := 0
 var colors: Array = [Color.WHITE]
 ## Pictures of flags by player, for those who have one.
 var flags := {}
+## Whether the player knows a nation. While an island is played, the chart says nothing about the others.
+var met := func(_who: int) -> bool: return true
 ## How far the voyage is, from 0 to 1.
 var sailed := 0.0
 ## "look", "over", "sail", "landed" or "final".
@@ -375,9 +377,14 @@ func _draw_nations() -> void:
 		var letters := int(clampf(high * 0.72, 12, 20))
 		if i == player:
 			draw_rect(Rect2(box.position.x, y, box.size.x, high), Color(AMBER, 0.22))
+		var known: bool = i == player or mode != "look" or met.call(i)
 		draw_rect(Rect2(box.position.x + 8, middle - 7, 16, 14), INK)
-		draw_rect(Rect2(box.position.x + 10, middle - 5, 12, 10), _color(i))
-		_line(Vector2(box.position.x + 30, middle + letters * 0.32), _name(i), letters)
+		draw_rect(Rect2(box.position.x + 10, middle - 5, 12, 10), _color(i) if known else WGStone.SLAB)
+		_line(Vector2(box.position.x + 30, middle + letters * 0.32), _name(i) if known else "Unknown", letters, WGStone.TEXT if known else WGStone.MUTED)
+		if not known:
+			for title: String in heads:
+				_line(Vector2(box.position.x + heads[title] + 8, middle + letters * 0.32), "?", letters, WGStone.MUTED)
+			continue
 		for k in int(campaign.rules.needs):
 			var at := Vector2(box.position.x + heads.Islands + 8 + k * 24, middle)
 			draw_colored_polygon(PackedVector2Array([at + Vector2(-6, 9), at + Vector2(-6, -9), at + Vector2(12, -3), at + Vector2(-3, 3), at + Vector2(-3, 9)]), INK if k < won else Color(WGStone.MUTED, 0.3))

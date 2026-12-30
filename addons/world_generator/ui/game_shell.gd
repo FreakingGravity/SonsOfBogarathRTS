@@ -26,7 +26,7 @@ var lobby: WGLobby
 var campaign := false
 ## Where the settings are kept.
 var settings_file := SETTINGS
-var settings := {"fullscreen": false, "vsync": true, "ui_size": 1.0, "pixelated": true, "art_pixels": WGView3D.ART_PIXELS, "cutscenes": true}
+var settings := {"fullscreen": false, "vsync": true, "ui_size": 1.0, "pixelated": true, "art_pixels": WGView3D.ART_PIXELS, "cutscenes": true, "fog": true}
 
 var _curtain: Control
 var _loading: Control
@@ -148,8 +148,8 @@ func _leave_lobby() -> void:
 ## changes are the fields of the World tab, and from the lobby also homes, tempers and creatures.
 func start_game(changes: Dictionary) -> void:
 	_leave_lobby()
-	_fresh_tool()
 	campaign = true
+	_fresh_tool()
 	_new_save = true
 	for key: String in changes:
 		if key == "size":
@@ -165,8 +165,8 @@ func start_game(changes: Dictionary) -> void:
 
 
 func continue_game() -> void:
-	_fresh_tool()
 	campaign = true
+	_fresh_tool()
 	_new_save = false
 	_wait("Loading the campaign")
 	tool.open_from(save_file)
@@ -177,6 +177,7 @@ func open_dev() -> void:
 	_fresh_tool()
 	tool.settles = false
 	campaign = false
+	tool.fogged = false
 	_wait("Generating the island")
 	tool.generate()
 
@@ -615,6 +616,7 @@ func _show_settings(back: Callable) -> void:
 	fine[0].editable = settings.pixelated
 	fine[0].get_parent().modulate.a = 1.0 if settings.pixelated else 0.4
 	_tick(box, "Cutscenes", settings.cutscenes, func(on: bool): settings.cutscenes = on; _apply_settings())
+	_tick(box, "Fog of war", settings.fog, func(on: bool): settings.fog = on; _apply_settings())
 	# The size changes when the slider is let go, or it would run away from the mouse.
 	var s := _slide(box, "Size of the interface", 0.7, 2.0, 0.05, settings.ui_size, func(v: float) -> String: return "%d%%" % roundi(v * 100.0), func(v: float): settings.ui_size = v)
 	s.drag_ended.connect(func(_changed: bool): _apply_settings())
@@ -628,6 +630,7 @@ func _apply_settings() -> void:
 	if tool:
 		tool._space.art_pixels = int(settings.art_pixels)
 		tool._deck_tools.cutscenes = settings.cutscenes
+		tool.fogged = settings.fog and campaign
 		tool._pixels_row.visible = settings.pixelated and tool._space.sketch
 	if DisplayServer.get_name() == "headless":
 		return

@@ -140,6 +140,7 @@ func follow() -> void:
 	look.set_shader_parameter("eye_basis", view.camera.transform.basis)
 	look.set_shader_parameter("world_size", view.terrain.relief.world_meters)
 	look.set_shader_parameter("amount", amount)
+	view.fog_sheet.share(look)
 	_marks.modulate.a = smoothstep(0.35, 0.75, amount)
 	_marks.queue_redraw()
 
@@ -340,7 +341,7 @@ func _draw_marks() -> void:
 	var s := _size()
 	var middle := Vector2(0.5, 0.5)
 	for c in _world.crystals:
-		if c.layer < 0 and (c.kind == "wild" or _campaign and _campaign.exists()):
+		if c.layer < 0 and not (view.fog and view.fog.hides(Vector2(c.pos), -1)) and (c.kind == "wild" or _campaign and _campaign.exists()):
 			var p := spot(Vector2(c.pos) + middle)
 			var tower: Dictionary = view.landmarks.bogarite.towers.get(c.id, {}) if view.landmarks.bogarite else {}
 			var who: int = _campaign.nodes.owner_of(c.id) if _campaign and _campaign.exists() else tower.get("player", -1)
@@ -361,6 +362,8 @@ func _draw_marks() -> void:
 		# The cities a nation founded or took.
 		for t in towns.towns:
 			for b: Dictionary in towns.hearths(t.player).slice(1) if t.home != "deep" else []:
+				if view.fog and not view.fog.knows(t.player, b):
+					continue
 				var p := spot(b.at)
 				if p != Vector2.INF:
 					WGWarMapArt.town(_marks, p, s * 0.72, _color(t.player), 2, t.home == "sea", view.towns.flags.get(t.player))
@@ -383,7 +386,11 @@ func _homes() -> Array[Dictionary]:
 		for t in towns.towns:
 			if t.has("rebel"):
 				out.append({"player": t.player, "pos": Vector2i(t.buildings[0].at.floor()), "home": t.home})
-	return out
+	return out.filter(func(w): return _met(w.player))
+
+
+func _met(who: int) -> bool:
+	return view.fog == null or view.fog.met(who)
 
 
 func _armies() -> Array[Dictionary]:
@@ -398,7 +405,7 @@ func _armies() -> Array[Dictionary]:
 			if armies.ships.ground(t, a) == "deep":
 				continue
 			var gangs := armies.fit(a).size()
-			if gangs == 0:
+			if gangs == 0 or t.player != player and view.fog and not view.fog.sees(armies.place_of(a), -1):
 				continue
 			var p := spot(armies.place_of(a))
 			if p == Vector2.INF:
@@ -415,7 +422,7 @@ func _armies() -> Array[Dictionary]:
 func _draw_lines(s: float) -> void:
 	var towns := view.towns.towns
 	for t in towns.towns:
-		if t.home == "deep":
+		if t.home == "deep" or not _met(t.player):
 			continue
 		for line: Dictionary in view.towns.lines_of(t.player):
 			var from := towns.building(t.player, line.id)
@@ -473,6 +480,8 @@ func _draw_visitors(s: float) -> void:
 	if dragon and dragon.exists() and not dragon.nations.is_empty():
 		var now := dragon.whereabouts()
 		some.append({"name": dragon.data.name, "at": now.at, "wings": true, "ahead": Vector2(-sin(now.yaw), -cos(now.yaw)) if now.flying else Vector2.ZERO})
+	if view.fog:
+		some = some.filter(func(v): return view.fog.sees(v.at, -1))
 	for v in some:
 		var p := spot(v.at)
 		if p == Vector2.INF:
