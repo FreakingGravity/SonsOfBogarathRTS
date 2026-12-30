@@ -256,6 +256,8 @@ and the book. What creatures say when poked or changed is under `creature_lines`
   - `trait`: multiplies `speed`, `strength`, `toughness`, `sight` or `stealth`, or sets `healing`.
   - `moves`: `add` `land`, `sea` or `air`. `size` and `herd`: by `times`. `element`: a name. `mind`: `graze`,
 	`shy`, `guard`, `roam`, `hunt` or `hide`, which sets how it wanders.
+- `carapace`, `claws`, `stalk` and `feelers` in a `shape` give any body the hard shell of the Claw Brute, see
+  `view3d/wg_shell_meshes.gd`. `claws` needs `arms`, and `"tail_tip": "paddles"` is a lobster's tail fan.
 - For a picture, add `world_cards/<id>.png`, or `world_cards/body_<id>.png` for a body or an animal.
 
 ## Add giants, or change the dragon

@@ -23,6 +23,8 @@ const SHAPE := {
 	"tail": 0.4, "tail_thick": 0.05, "tail_up": -25.0, "tail_tip": "none",
 	# Wings (none, feather, skin, insect) and their length, fins, and how much the whole body winds.
 	"wings": "none", "span": 0.9, "fin": 0.0, "dorsal": 0.0, "wave": 0.0, "pincers": 0.0, "bristle": 0.0, "float": 0.0,
+	# Shell: plates over the back and tail, claws in place of hands, eyes on stalks and long feelers, see WGShellMeshes.
+	"carapace": 0.0, "claws": 0.0, "stalk": 0.0, "feelers": 0.0,
 }
 const PAINT := {"main": "#8a6a48", "belly": "#cdb48a", "mark": "#4f3a2c", "horn": "#d8c9a4", "eye": "#e6c84a", "pattern": "plain", "glow": "#ffb347"}
 const FAR := 1.0
@@ -33,6 +35,8 @@ var spec: Dictionary
 var shape: Dictionary
 var solid := WGPropMeshes.new()
 var moves := PackedVector2Array()
+## Whether this is the model for far away. Small pieces of shell are left out then.
+var coarse := false
 
 var _parts: Array = []
 var _main: Color
@@ -113,6 +117,7 @@ static func mesh_of(made: Array) -> ArrayMesh:
 
 func _make(from: Dictionary, fine: int) -> Array:
 	spec = from
+	coarse = fine < 30
 	shape = SHAPE.merged(from.shape, true)
 	var paint: Dictionary = PAINT.merged(from.paint, true)
 	_main = Color(str(paint.main))
@@ -123,8 +128,13 @@ func _make(from: Dictionary, fine: int) -> Array:
 	_parts = from.parts
 	_trunk()
 	_legs()
+	var bare := _limbs.size()
 	_neck_and_heads()
 	_tail_flesh()
+	if shape.carapace > 0.0:
+		WGShellMeshes.flesh(self)
+		for i in bare:
+			_limbs[i].color = WGShellMeshes.soft(self)
 	_flesh_parts()
 	_sculpt(fine)
 	_skin(str(paint.pattern))
@@ -190,6 +200,11 @@ func _thick(t: float) -> float:
 	return lerpf(_girth[i], _girth[i + 1], at - i)
 
 
+## How far the elbows are from the middle. Claws need more room between them than hands.
+static func reach_of(from: Dictionary) -> float:
+	return from.chest * (1.05 if from.claws <= 0.0 else 1.05 + 0.95 * minf(from.claws, 1.0))
+
+
 func _legs() -> void:
 	var pairs: int = shape.pairs if shape.leg > 0.0 else 0
 	var thick: float = shape.leg_thick
@@ -197,6 +212,9 @@ func _legs() -> void:
 		var t := 0.06 + 0.88 * (i / (pairs - 1.0) if pairs > 1 else 0.62)
 		if shape.stance == "sprawl":
 			t = 0.05 + 0.8 * (i / maxf(pairs - 1.0, 1.0))
+			if shape.claws > 0.0:
+				# The arms need the room in front.
+				t = 0.38 + 0.52 * (i / maxf(pairs - 1.0, 1.0))
 		var root := _along(t)
 		var r := _thick(t)
 		var rear := pairs > 1 and i >= pairs / 2
@@ -231,16 +249,22 @@ func _legs() -> void:
 			foot.y = 0.0
 			var owner := _own(Move.LEG, phase, maxf(hip.y, knee.y if shape.stance == "sprawl" else 0.0))
 			_limb(hip, knee, thick * (1.75 if shape.stance != "sprawl" else 1.2), thick * (1.1 if shape.stance != "bird" else 0.8), _main, owner, 0.08)
+			if shape.carapace > 0.0 and shape.stance == "sprawl" and shape.foot == "none":
+				_later.append(func(): WGShellMeshes.leg(self, hip, knee, foot, thick, owner))
+				continue
 			_leg_end(knee, knee.lerp(foot, 0.45) + way * 0.01, foot, thick, way, owner)
 	if shape.arms > 0.0:
 		var at := _along(0.08)
 		for side: float in [1.0, -1.0]:
 			var owner := _own(Move.LEG, 0.25 + (0.5 if side > 0.0 else 0.0), at.y, 0.5)
-			var elbow := at + Vector3(side * shape.chest * 1.05, -shape.arms * 0.5, 0.03)
+			var elbow := at + Vector3(side * reach_of(shape), -shape.arms * 0.5, 0.03)
 			var hand := elbow + Vector3(-side * 0.04, -shape.arms * 0.22, -shape.arms * 0.55)
 			_limb(at + Vector3(side * shape.chest * 0.75, 0.02, 0), elbow, thick * 1.05, thick * 0.75, _main, owner, 0.06)
 			_limb(elbow, hand, thick * 0.75, thick * 0.65, _main, owner, 0.04)
-			_later.append(_claws.bind(hand, Vector3(0, -0.5, -1), thick * 0.65, owner))
+			if shape.claws > 0.0:
+				_later.append(func(): WGShellMeshes.arm(self, at + Vector3(side * shape.chest * 0.75, 0.02, 0), elbow, hand, side, owner))
+			else:
+				_later.append(_claws.bind(hand, Vector3(0, -0.5, -1), thick * 0.65, owner))
 
 
 var _later: Array[Callable] = []
@@ -679,6 +703,7 @@ func _dress() -> void:
 	for h in _heads:
 		_face(h)
 	_tail_end()
+	WGShellMeshes.dress(self)
 	_wing_pair()
 	_fins()
 	if shape.bristle > 0.0:
@@ -702,8 +727,13 @@ func _face(h: Dictionary) -> void:
 		var spot := _touch(at + way.normalized() * r * 2.6, at)
 		var size: float = shape.eye * h.small * (1.0 if row == 0 else 0.72)
 		var look := (way.normalized() * 0.6 + face * 0.6).normalized()
+		if shape.stalk > 0.0:
+			var foot := spot
+			spot += (up * 0.9 + side * s * (0.30 + row * 0.35) + face * 0.45).normalized() * shape.stalk * h.small
+			look = (face + side * s * 0.25).normalized()
+			_tube([foot - look * 0.01, foot.lerp(spot, 0.5), spot], [size * 0.72, size * 0.55, size * 0.75], lid, 6)
 		_ball(spot + look * size * 0.12, Vector3.ONE * size, Color(str(spec.paint.get("eye", PAINT.eye))), 0, 9, 6)
-		_ball(spot + look * size * 0.62 - up * size * 0.10, Vector3.ONE * size * 0.55, DARK, 0, 7, 4)
+		_ball(spot + look * size * (0.62 if shape.stalk <= 0.0 else 0.70) - up * size * (0.10 if shape.stalk <= 0.0 else 0.26), Vector3.ONE * size * 0.55, DARK, 0, 7, 4)
 		_ball(spot + look * size * 1.02 + up * size * 0.18 - side * 0.2 * size, Vector3.ONE * size * 0.17, Color("#fff8e4"), 0, 5, 3)
 		# Heavy lids. A bad mood pulls them down towards the nose.
 		var lean := up + side * s * mood * 0.55
@@ -890,7 +920,7 @@ func _fins() -> void:
 		var d: float = shape.dorsal
 		for side: float in [0.012, -0.012]:
 			_fan(top + Vector3(side, -0.03, -d * 0.7), [top + Vector3(0, d * 0.75, 0.0), top + Vector3(0, d, d * 0.35), top + Vector3(0, d * 0.45, d * 0.40), top + Vector3(side, -0.03, d * 0.75)], _main.lerp(_mark, 0.4), 0, _mark)
-	if shape.pincers > 0.0:
+	if shape.pincers > 0.0 and shape.claws <= 0.0:
 		var c: float = shape.pincers
 		var bone := _along(0.02)
 		for side: float in [1.0, -1.0]:
