@@ -223,11 +223,11 @@ static func tint_of(parts: Array) -> Color:
 	return Color.WHITE
 
 
-## Adds one model to another.
+## Adds one model to another. What is added can be used again, so its numbers are copied first.
 static func with(to: Array, what: Array, put: Transform3D, tint := Color.WHITE) -> Array:
-	var points: PackedVector3Array = what[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = what[Mesh.ARRAY_NORMAL]
-	var colors: PackedColorArray = what[Mesh.ARRAY_COLOR]
+	var points: PackedVector3Array = what[Mesh.ARRAY_VERTEX].duplicate()
+	var normals: PackedVector3Array = what[Mesh.ARRAY_NORMAL].duplicate()
+	var colors: PackedColorArray = what[Mesh.ARRAY_COLOR].duplicate()
 	var straight := put.basis.inverse().transposed()
 	for i in points.size():
 		points[i] = put * points[i]
