@@ -18,8 +18,8 @@
 		"least_lead": 0.5,
 		"grudge_at": 0.6,
 		"feats": {
-			"hero_kills": 18,
-			"career_kills": 40,
+			"hero_kills": 65,
+			"career_kills": 150,
 			"last_one": 0.17,
 			"odds": 0.55,
 			"dig": 0.00012,

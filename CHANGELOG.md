@@ -13,7 +13,7 @@
   own. Only the great reset leads there. Saved campaigns stay in the age they were in.
 - **Computer nations are side characters.** They aim for half to two thirds of your goblins, buildings, research and gangs,
   each nation with a share of its own, and still grow slowly if you do nothing. They march on you 14 minutes into a match at the
-  earliest, one army at a time, with at least 6 minutes between two of them. If you attack them, they strike back at once.
+  earliest, one nation at a time, with at least 6 minutes between two of them. Your bogarite nodes get the same peace. If you attack them, they strike back at once.
   Among each other they fight as before. The numbers are `visit_after` and `calm_seconds` in `80_battles.json` and `behind` in
   `70_towns.json`; without them, every nation grows as fast as it can, as before.
 - **No nation stays without an army.** Two of the six ways to build an army could get stuck for a whole match, waiting for
@@ -22,12 +22,24 @@
   Only there does it count. The builder of a tower stays as its first hauler, and you can drop more goblins on it. Studies use
   up bogarite bit by bit instead of costing it at once, and most ideas need some. Without any, a study creeps along at a
   fifth of its pace.
+- **Nodes and towers.** A tower can stand on any node you control, also outside your border if the land is nobody's. A
+  tower on a node that somebody else controls stands still until its owner takes the node back.
 - **Roads.** Click a tower or a camp twice to build a Packed Road, then a Stone Road. Sledges on them are faster.
 - **Raids cut lines.** Whoever wins an ambush takes the sledges and the vat, and the line stays closed for 45 seconds. Nations
   that run themselves guard their lines, improve them and raid others, but together they raid each nation at most once every 8 minutes.
 - **Armies carry bogarite home.** An army on a crystal fills its sacks and unloads them at home. Whoever beats it takes them.
 - Bogarite roads are purple in the world and on the war map, and red while raiders block them. Saved campaigns still load, but
   towers in them need a goblin to haul.
+- **Battles are far larger.** A gang has about four times as many goblins, and all armies nearby fight in the same battle. Send
+  several armies to storm the same town and they attack together. Every army at home defends it. Three armies against three are
+  more than 700 goblins. Other nations bring more than one army too.
+- **Battles are fought around your base.** The fight for a town now begins outside its outermost mines, trenches and towers, not
+  at the hearth, and the attackers have to get past all of it. An army that goes out to meet them fights beside its walls as well.
+  The field is larger, and walls and towers are stronger. An open town is about an even fight. One with a wall, towers and traps
+  holds against more armies than it has.
+- Hold Shift in a battle to place or order a whole army. The cards at the side use more columns when there are many gangs.
+- For later: a battle notes everything its players do (`WGBattle.deeds`), and `follow()` plays it the same way on another
+  computer. Both sides can have a player.
 - **Draw trenches and minefields.** Click a trench or a mine on the shelf, hold the mouse button and draw a line across a
   pass, along the border or in front of a cave. The line shows its price while you draw. A few goblins dig one stretch after
   the other, up to 220 m past the border, and an army digs anywhere it stands. Each stretch costs about half as much as

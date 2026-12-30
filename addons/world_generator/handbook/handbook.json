@@ -307,7 +307,7 @@
 			"You can have one of each research building. **{ideas.second_circle.name}** allows one more of each.",
 			"At the top of the tree waits **{ideas.next_age.name}**. It needs the end of every branch, and it takes your nation into the next age in the middle of the match.",
 			"## Bogarite",
-			"Research **{ideas.tapping.name}**, then set an **{buildings.tower.name}** on a crystal inside your border. It fills its vat with up to {bogarite.match.vat} bogarite. **Nothing counts before it lies at a hearth**, so goblins have to haul it there. Whoever builds the tower stays as its first hauler.",
+			"Research **{ideas.tapping.name}**, then set an **{buildings.tower.name}** on a crystal inside your border, or on any node you control that lies on nobody's land. It fills its vat with up to {bogarite.match.vat} bogarite. **Nothing counts before it lies at a hearth**, so goblins have to haul it there. Whoever builds the tower stays as its first hauler.",
 			"## Strong supply lines",
 			"- **More haulers.** Drop goblins on the tower. A sledge holds {town.haul_liquid} bogarite. If the vat stays full, the line is too weak.",
 			"- **Better roads.** Click a tower or a camp twice to build a Packed Road and later a Stone Road. Longer roads cost more.",
@@ -328,11 +328,12 @@
 			"4. **Horn and hammock**. The horn starts the fight. The hammock puts your chief in command.",
 			"Once the horn has blown, an **hourglass** and a **white rag** hang there too. The hourglass pauses the battle, and you can still give orders. Drop the rag on the field to surrender.",
 			"A battle takes place on a field cut from the land where the armies meet: its hills, woods, fords and houses. The rest of the world waits.",
+			"**All armies nearby fight together.** Send several armies to storm the same town, and those less than {army.join_storm} m behind the first one join in. A town is defended by every army that is at home.",
 			"First place your gangs inside the ring. Then **blow the horn**. They fight on their own from there, and you give orders where it matters.",
 			"## Four kinds of battle",
 			{"list": "battle_types", "notes": {
 				"kingdom": "When two armies meet in the open. If time runs out, the battle is a draw. The winner takes some food and holds its position.",
-				"town": "The attackers need more than three times as many goblins around the hearth as the defenders. If time runs out, the defenders win. Townsfolk fight on their side.",
+				"town": "It begins outside the defenses of the town. The attackers need more than three times as many goblins around the hearth as the defenders. If time runs out, the defenders win. Townsfolk fight on their side.",
 				"bogarite": "Your time only counts while you have more than three times as many goblins at the crystal as the enemy. If the clock runs out first, whoever held it longer wins. The winner stays and holds the crystal, and takes some of its power.",
 				"ambush": "Two sledges have to cross the field, and the raiders start hidden along the way. If only one sledge gets across, or time runs out, the battle is a draw."
 			}},
@@ -346,6 +347,7 @@
 				["On itself", "Clear the order and fight freely."],
 				["Nowhere: keep holding it", "Steer it with your hand. Needs a Hive Mind."]
 			]},
+			"Hold **Shift** while you pick up a gang, and its whole army gets the order.",
 			"Orders come from your **chief**, who is the commander of the army, and only carry as far as the ring around it. How well you communicate decides the rest:",
 			{"list": "talk"},
 			"## Courage",
@@ -359,6 +361,7 @@
 		]},
 		{"id": "defenses", "group": "Fighting", "title": "Walls, towers and traps", "text": [
 			"Goblins on foot can't walk through a wall. Attackers must **break a gate or a stretch of wall** before they reach your hearth. The gates open only for your own gangs.",
+			"**The fight for a town begins outside its defenses.** The attackers line up behind your outermost mines, trenches and towers, and have to get past all of it. Everything stands where you built it.",
 			"## The wall",
 			"Build a **{buildings.mason.name}**. Its masons put up a palisade around your first town. Click the yard to build the wall higher: a Stone Wall, then a Great Wall. A higher wall takes far longer to break.",
 			"- Most gangs are slow at breaking walls. **{gangs.tuskers.name}** and siege engines are fast.",
@@ -440,7 +443,7 @@
 			"They gather, build, train, research and march by the same rules as you.",
 			"- They are **side characters** and stay smaller than you: in goblins, buildings, research and gangs, a nation that comes too close takes its time. If you grow slowly, so do they, but they never stop.",
 			"- They stay at home for the first {army.attack_after|min} minutes. After that they attack their nearest neighbors: a town, a supply line or a wild crystal.",
-			"- They leave you in peace for the first {army.visit_after|min} minutes. Later they come one at a time, with at least {army.calm_seconds|min} minutes between two attacks. If you attack them, they strike back at once.",
+			"- They leave you in peace for the first {army.visit_after|min} minutes. Later one nation at a time comes, maybe with several armies, with at least {army.calm_seconds|min} minutes between two attacks. If you attack them, they strike back at once.",
 			"- Each prefers a certain kind of army. Learn what your neighbor uses, and bring what beats it.",
 			"- After a battle they rest for a few minutes. That is a good time to attack.",
 			"- They begin to send spies after about {spy.after|min} minutes.",

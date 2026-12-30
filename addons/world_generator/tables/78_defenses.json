@@ -1,17 +1,18 @@
 {
 	"defense": {
 		"breaks": 0.15,
+		"siege": 480,
 		"cover": 0.5,
 		"stretch": 33,
 		"gate_share": 0.67,
 		"mend_seconds": 240,
 		"walls": [
-			{"name": "Palisade", "kind": "palisade", "cost": {}, "seconds": 45, "health": 20},
-			{"name": "Stone Wall", "kind": "stone", "cost": {"wood": 40, "stone": 130}, "seconds": 80, "health": 45},
-			{"name": "Great Wall", "kind": "great", "cost": {"wood": 90, "stone": 260}, "seconds": 130, "health": 80}
+			{"name": "Palisade", "kind": "palisade", "cost": {}, "seconds": 45, "health": 60},
+			{"name": "Stone Wall", "kind": "stone", "cost": {"wood": 40, "stone": 130}, "seconds": 80, "health": 135},
+			{"name": "Great Wall", "kind": "great", "cost": {"wood": 90, "stone": 260}, "seconds": 130, "health": 240}
 		],
-		"turret": {"health": 24, "reach": 280, "every": 9, "hurt": 0.06, "range": 230, "fire_every": 4.4, "luck": 0.62, "damage": 4.5, "through": 2},
-		"net_cage": {"health": 16, "reach": 260, "hold": 25, "every": 60, "range": 130, "down": 5, "stays_down": 20, "fire_every": 18},
+		"turret": {"health": 80, "reach": 280, "every": 9, "hurt": 0.06, "range": 230, "fire_every": 3.6, "luck": 0.62, "damage": 4.5, "through": 5},
+		"net_cage": {"health": 50, "reach": 260, "hold": 25, "every": 60, "range": 200, "down": 5, "stays_down": 20, "fire_every": 18},
 		"trench": {"reach": 40, "slow": 0.45, "long": 52, "wide": 16},
 		"mine": {"reach": 30, "hurt": 0.16, "stun": 4, "range": 11, "blast": 27, "damage": 4},
 		"least": 0.15,
@@ -27,7 +28,7 @@
 		{"id": "mine", "name": "Spore Mine", "plot": "guard", "shelf": "defense", "text": "A buried jar of fermenting spores. One step is enough.", "rule": "Hidden from other nations. Bursts under the first enemy army that walks over it. Draw a line across the way.", "cost": {"wood": 6, "stone": 12}, "seconds": 7, "border": 1, "radius": 7, "slim": 5, "row": 42, "works": "mine", "most": 60, "field": true}
 	],
 	"gangs": [
-		{"id": "tuskers", "breaks": 2.5, "rule": "Two beasts that charge straight through gangs and batter down walls. Badly hurt, they run wild and trample friend and foe."}
+		{"id": "tuskers", "breaks": 2.5, "rule": "Five beasts that charge straight through gangs and batter down walls. Badly hurt, they run wild and trample friend and foe."}
 	],
 	"goals": [
 		{"id": "mason", "order": 155, "name": "Raise a wall", "text": "Build a {name:mason}. It puts a palisade around your town, and a click on it builds the wall higher.", "when": {"folk": 13, "built:yard": 1, "rivals": 1}, "done": {"built:mason": 1}, "show": "shelf:mason"},

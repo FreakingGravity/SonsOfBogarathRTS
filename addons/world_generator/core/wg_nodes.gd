@@ -89,7 +89,8 @@ func pass_on(from: int, to: int) -> void:
 
 
 ## The node an army of a nation should go for: one it lost, or else the nearest that isn't its own. Returns the
-## id, or -1. With "from" only nodes of that nation count, wherever they are.
+## id, or -1. With "from" only nodes of that nation count, wherever they are. Without it, those of a person who is left
+## in peace for now don't count.
 func wanted(player: int, from := -1) -> int:
 	var home: Vector2 = towns.hearth(player).at
 	var mine: String = towns.towns[player].home
@@ -100,7 +101,7 @@ func wanted(player: int, from := -1) -> int:
 			continue
 		for c in on(ground):
 			var who: int = owners.get(c.id, -1)
-			if who == player or (from >= 0 and who != from):
+			if who == player or (from >= 0 and who != from) or (from < 0 and who >= 0 and armies.leaves_alone(who)):
 				continue
 			# Around the hearth of somebody else it takes a siege.
 			var far := home.distance_to(Vector2(c.pos)) * (0.4 if c.near == player else (1.6 if c.kind == "home" else 1.0))

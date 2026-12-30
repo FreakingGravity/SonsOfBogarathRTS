@@ -139,6 +139,8 @@ func open(with: WGArmies, config: WGConfig) -> void:
 	nodes.claims = _held.get("claims", {}).duplicate(true)
 	_held = {}
 	armies.nodes = nodes
+	var held: WeakRef = weakref(nodes)
+	towns.node_owner = func(id: int) -> int: return held.get_ref().owner_of(id) if held.get_ref() else -1
 	if stands.size() != towns.towns.size():
 		_land()
 	for id: String in items:
@@ -552,14 +554,20 @@ func _look_for_heroes(report: Dictionary) -> void:
 	var f: Dictionary = rules.feats
 	var side: int = report.winner
 	var player: int = report.war.sides[side].player
-	var a := armies.army(player, report.war.sides[side].army)
-	if a.is_empty():
+	# All armies that fought on that side.
+	var here: Array = ([report.war.sides[side].army] + report.war.sides[side].get("allies", [])).map(func(id): return armies.army(player, id)).filter(func(a): return not a.is_empty())
+	if here.is_empty():
 		return
+	var card_of := func(id: int) -> Dictionary:
+		for a: Dictionary in here:
+			if armies._card(a, id):
+				return armies._card(a, id)
+		return {}
 	var mine: Array = report.fates.filter(func(o): return o.side == side)
 	var theirs: Array = report.fates.filter(func(o): return o.side != side)
 	mine.sort_custom(func(x, y): return x.kills > y.kills)
 	for one: Dictionary in mine:
-		var c := armies._card(a, one.card)
+		var c: Dictionary = card_of.call(one.card)
 		if c.is_empty() or c.has("item"):
 			continue
 		var name_of: String = armies.kind_of(c).name
@@ -573,7 +581,7 @@ func _look_for_heroes(report: Dictionary) -> void:
 			_award(player, c, story, "glory")
 			return
 	# Luck: too few to win, and they won. Or there is hardly anybody left to say so.
-	var c := armies._card(a, mine[0].card) if mine else {}
+	var c: Dictionary = card_of.call(mine[0].card) if mine else {}
 	if c.is_empty() or c.has("item") or feats.luck >= int(f.luck_most) or theirs.size() < 2:
 		return
 	if mine.size() <= theirs.size() * float(f.odds):

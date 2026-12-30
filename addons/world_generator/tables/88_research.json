@@ -59,12 +59,12 @@
 	],
 	"gangs": [
 		{"id": "airship", "name": "Airship", "act": "ship", "ship": "air", "text": "Hides, rope and hot air, with a ram's skull at the prow.", "rule": "Carries its army over anything. In battle it drops fire from above. Only stones and shots reach it.",
-			"slots": 2, "cost": {"wood": 120, "stone": 30, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 34, "pace": 24, "hit": 0, "hurt": 3.0, "every": 3, "steady": 99, "travel": 1.7, "blast": 26, "range": 30, "throw": 1, "throw_every": 3.2, "stones": 40, "larger": 3.4},
+			"slots": 2, "cost": {"wood": 120, "stone": 30, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 100, "pace": 24, "hit": 0, "hurt": 3.0, "every": 3, "steady": 99, "travel": 1.7, "blast": 26, "range": 30, "throw": 1, "throw_every": 3.2, "stones": 40, "larger": 3.4},
 		{"id": "burrower", "name": "Burrower", "act": "ship", "ship": "dig", "text": "It is heard long before it is seen, and then it is too late.", "rule": "Carries its army under anything. In battle it dives, and comes up beneath the enemy.",
-			"slots": 2, "cost": {"wood": 70, "stone": 90, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 40, "pace": 27, "hit": 0.9, "hurt": 2.6, "every": 2.4, "steady": 99, "travel": 1.25, "blast": 34, "dive_seconds": 5, "up_seconds": 9, "larger": 3.4},
+			"slots": 2, "cost": {"wood": 70, "stone": 90, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 120, "pace": 27, "hit": 0.9, "hurt": 2.6, "every": 2.4, "steady": 99, "travel": 1.25, "blast": 34, "dive_seconds": 5, "up_seconds": 9, "larger": 3.4},
 		{"id": "longboat", "name": "Warboat", "act": "ship", "ship": "sail", "text": "A hull on rollers, because the enemy does not always live by the water.", "rule": "Carries its army over water, and slowly over land. In battle it fires broadsides from far away.",
-			"slots": 2, "cost": {"wood": 140, "stone": 40, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 38, "pace": 15, "hit": 0.5, "hurt": 3.0, "every": 3, "steady": 99, "travel": 1.6, "blast": 27, "range": 190, "throw": 1, "throw_every": 3.4, "stones": 40, "larger": 3.4},
+			"slots": 2, "cost": {"wood": 140, "stone": 40, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 110, "pace": 15, "hit": 0.5, "hurt": 3.0, "every": 3, "steady": 99, "travel": 1.6, "blast": 27, "range": 190, "throw": 1, "throw_every": 3.4, "stones": 40, "larger": 3.4},
 		{"id": "submarine", "name": "Submarine", "act": "ship", "ship": "dive", "text": "A copper whale with a glass eye and a very bad temper.", "rule": "Carries its army under water, and slowly over land. In battle nobody sees it until it fires.",
-			"slots": 2, "cost": {"wood": 80, "stone": 90, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 34, "pace": 20, "hit": 0.5, "hurt": 3.4, "every": 3, "steady": 99, "travel": 1.6, "blast": 24, "range": 140, "throw": 1, "throw_every": 4.6, "stones": 40, "larger": 3.4}
+			"slots": 2, "cost": {"wood": 80, "stone": 90, "bogarite": 60}, "seconds": 60, "folk": 1, "health": 100, "pace": 20, "hit": 0.5, "hurt": 3.4, "every": 3, "steady": 99, "travel": 1.6, "blast": 24, "range": 140, "throw": 1, "throw_every": 4.6, "stones": 40, "larger": 3.4}
 	]
 }

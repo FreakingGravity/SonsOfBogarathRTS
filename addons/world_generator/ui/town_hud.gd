@@ -2443,7 +2443,11 @@ func _tower_text(who: int, b: Dictionary) -> String:
 	var hands := towns.workers(who, b.id)
 	var text := ". Vat %d of %d" % [int(b.store.get(WGTowns.LIQUID, 0.0)), int(works.vat())]
 	if who == player:
-		text = ". Draws %d a minute, vat %d of %d" % [roundi(works.yield_of(b)), int(b.store.get(WGTowns.LIQUID, 0.0)), int(works.vat())]
+		var foe := works.taken_by(who, b)
+		if foe >= 0:
+			text = ". Stands still, nation %d controls this node. Take it back with an army%s" % [foe + 1, text]
+		else:
+			text = ". Draws %d a minute, vat %d of %d" % [roundi(works.yield_of(b)), int(b.store.get(WGTowns.LIQUID, 0.0)), int(works.vat())]
 		text += ". %d hauler%s" % [hands, "" if hands == 1 else "s"] if hands else ". No haulers"
 		text += _each_minute(towns.towns[who].folk.filter(func(v): return v.job.get("id", -1) == b.id))
 		text += _road_text(b)

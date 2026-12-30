@@ -71,6 +71,8 @@ var clock := 0.0
 ## building on one that has its good as "on". One lies near every nation, the next one further out, and the third kind
 ## halfway to the neighbors.
 var grounds: Array[Dictionary] = []
+## Who controls a bogarite node, by its id, or -1. Set by the campaign, see WGNodes.
+var node_owner := func(_id: int) -> int: return -1
 ## How cities grow, the kinds of layout, and which one every nation has by the creature it made. See WGCity.
 var city := {}
 var habits := {}
@@ -1089,7 +1091,14 @@ func place_refusal(player: int, kind: String, cell: Vector2) -> String:
 	var army: bool = kinds[kind].get("field", false) and not _army_at(player, cell, hands_of(kind)).is_empty()
 	if owner >= 0 and owner != player:
 		return "This land belongs to nation %d." % (owner + 1)
-	if kinds[kind].get("found", false):
+	if kinds[kind].get("plot", "") == "crystal":
+		# A node outside the border will do too, once an army has taken it. Inside it, somebody else can hold it.
+		var who: int = node_owner.call(_crystal_at(t, cell).id)
+		if who >= 0 and who != player:
+			return "Nation %d controls this node. March an army there to take it." % (who + 1)
+		if owner != player and who != player:
+			return "Outside your border. March an army there to take the node."
+	elif kinds[kind].get("found", false):
 		if t.buildings.any(func(b): return b.done < 1.0 and kinds[b.kind].get("found", false)):
 			return "Finish the city you are founding first."
 		if t.folk.size() < int(kinds[kind].get("settlers", 1)) + 4:
@@ -1149,7 +1158,9 @@ func places(player: int, kind: String, most := 12) -> Array[Dictionary]:
 	if role == "crystal":
 		for c in _world.crystals:
 			var at := Vector2(c.pos) + Vector2(0.5, 0.5)
-			if owner_at(at, t.home) == player and _ground_refusal(t, kind, at) == "":
+			var land := owner_at(at, t.home)
+			var who: int = node_owner.call(c.id)
+			if c.layer == WGWorld.layer_of(t.home) and (land == player and who in [-1, player] or land == -1 and who == player) and _ground_refusal(t, kind, at) == "":
 				out.append({"at": at, "turn": 0.0, "role": role})
 		out.sort_custom(func(a, b): return a.at.distance_squared_to(hearth(player).at) < b.at.distance_squared_to(hearth(player).at))
 		return out.slice(0, most)

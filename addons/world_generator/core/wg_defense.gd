@@ -21,6 +21,8 @@ const WORKS: PackedStringArray = ["turret", "net_cage", "trench", "mine"]
 const THINK := 4.0
 ## Seconds a picture of a shot or a blast is kept for the view.
 const SHOWN := 2.5
+## Works this far to the side of the way an attacker comes from, in radians, still face them.
+const FRONT := 0.9
 
 var rules := {}
 var towns: WGTowns
@@ -266,17 +268,39 @@ func drag(t: Dictionary, who: Dictionary) -> float:
 
 # --- Battles -------------------------------------------------------------------------------
 
+## How far from a hearth the fight for it begins, in metres, for somebody who comes from a place: outside the wall and every
+## tower, trench and mine on that side. 0 if nothing protects it there.
+func front(player: int, heart: Vector2, from: Vector2) -> float:
+	if not exists():
+		return 0.0
+	var m := towns._world.cell_meters()
+	var out := 0.0
+	for b: Dictionary in towns.towns[player].buildings:
+		var what: String = towns.kinds[b.kind].get("works", "")
+		if what == "" or not ready_for(b, what):
+			continue
+		var off: Vector2 = b.at - heart
+		if off.length() * m < float(rules.siege) and absf(off.angle_to(from - heart)) < FRONT:
+			out = maxf(out, off.length() * m + 60.0)
+	if not standing(player).is_empty() and heart == towns.towns[player].buildings[0].at:
+		out = maxf(out, WGCity.wall_reach(towns, player) + 60.0)
+	return out
+
+
 ## What stands on the field of a battle: { works, ring }, see WGBattleField. Places are in cells.
 func on_field(war: Dictionary) -> Dictionary:
-	var out := {"works": [], "ring": {}}
+	var m := towns._world.cell_meters()
+	var out := {"works": [], "ring": {}, "town": war.type == "town"}
+	if out.town:
+		# Room for the attackers to line up behind the last of the defenses.
+		out.arena = front(war.sides[1].player, war.at, war.at + war.come) + 200.0
 	if not exists():
 		return out
-	var m := towns._world.cell_meters()
 	for s: Dictionary in war.sides:
 		var t := towns.towns[s.player]
 		for b: Dictionary in t.buildings:
 			var what: String = towns.kinds[b.kind].get("works", "")
-			if what != "" and ready_for(b, what) and b.at.distance_to(war.at) * m < 600.0:
+			if what != "" and ready_for(b, what) and b.at.distance_to(war.at) * m < WGBattleField.LARGEST:
 				out.works.append({"id": b.id, "kind": what, "at": b.at, "turn": b.turn, "player": t.player, "radius": float(towns.kinds[b.kind].radius), "crew": crew(t, b)})
 	var home: int = war.sides[1].player
 	if war.type == "town" and standing(home):
@@ -592,4 +616,4 @@ func dread(player: int, a: Dictionary, them: int) -> float:
 	var stands := standing(them)
 	if stands.is_empty() or breaks_walls(player, a):
 		return 1.0
-	return 1.0 + float(stands.health) * wall(them).left / 40.0
+	return 1.0 + float(stands.health) * wall(them).left / 120.0

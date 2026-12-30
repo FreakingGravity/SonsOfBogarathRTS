@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . -s res://tests/run_tests.gd -- <group>
-## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, behind. No group runs all of them.
+## Groups: basics, worlds, homes, extremes, large, view3d, look, car, water, edits, deck, scenes, waiting, bogarite, creatures, creature_screen, giants, dragon, visitor_screen, towns, town_screen, raids, battles, sea_battles, armies, guild, wars, battle_screen, campaign, nodes, voyage, war_map, cities, grown_towns, city_screen, spies, spy_screen, guild_screen, lobby, menu, handbook, nation, people, runs_itself, makes, makes_screen, goals, trade, market_screen, research, supply, research_screen, warships, crossings, card_photos, land, defenses, large_battles, behind. No group runs all of them.
 
 var _checks := 0
 var _failed := 0
@@ -13,7 +13,7 @@ func _init() -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "behind"]:
+	for group in ["basics", "worlds", "homes", "extremes", "large", "view3d", "look", "car", "water", "edits", "deck", "scenes", "waiting", "bogarite", "creatures", "creature_screen", "giants", "dragon", "visitor_screen", "towns", "town_screen", "raids", "battles", "sea_battles", "armies", "guild", "wars", "battle_screen", "campaign", "nodes", "voyage", "war_map", "cities", "grown_towns", "city_screen", "spies", "spy_screen", "guild_screen", "lobby", "menu", "handbook", "nation", "people", "nature", "runs_itself", "makes", "makes_screen", "goals", "trade", "market_screen", "research", "supply", "research_screen", "warships", "crossings", "card_photos", "machines", "machines_screen", "land", "defenses", "large_battles", "behind"]:
 		if args.is_empty() or group in args:
 			print("== ", group)
 			await call(group)
@@ -3189,7 +3189,7 @@ func battle_screen() -> void:
 	ok(b.battle.groups.filter(func(q): return q.side == 0).all(func(q): return b._pennant(q) != Vector2.INF), "every gang of the player is in sight")
 	# Set a gang down elsewhere.
 	var was: Vector2 = g.at
-	var to := b.battle.field.near(b.battle.field.starts[0] + (was - b.battle.field.starts[0]).rotated(0.6))
+	var to := b.battle.field.near(b.battle.field.starts[0] + (was - b.battle.field.starts[0]).rotated(1.6) * 2.5)
 	move.call(o, b._pennant(g))
 	press.call(o, b._pennant(g), true)
 	move.call(o, b.on_screen(b.scene.ground(to)))
@@ -3336,7 +3336,7 @@ func campaign() -> void:
 	var foe := _gang(c, b)
 	_storm(c, a, b, [_fate(0, hero, 5), _fate(1, foe, 1, "ran")])
 	ok(c.owned.is_empty(), "an ordinary battle earns nothing")
-	_storm(c, a, b, [_fate(0, hero, 30), _fate(1, foe, 1, "ran")])
+	_storm(c, a, b, [_fate(0, hero, 80), _fate(1, foe, 1, "ran")])
 	ok(c.owned.size() == 1 and hero.has("item") and c.owned[0].card == hero.id and c.items[hero.item].for == "gang", "a gang that does insanely well earns a rare item")
 	var boon: Dictionary = c.armies.setup_of({"type": "town", "seed": 1, "sides": [{"player": a, "army": c.armies.armies(a)[0].id}, {"player": b, "army": -1}]}).sides[0].gangs[0].boon
 	ok(boon == c.items[hero.item].gives, "the item goes into battle with its gang")
@@ -7175,3 +7175,146 @@ func behind() -> void:
 	var plain: WGTowns = start.call(none, false).towns
 	plain.pass_time(60.0)
 	ok(none.errors.is_empty() and plain.towns.all(func(n): return plain.tempo(n.player) == 1.0 and not plain.enough(n.player, "folk")), "a game can leave this out")
+
+
+# --- Large battles around a base -----------------------------------------------------------
+
+func large_battles() -> void:
+	var tables := WGTables.load_default()
+	var w := WGGenerator.new(tables).generate(WGConfig.from_dict({"size": 512, "world_seed": 42}))
+	var t := WGTowns.new(w, tables)
+	var a := WGArmies.new(t, tables)
+	var m := w.cell_meters()
+	for n in t.towns:
+		n.auto = false
+		n.war.rest = 100000.0
+	var land: Array = t.towns.filter(func(n): return n.home == "land")
+	var mine: Dictionary = land[0]
+	var foe: Dictionary = land[1]
+	for n: Dictionary in [mine, foe]:
+		_rich(t, a, n.player)
+		for one: Dictionary in a.armies(n.player):
+			for kind in ["clubs", "slings", "shields"]:
+				one.cards.append({"id": n.war.next, "kind": kind, "done": 1.0, "left": 1.0, "kills": 0, "won": 0, "who": {}, "to": -1, "bond": 0.0})
+				n.war.next += 1
+	var due: Array = []
+	a.battle_due.connect(func(war): due.append(war))
+	var heart: Vector2 = t.hearth(mine.player).at
+	ok(a.defense.front(mine.player, heart, heart + Vector2(9, 0)) == 0.0, "nothing protects an open town")
+	for kind in ["mason", "turret", "trench", "mine"]:
+		for p in t.places(mine.player, kind, 6):
+			var b: Dictionary = t._add_building(mine, kind, p.at, 1.0)
+			b.turn = p.turn
+			if kind in ["mason", "turret"]:
+				break
+	mine.wall = {"level": 1, "left": 1.0, "next": -1.0}
+	# Three armies on their way to the same town, one of them far behind.
+	var traps: Array = mine.buildings.filter(func(b): return b.kind == "mine")
+	ok(not traps.is_empty(), "there are mines on the way")
+	if traps.is_empty():
+		return
+	var way: Vector2 = (traps[0].at - heart).normalized()
+	var some: Array = a.armies(foe.player).slice(0, 3)
+	for i in 3:
+		some[i].at = heart + way * [620.0, 760.0, 2600.0][i] / m
+		some[i].was = some[i].at
+		some[i].job = {"do": "storm", "player": mine.player, "id": mine.buildings[0].id}
+		some[i].path = PackedVector2Array([heart])
+	var front := a.defense.front(mine.player, heart, some[0].at)
+	ok(front > traps[0].at.distance_to(heart) * m + 40.0, "the fight for a town begins outside its mines: %.0f m" % front)
+	a._meet()
+	ok(due.is_empty(), "not before they get there")
+	some[0].at = heart + way * (front - 5.0) / m
+	a._meet()
+	ok(due.size() == 1 and due[0].type == "town" and mine.buildings.has(traps[0]), "then it begins, with all mines still there")
+	if due.is_empty():
+		return
+	var war: Dictionary = due[0]
+	ok(war.sides[0].allies == [some[1].id] and some[2].busy < 0, "whoever is close behind fights along, but not somebody far away")
+	ok(war.sides[1].allies.size() == a.armies(mine.player).size() - 1 and a.armies(mine.player).all(func(o): return o.busy == war.id), "every army at home defends the town")
+	var b := a.begin(war)
+	var count: int = b.groups.reduce(func(sum, g): return sum + g.folk.size(), 0)
+	ok(count > 450, "%d goblins fight" % count)
+	ok(b.groups.all(func(g): return b.field.stands(g.at)) and b.works.filter(func(x): return x.kind == "mine").size() == traps.size(), "there is room for all of them, and every mine is on the field")
+	var there := b.field.starts[0].distance_to(b.heart)
+	ok(b.works.filter(func(x): return x.kind in ["mine", "trench"] and absf((x.at - b.heart).angle_to(b.field.starts[0] - b.heart)) < 0.6).all(func(x): return x.at.distance_to(b.heart) < there), "the attackers line up behind them")
+	ok(b.groups.filter(func(g): return g.kind == "chief" and g.side == 0).size() == 2, "each army has its chief")
+	# Two players, one battle, and what they did sent to somebody else.
+	ok(b.sides.all(func(s): return not s.auto and not s.ready), "both sides wait for their player")
+	var clubs := b.groups.filter(func(g): return g.kind == "clubs" and g.side == 0)
+	b.place(0, clubs[0].id, b.field.near(clubs[0].at + Vector2(15, 10)))
+	b.ready(0)
+	ok(b.stage == "muster", "one horn is not enough")
+	b.ready(1)
+	b.pass_time(3.1)
+	for g in clubs:
+		b.order(0, g.id, "go", b.heart)
+	b.pass_time(6.3)
+	b.order(1, b.groups.filter(func(g): return g.kind == "clubs" and g.side == 1)[0].id, "go", b.heart)
+	b.play(1, b.sides[1].hand[0], b.heart)
+	b.let_run(0, true)
+	b.pass_time(4.0)
+	b.let_run(1, true)
+	var took: Array[float] = []
+	while b.stage == "fight":
+		var began := Time.get_ticks_usec()
+		b._step()
+		took.append((Time.get_ticks_usec() - began) / 1000.0)
+	took.sort()
+	print("  %d goblins, %.0f s, a step takes %.1f ms, 1 in 100 more than %.1f, the longest %.1f" % [count, b.clock, took[took.size() / 2], took[int(took.size() * 0.99)], took[-1]])
+	ok(took[took.size() / 2] < 30.0, "large battles are quick to work out")
+	var again := a.begin(war)
+	again.follow(bytes_to_var(var_to_bytes(b.deeds)))
+	ok(again.digest() == b.digest() and str(again.result()) == str(b.result()), "the same deeds give the same battle on another computer: %d of them" % b.deeds.size())
+	var result: Dictionary = bytes_to_var(var_to_bytes(b.result()))
+	var report := a.settle(war, result)
+	ok(a.wars.is_empty() and (a.armies(foe.player) + a.armies(mine.player)).all(func(o): return o.busy < 0), "everybody is free again")
+	ok(report.fates.size() == 6 + a.armies(mine.player).size() * 3, "and every gang of every army is in the report")
+	ok([some[0], some[1]].all(func(o): return o.job.do == "home"), "all attackers go home")
+	# Stopped just outside, they still fight for the town.
+	due.clear()
+	for n: Dictionary in [mine, foe]:
+		for one: Dictionary in a.armies(n.player):
+			one.runs = false
+			one.job = {"do": "home"}
+			one.path = PackedVector2Array()
+			one.at = t.hearth(n.player).at + Vector2(2, 0)
+			for kind in ["clubs", "slings"]:
+				one.cards.append({"id": n.war.next, "kind": kind, "done": 1.0, "left": 1.0, "kills": 0, "won": 0, "who": {}, "to": -1, "bond": 0.0})
+				n.war.next += 1
+	some = a.armies(foe.player)
+	var guard: Dictionary = a.armies(mine.player)[0]
+	var front2 := a.defense.front(mine.player, heart, heart + way * 700.0 / m)
+	some[0].at = heart + way * (front2 + 150.0) / m
+	some[0].job = {"do": "storm", "player": mine.player, "id": mine.buildings[0].id}
+	some[0].path = PackedVector2Array([heart])
+	guard.at = some[0].at + Vector2(1, 0)
+	guard.job = {"do": "hunt", "player": foe.player, "id": some[0].id}
+	a._meet()
+	ok(due.size() == 1 and due[0].type == "town" and due[0].sides[0].player == foe.player and due[0].sides[1].army == guard.id, "whoever goes out to meet them still fights beside the walls")
+	# Walls, towers and traps decide who wins.
+	for p in t.places(mine.player, "turret", 3):
+		t._add_building(mine, "turret", p.at, 1.0)
+	var hands: Array = mine.folk.duplicate()
+	for x: Dictionary in mine.buildings.filter(func(y): return y.kind == "turret"):
+		for i in 2:
+			var v: Dictionary = hands.pop_back()
+			v.job = {"do": "man", "id": x.id}
+			v.phase = "work"
+	mine.wall.level = 3
+	var held := {}
+	for safe in [false, true]:
+		var kept: Array = mine.buildings
+		if not safe:
+			mine.buildings = kept.filter(func(x): return not t.kinds[x.kind].has("works") and x.kind != "mason")
+			mine.wall.level = 0
+		held[safe] = 0
+		for luck in 4:
+			var site := {"type": "town", "seed": luck, "at": heart, "come": way, "sides": [{"player": foe.player}, {"player": mine.player}]}
+			var gangs := _gangs(["clubs", "slings", "shields"])
+			var x := WGArmies._make({"type": "town", "seed": luck, "sides": [{"player": foe.player, "gangs": gangs, "allies": [{"army": 1, "gangs": gangs}, {"army": 2, "gangs": gangs}]}, {"player": mine.player, "gangs": gangs, "allies": [{"army": 1, "gangs": gangs}], "mobs": 2}]}, a._land_of(site), w, tables)
+			x.play_out()
+			held[safe] += int(x.winner == 1)
+		mine.buildings = kept
+		mine.wall = {"level": 3, "left": 1.0, "next": -1.0}
+	ok(held[true] > held[false], "against three armies, two hold a fortified town more often than an open one: %d and %d of 4" % [held[true], held[false]])

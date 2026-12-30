@@ -624,6 +624,11 @@ campaign.ended.connect(func(outcome):            # { winner, how, ending }
 campaign.pass_time(delta)                        # Instead of armies.pass_time()
 ```
 
+Everything the players do is noted in `WGBattle.deeds` as plain values, which can be sent to another computer. `follow(deeds)`
+plays the same battle there, and `do_deed()` does one of them. `settle()` only needs the plain `result()`.
+A side of a war has an `army` and `allies`, more armies that fight along: see `join` and `join_storm` under `army` in
+`tables/80_battles.json`. `WGDefense.front()` says how far from a hearth the fight for it begins.
+
 `WGBattle` needs no screen. The same orders at the same time give the same battle on every computer. `result()` also
 says which gang did best.
 

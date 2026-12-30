@@ -171,7 +171,7 @@ func _begin() -> void:
 	var way := there - here
 	var middle := here.lerp(there, 0.2)
 	var yaw := atan2(-way.x, -way.y)
-	view.look_at_cell(view.terrain.to_cell(Vector3(middle.x, 0, middle.y)), clampf(way.length() * 0.8, 340.0, 480.0), true, yaw)
+	view.look_at_cell(view.terrain.to_cell(Vector3(middle.x, 0, middle.y)), clampf(way.length() * 0.8, 340.0, 620.0), true, yaw)
 	# Look down steeper until no hill hides either side.
 	for i in 7:
 		view.set_angles(yaw, 0.6 + i * 0.06)
@@ -379,12 +379,19 @@ func _grab(on: Dictionary) -> void:
 				tell("These units can't be given orders.")
 			return
 		_held = {"gang": g.id, "list": on.has("list")}
+		if Input.is_key_pressed(KEY_SHIFT):
+			_held.rest = _army_of(g)
 	if _held:
 		_pressed = true
 		view.aiming = true
 		_steered = 0.0
 		view.overlay.grab_focus()
 		_carry()
+
+
+## The other gangs of the same army that can take orders.
+func _army_of(g: Dictionary) -> Array:
+	return battle.groups.filter(func(o): return o != g and o.side == g.side and o.army == g.army and o.out == "" and not o.kind in ["chief", "mob", "sledges"]).map(func(o): return o.id)
 
 
 func _use(prop: String) -> void:
@@ -394,7 +401,7 @@ func _use(prop: String) -> void:
 				_blown = 0.0
 		"hammock":
 			# The chief sees to it. The battle goes on in front of the player.
-			battle.sides[side].auto = not battle.sides[side].auto
+			battle.let_run(side, not battle.sides[side].auto)
 			tell("Your chief has taken command. You can still give orders." if battle.sides[side].auto else "You have taken command.")
 		"glass": _paused = not _paused
 		"rag": _held = {"rag": true}; _pressed = true; view.aiming = true
@@ -420,7 +427,7 @@ func _carry() -> void:
 	elif on.has("gang") and battle.stage == "fight":
 		var o := battle.groups[on.gang]
 		_target = {"do": "guard" if o.side == side else "hit", "to": on.gang}
-	elif at != Vector2.INF and on.is_empty():
+	elif at != Vector2.INF and (on.is_empty() or battle.stage == "muster" and on.has("gang") and not on.has("list")):
 		_target = {"do": "go", "to": at}
 		if battle.stage == "fight" and at.distance_to(battle.field.starts[side]) < 34.0:
 			_target = {"do": "back", "to": null}
@@ -448,14 +455,28 @@ func _drop() -> void:
 		if why != "":
 			tell(why)
 	elif battle.stage == "muster":
+		var from: Vector2 = battle.groups[_held.gang].at
 		var why := battle.place(side, _held.gang, _target.to)
 		if why != "":
 			tell(why)
+		else:
+			for id: int in _held.get("rest", []):
+				# They keep to their places beside it, as far as there is room.
+				battle.place(side, id, battle.field.near(_target.to + battle.groups[id].at - from))
 	else:
 		var why := battle.order(side, _held.gang, _target.do, _target.get("to"))
 		if why != "":
 			tell(why)
-		elif not _says.any(func(s): return s.id == _held.gang and s.left > SAY_SECONDS - 0.05):
+		else:
+			for id: int in _held.get("rest", []):
+				if _target.get("to") is int and _target.to == id:
+					continue
+				var to: Variant = _target.get("to")
+				if to is Vector2:
+					# Side by side, not all on one spot.
+					to = battle.field.near(to + (battle.groups[id].at - battle.groups[_held.gang].at).limit_length(130.0))
+				battle.order(side, id, _target.do, to)
+		if why == "" and not _says.any(func(s): return s.id == _held.gang and s.left > SAY_SECONDS - 0.05):
 			say(_held.gang, _target.do)
 	_drop_all()
 
@@ -707,10 +728,17 @@ func _paint_goal() -> void:
 func _paint_list() -> void:
 	var y := 14.0
 	var mine: Array = battle.groups.filter(func(g): return g.side == side)
-	var step := minf(82.0, (size.y - 260.0) / maxf(mine.size(), 1.0))
+	# More armies take a second column, and a third.
+	var rows := maxi(int((size.y - 260.0) / 58.0), 4)
+	var columns := ceili(mine.size() / float(rows))
+	rows = ceili(mine.size() / float(maxi(columns, 1)))
+	var step := minf(82.0, (size.y - 260.0) / maxf(rows, 1.0))
 	var high := step - 10.0
-	for g: Dictionary in mine:
-		var box := Rect2(17, y + 3, 104, high)
+	for n in mine.size():
+		var g: Dictionary = mine[n]
+		if n > 0 and n % rows == 0:
+			y = 14.0
+		var box := Rect2(17 + (n / rows) * 118, y + 3, 104, high)
 		var kind: Dictionary = g.k
 		var over: bool = _over.get("gang", -1) == g.id or _held.get("gang", -1) == g.id
 		_top.draw_rect(box.grow(4), INK)
@@ -734,6 +762,7 @@ func _paint_list() -> void:
 			if told != "":
 				_line(box.position + Vector2(5, 15), {"go": "Going", "steer": "Steered", "hit": "Attacking", "guard": "Guarding", "back": "Falling back"}.get(told, "Listening"), 15, TEXT)
 		y += step
+	y = 14.0 + step * rows
 	if y < size.y - 230.0:
 		var talk: Dictionary = battle.sides[side].talk
 		var wide := maxf(_wide(talk.name, 17) + 20.0, 104.0)
@@ -885,11 +914,11 @@ func _paint_saying(s: Dictionary) -> void:
 func _paint_note() -> void:
 	var text := _note if _note_left > 0.0 else ""
 	if text == "" and battle.stage == "muster":
-		text = "Place your gangs, then blow the horn to begin." if battle.type != "ambush" or side == 1 else "Hide your gangs along the road, then blow the horn to begin."
+		text = "Place your gangs, then blow the horn to begin. Hold Shift to move a whole army." if battle.type != "ambush" or side == 1 else "Hide your gangs along the road, then blow the horn to begin."
 	elif text == "" and _paused:
 		text = "Paused. You can still give orders."
 	elif text == "" and battle.stage == "fight" and battle.clock < 9.0:
-		text = "Your gangs fight on their own. Pick up a gang to give it an order."
+		text = "Your gangs fight on their own. Pick up a gang to give it an order, or hold Shift for its whole army."
 	if text == "":
 		return
 	var wide := _wide(text, 19) + 30.0
@@ -927,6 +956,14 @@ func _paint_tag() -> void:
 	_line(box.position + Vector2(8, 17), text, 17, BAD if _why != "" else TEXT, wide - 12.0)
 
 
+## Such as "2 clubbers, slingers".
+func _count(some: Array) -> String:
+	var many := {}
+	for k: String in some:
+		many[k] = many.get(k, 0) + 1
+	return ", ".join(many.keys().map(func(k): return ("%d " % many[k] if many[k] > 1 else "") + str(battle.kinds[k].name).to_lower()))
+
+
 ## What came of it.
 func _paint_report() -> void:
 	var fade := clampf(_time / 0.5, 0.0, 1.0)
@@ -934,10 +971,10 @@ func _paint_report() -> void:
 	var won: bool = _report.winner == side
 	var rows: Array[String] = []
 	var lost: Array = _report.lost[side]
-	rows.append("No gangs lost." if lost.is_empty() else "Gangs lost: %s." % ", ".join(lost.map(func(k): return str(battle.kinds[k].name).to_lower())))
+	rows.append("No gangs lost." if lost.is_empty() else "Gangs lost: %s." % _count(lost))
 	var theirs: Array = _report.lost[1 - side]
 	if not theirs.is_empty():
-		rows.append("Enemy gangs lost: %s." % ", ".join(theirs.map(func(k): return str(battle.kinds[k].name).to_lower())))
+		rows.append("Enemy gangs lost: %s." % _count(theirs))
 	var parts: PackedStringArray = []
 	for good: String in _report.loot:
 		if _report.loot[good] >= 1.0:

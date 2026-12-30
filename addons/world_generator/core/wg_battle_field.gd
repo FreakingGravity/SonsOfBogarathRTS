@@ -8,8 +8,10 @@ extends RefCounted
 const SIZE := 256
 const METERS := 2048.0
 const CELL := METERS / SIZE
-## The fight stays this close to its middle.
-const ARENA := 430.0
+## The fight stays this close to its middle, unless what protects a town reaches further out. See arena.
+const ARENA := 500.0
+## No fight is larger than this.
+const LARGEST := 760.0
 ## Hills where the fight is are pressed down to this height, so nobody fights behind a wall of grass.
 const HILLS := 30.0
 ## Spacing of the trees on the map, and of the grass close up. See WGScenery.
@@ -24,6 +26,8 @@ var home := "land"
 var deep := false
 ## The middle of the fight. Usually close to the origin, unless the place is at the edge of the map.
 var middle := Vector2.ZERO
+## How far from the middle this fight can go.
+var arena := ARENA
 ## Where the attacker and the defender line up.
 var starts: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 ## Plants and rocks: { kind, at, tall, tint, turn }.
@@ -39,6 +43,10 @@ var walls: Array[Dictionary] = []
 ## The closed line of that wall, and { player, kind (what it looks like), health, left }. Empty without a wall.
 var line := PackedVector2Array()
 var ring := {}
+## Whether a town is stormed here.
+var town := false
+## How often way() had to search, which takes a while. WGBattle sets it back.
+var searches := 0
 
 var _corner := Vector2.ZERO
 ## How far the hills were pressed down. 1 leaves them as they are on the map.
@@ -59,16 +67,17 @@ static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, so
 	var f := WGBattleField.new()
 	f.deep = home_of == "deep"
 	f.home = "land" if f.deep else home_of
+	f.arena = clampf(float(more.get("arena", ARENA)), ARENA, LARGEST)
 	from = from.ground(home_of)
 	f._copy_land(from, cell, mound)
 	f._copy_plants(from)
 	for b: Dictionary in some:
 		var at: Vector2 = b.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
-		if at.distance_to(f.middle) < ARENA:
+		if at.distance_to(f.middle) < f.arena:
 			f.buildings.append({"kind": b.kind, "at": at, "turn": b.turn, "radius": float(b.radius), "player": int(b.get("player", 0)), "habit": str(b.get("habit", "crowd")), "age": int(b.get("age", 0)), "base": str(b.get("base", ""))})
 	for o: Dictionary in more.get("works", []):
 		var at: Vector2 = o.at * from.cell_meters() - f._corner - Vector2.ONE * METERS * 0.5
-		if at.distance_to(f.middle) < ARENA:
+		if at.distance_to(f.middle) < f.arena:
 			f.works.append(o.merged({"at": at}, true))
 	if not f.works.is_empty():
 		f.plants = f.plants.filter(func(p): return f.works.all(func(b): return p.at.distance_to(b.at) > b.radius + 6.0))
@@ -76,6 +85,7 @@ static func cut(from: WGWorld, cell: Vector2, home_of: String, come: Vector2, so
 		f._read_ring(more.ring)
 	if not f.buildings.is_empty():
 		f.plants = f.plants.filter(func(p): return f.buildings.all(func(b): return p.at.distance_to(b.at) > b.radius + 10.0))
+	f.town = more.get("town", false)
 	f._find_ways(come)
 	if not f.walls.is_empty():
 		f._shut_ways()
@@ -156,7 +166,7 @@ func _pressed(high: PackedFloat32Array, shore: PackedFloat32Array) -> float:
 	for y in range(0, SIZE, 3):
 		for x in range(0, SIZE, 3):
 			var at := (Vector2(x, y) + Vector2(0.5, 0.5)) * CELL - Vector2.ONE * METERS * 0.5
-			if at.distance_to(middle) < ARENA and shore[y * SIZE + x] < 0.42:
+			if at.distance_to(middle) < arena and shore[y * SIZE + x] < 0.42:
 				some.append(high[y * SIZE + x])
 	if some.size() < 20:
 		return 1.0
@@ -179,7 +189,7 @@ func _copy_plants(from: WGWorld) -> void:
 	for b in world.biomes:
 		props.append(b.get("props", known.get(b.id, {})))
 	_plant(props, from.config.world_meters / (1 << (WGTerrain3D.LEVELS - 1)) / WGScenery.ACROSS, 100, Rect2(-METERS * 0.5, -METERS * 0.5, METERS, METERS), false)
-	_plant(props, GRASS, 200, Rect2(middle - Vector2.ONE * ARENA, Vector2.ONE * ARENA * 2.0), true)
+	_plant(props, GRASS, 200, Rect2(middle - Vector2.ONE * arena, Vector2.ONE * arena * 2.0), true)
 	_woods.resize(SIZE * SIZE)
 	for p in plants:
 		if not p.kind in TALL:
@@ -282,6 +292,7 @@ func way(from: Vector2, to: Vector2, who := "") -> PackedVector2Array:
 		first = _beside_wall(first)
 		goal = _beside_wall(goal)
 		to = _spot(goal) if goal != _cell(to) else to
+	searches += 1
 	var cells := grid.get_id_path(first, goal)
 	var out := PackedVector2Array()
 	var last := from
@@ -293,6 +304,7 @@ func way(from: Vector2, to: Vector2, who := "") -> PackedVector2Array:
 	return out
 
 
+## Whether nothing is in the way, so that way() is quick.
 func _straight(from: Vector2, to: Vector2, who := "") -> bool:
 	var n := ceili(from.distance_to(to) / (CELL * 0.6))
 	for i in range(1, n + 1):
@@ -448,7 +460,7 @@ func _copy_grid() -> AStarGrid2D:
 func woods_near(at: Vector2, meters: float) -> Vector2:
 	for i in 90:
 		var spot := at + Vector2.from_angle(i * 2.4) * sqrt(i / 90.0) * meters
-		if spot.distance_to(middle) < ARENA and woods(spot) and stands(spot):
+		if spot.distance_to(middle) < arena and woods(spot) and stands(spot):
 			return spot
 	return Vector2.INF
 
@@ -461,14 +473,14 @@ func _find_ways(come: Vector2) -> void:
 	var free := PackedByteArray()
 	free.resize(n * n)
 	var walk := world.sea_passable if home == "sea" else world.passable
-	var least := _cell(middle - Vector2.ONE * ARENA)
-	var most := _cell(middle + Vector2.ONE * ARENA)
+	var least := _cell(middle - Vector2.ONE * arena)
+	var most := _cell(middle + Vector2.ONE * arena)
 	for y in range(maxi(least.y, 1), mini(most.y + 1, n - 1)):
 		for x in range(maxi(least.x, 1), mini(most.x + 1, n - 1)):
 			var i := y * n + x
 			if walk[i] == 0 or (home == "land" and not world.water[i] in [WGWorld.Water.NONE, WGWorld.Water.FORD]):
 				continue
-			if _spot(Vector2i(x, y)).distance_to(middle) < ARENA:
+			if _spot(Vector2i(x, y)).distance_to(middle) < arena:
 				free[i] = 1
 	for b: Dictionary in buildings + works.filter(func(o): return o.kind in ["turret", "net_cage"]):
 		var c := _cell(b.at)
@@ -491,7 +503,12 @@ func _find_ways(come: Vector2) -> void:
 	if spots.is_empty():
 		return
 	come = come.normalized() if come.length() > 0.01 else Vector2.RIGHT
-	var off := 270.0
+	var off := 300.0
+	if town:
+		# The attacker lines up outside everything that was built to stop them.
+		for w in works:
+			if absf(angle_difference((w.at - middle).angle(), come.angle())) < WGDefense.FRONT:
+				off = maxf(off, w.at.distance_to(middle) + 85.0)
 	if not line.is_empty():
 		# The attacker lines up outside the wall.
 		for p in line:
@@ -500,8 +517,8 @@ func _find_ways(come: Vector2) -> void:
 		var outside: Array[Vector2] = []
 		outside.assign(spots.filter(func(p): return not behind(p)))
 		spots = outside if not outside.is_empty() else spots
-	starts[0] = _closest(spots, middle + come * minf(off, ARENA - 24.0))
-	starts[1] = _closest(spots, middle - come * 270.0)
+	starts[0] = _closest(spots, middle + come * minf(off, arena - 40.0))
+	starts[1] = _closest(spots, middle - come * 300.0)
 	if starts[0].distance_to(starts[1]) < 260.0:
 		# Too narrow that way. The two ends that are furthest apart do instead.
 		starts[0] = _furthest(spots, middle)

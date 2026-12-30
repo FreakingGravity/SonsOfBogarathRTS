@@ -84,9 +84,15 @@ func income(player: int) -> float:
 	return out
 
 
+## Who keeps a tower of a nation from drawing, because they control its node, or -1. See WGNodes.
+func taken_by(player: int, b: Dictionary) -> int:
+	var who: int = towns.node_owner.call(b.get("crystal", -1))
+	return who if who != player else -1
+
+
 ## What a tower draws from its crystal in a minute while there is room in its vat.
 func yield_of(b: Dictionary) -> float:
-	if not exists() or not bogarite.towers.has(b.get("crystal", -1)):
+	if not exists() or not bogarite.towers.has(b.get("crystal", -1)) or taken_by(bogarite.towers[b.crystal].player, b) >= 0:
 		return 0.0
 	return bogarite.flow_of(b.crystal, float(bogarite.tower_rules(b.crystal).gather) * bogarite.times("gather"))
 
@@ -167,7 +173,7 @@ func _draw(seconds: float, sitting: Dictionary) -> void:
 	for t in towns.towns:
 		for b: Dictionary in t.buildings:
 			var id: int = b.get("crystal", -1)
-			if b.done < 1.0 or not bogarite.towers.has(id) or bogarite.holders.get(id, t.player) != t.player or sitting.has(id):
+			if b.done < 1.0 or not bogarite.towers.has(id) or bogarite.holders.get(id, t.player) != t.player or sitting.has(id) or taken_by(t.player, b) >= 0:
 				continue
 			var held := float(b.store.get(WGTowns.LIQUID, 0.0))
 			b.store[WGTowns.LIQUID] = held + bogarite.draw(id, clampf(float(bogarite.tower_rules(id).gather) * bogarite.times("gather") * seconds / 60.0, 0.0, maxf(vat() - held, 0.0)))
